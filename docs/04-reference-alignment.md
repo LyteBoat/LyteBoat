@@ -3,7 +3,7 @@
 > 本文把参考实现的能力逐项对到 lyteboat 的代码上：lyteboat 有没有这项能力、在哪个包哪个文件；只有一部分的，缺什么。然后写下决定能力怎样落进 lyteboat 的设计规则，以及接下来引入能力的顺序。
 >
 > **基线**
-> - lyteboat：本仓库的代码。内核是 dsh 0.2.2-rc.5（tag `dsh-v0.2.2-rc.5`，`dsh.upstream.json`）的 16 个包，带三项登记过的扩展；dsh-base 另带一项发行版策略。
+> - lyteboat：本仓库的代码。内核是 dsh 0.3.0-rc.4（tag `dsh-v0.3.0-rc.4`，`dsh.upstream.json`）的 16 个包，带三项登记过的扩展；dsh-base 另带一项发行版策略。
 > - 参考实现：它的 master 分支。
 >
 > **路径约定**

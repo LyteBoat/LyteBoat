@@ -75,8 +75,8 @@ flowchart TB
   subgraph SYS["本系统"]
     lyteboat["lyteboat<br/>dsh 发行版 + 参考实现能力插件<br/>启动器 lyteboat/apps/cli"]
   end
-  upstream["dsh 上游<br/>deepseek-harness tag dsh-v0.2.2-rc.5"]
-  npm["npm 上的官方 dsh 包<br/>@deepseek-ai/dsh-* 0.2.2-rc.5"]
+  upstream["dsh 上游<br/>deepseek-harness tag dsh-v0.3.0-rc.4"]
+  npm["npm 上的官方 dsh 包<br/>@deepseek-ai/dsh-* 0.3.0-rc.4"]
   cplug["社区插件<br/>npm 包或本地 .mjs 文件"]
   model["模型服务<br/>DeepSeek Messages API 兼容端点"]
   user -->|"命令行"| lyteboat
@@ -97,7 +97,7 @@ flowchart TB
 | Studio 使用者 | 在浏览器里打开 `lyteboat studio` 的人（admin、editor、viewer），用 Studio 自己的账户登录，或经授权网关进来 | 页面在 `/studio/`，数据经 `/api/studio`；只查看 agent、会话、轮次指标和评测运行，写只有账户与角色、admin 的技能热修和 editor 及以上起的评测运行（[1.5](#15-studio-工作台另一个进程同一个-lyteboat_home)） | `lyteboat/plugins/studio-web/src/index.ts`，`lyteboat/plugins/studio-api/src/index.ts`，`lyteboat/plugins/studio-auth/src/index.ts` |
 | 业务开发 | 写 `examples/agents/<id>` 目录、`--plugin` 文件、`--patch` 文件的人 | 业务逻辑只放在 agent 目录里，框架包不带业务词汇 | `CLAUDE.md`「Architecture boundaries」的 “Framework packages stay domain-neutral” |
 | dsh 上游 | `deepseek-ai/deepseek-harness` 仓库 | lyteboat 每个 tag 导入一次内核源码，三方合并 lyteboat 的改动 | `dsh.upstream.json`，`.claude/skills/dsh-sync/SKILL.md` |
-| npm 官方包 | 除内核外的 `@deepseek-ai/dsh-*` | 原样使用，版本全钉在 `0.2.2-rc.5` | `.pnpmfile.cjs`，`pnpm-workspace.yaml` |
+| npm 官方包 | 除内核外的 `@deepseek-ai/dsh-*` | 原样使用，版本全钉在 `0.3.0-rc.4` | `.pnpmfile.cjs`，`pnpm-workspace.yaml` |
 | 社区插件 | 按 dsh 接口写的第三方插件 | 不改代码即可跑在 lyteboat 上；要用 lyteboat 扩展时注入 `lyteboatDistro` | `dsh-compat/COMPAT.md` §4 |
 | 模型服务 | DeepSeek Messages API 兼容端点 | `dsh-llm-deepseek` 适配器 POST 到 `messagesApiRoot(baseURL)/messages`：baseURL 不以 `/v1` 结尾时补上 `/v1`；baseURL 取行配置、否则取 `DEEPSEEK_BASE_URL`、否则取公开端点 `PUBLIC_BASE_URL`。本文的运行把它设成脚本化模型的 `http://127.0.0.1:<port>/v1`，请求就落在 `/v1/messages` | `up:packages/llm/llm-deepseek/src/adapter.ts:120`，`messages-api.ts:14-17`，`config.ts:106,109,290` |
 
@@ -1169,7 +1169,7 @@ POST /chat {"agent_id":"finance","user_id":"u-1","message":"看看我的资产",
 dsh 的持久化层读日志时先过 `validateStoredEvents`（`dsh/session/session-persistence/src/storage-contract.ts`）：遇到编译进来的类型表（`dsh/core/session/src/known-event-types.ts`）之外的事件类型，除非事件带 `ignorable: true`，否则抛 `SessionFormatUnsupportedError`、拒绝整个日志——它可能是更新版本的 harness 写的，跳过一个必需事件会还原出错误的会话。路由过的会话能在续接时重开，靠的是两条：
 
 - **事实都骑在 dsh 认识的信封上**。路由选中的 skill 是一条 skill-invocation 的 `user/message`（dsh-tool-skill 在用户调用 skill 时写的同一种记录）；当前 skill 由 `lyteboatActiveSkill` 投影从这些消息和成功的 `skill` 工具调用折叠出来（`lyteboat/plugins/skill-router/src/index.ts`），所以重开或续接的会话拿回自己的 skill 和工具，正文已经不在模型视野里（比如被压缩）时再注入一次。卡片和状态在 `tool/result.meta`，请求上下文和准入结论在人类消息的 `source`，拒识和准入回复是普通的 assistant 消息，导入的历史是普通的 user / assistant 消息，工具集的变化是 dsh 自己的 `developer/message`。
-- **lyteboat 唯一一种自己的记录是 dsh 的插件记录**。`plugin:lyteboat/aux-llm-call` 由 model-side-call 经 dsh 的 `appendPluginRecord` 追加（`dsh/core/session/src/index.ts`，类型在 contracts 里合并进 `PluginRecordMap`），信封上带 `ignorable: true`；读的一方不认识这个类型就把它当不透明的元数据留着，不碰 surface（`dsh/core/session/src/surface.ts`）。插件记录只准用在纯信息性的事实上：读的一方跳过它，重建出的会话必须一样（`CLAUDE.md`「Architecture boundaries」的 “A new session event type is proven reopenable before it ships”）。读它的插件用 `pluginRecordOf` 取回，`data` 按 contracts 的 `lyteboatAuxLlmCallRecordSchema` 校验。dsh-v0.2.2-rc.5 写下的旧类型 `plugin:lyteboat/aux-llm-call` 不是插件记录，新构建照样能重开那些日志（信封带 `ignorable: true`），只是不再把它们读成旁路调用；仓库里的 eval 基线已经改成新类型。
+- **lyteboat 唯一一种自己的记录是 dsh 的插件记录**。`plugin:lyteboat/aux-llm-call` 由 model-side-call 经 dsh 的 `appendPluginRecord` 追加（npm 上的 `@deepseek-ai/dsh-session-store`，类型在 contracts 里合并进 `PluginRecordMap`），信封上带 `ignorable: true`；读的一方不认识这个类型就把它当不透明的元数据留着，不碰 surface（`dsh/core/session/src/surface.ts`）。插件记录只准用在纯信息性的事实上：读的一方跳过它，重建出的会话必须一样（`CLAUDE.md`「Architecture boundaries」的 “A new session event type is proven reopenable before it ships”）。读它的插件用 `pluginRecordOf` 取回，`data` 按 contracts 的 `lyteboatAuxLlmCallRecordSchema` 校验。dsh-v0.2.2-rc.5 写下的旧类型 `plugin:lyteboat/aux-llm-call` 不是插件记录，新构建照样能重开那些日志（信封带 `ignorable: true`），只是不再把它们读成旁路调用；仓库里的 eval 基线已经改成新类型。
 
 测试把这件事钉住了：`examples/agents/finance/tests/finance.composite.ts` 断言路由过的 finance 会话能过 dsh 的校验、唯一的 lyteboat 记录是两条插件记录 `plugin:lyteboat/aux-llm-call`（`purpose` 依次是 `intake`、`skill-router`），同一文件还续聊并换 skill，断言新工具完整声明、请求里没有 `tool_addition` 块、日志里有那条 `tool-registry` 消息、续聊后的日志仍能重开；`lyteboat/bundles/serve/tests/serve.composite.ts` 对导入历史的会话、`distro.composite.ts` 对拒识门的回复、`skill-router.composite.ts`、`tool-policy.composite.ts`、`a2ui.composite.ts` 对各自的日志都用 `reopenRefusal` 断言能重开；`skill-router.composite.ts` 还覆盖带 `session_id` 在原会话上续聊：下一轮能推导出第一轮，skill 保持，也不再注入正文；内核测试 `dsh/session/session-persistence/tests/lyteboat/reopen-ignorable.spec.ts` 证明带标记的未知记录能读回、不带标记就被拒。这就是 `CLAUDE.md`「Architecture boundaries」要求“新事件类型先证明能重开再上线，优先折进已有信封”的原因。
 

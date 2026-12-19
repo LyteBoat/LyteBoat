@@ -4,13 +4,12 @@
 
 Everything under `dsh/<group>/<package>` (the packages `dsh/kernel.json` lists) is imported from
 https://github.com/deepseek-ai/deepseek-harness by `scripts/dist/import-upstream.ts`, at the tag
-the most recent `Dist-Import` commit names (dsh-v0.2.2-rc.5, commit 9c2670d3), and carries
+the most recent `Dist-Import` commit names (dsh-v0.3.0-rc.4, commit 22a53e17), and carries
 lyteboat's changes as commits on top; `src/lyteboat/` and `tests/lyteboat/` inside those packages are lyteboat's
 own. Files elsewhere marked "Adapted from deepseek-ai/deepseek-harness" (or "Modeled on") in their
-header are derived from the same repository at dsh-v0.2.2-rc.5 (commit 9c2670d3), the tag their
-header names, except `lyteboat/plugins/agent-catalog/src/agent-directory.ts`: it is adapted from
+header are derived from the same repository at the tag and commit their header names, except `lyteboat/plugins/agent-catalog/src/agent-directory.ts`: it is adapted from
 packages/preset/agent-presets/src/discovery.ts at dsh-v0.1.5-alpha.2 (commit b2e3b2a0), a file
-dsh-v0.2.2-rc.5 does not carry.
+dsh-v0.3.0-rc.4 does not carry.
 
 ```
 MIT License

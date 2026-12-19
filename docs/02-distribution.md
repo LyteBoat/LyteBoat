@@ -17,7 +17,7 @@
 - **内核归 lyteboat。** lyteboat 拥有 dsh 16 个包的源码，放在 `dsh/`，清单是 `dsh/kernel.json`。这些包保留上游发布时的 `@deepseek-ai/dsh-*` 包名。
 - **其余原样。** 内核之外的 dsh 包 lyteboat 不改源码。工作区从 npm 安装其中 lyteboat 用到的那部分（它的依赖闭包），全部是 `dsh.upstream.json` 钉住的 `0.2.2-rc.5`（§0.4）。
 - **承诺范围**（`dsh-compat/COMPAT.md` §1）：
-  - 针对 `dsh.upstream.json` 钉住的版本，即 `0.2.2-rc.5`。
+  - 针对 `dsh.upstream.json` 钉住的版本，即 `0.3.0-rc.4`。
   - 按该版本写的插件，从 lyteboat 内核看到的**协议、接口、行为**与官方包相同。
   - 唯一例外是登记过的追加项（§4）。
   - 对内核之外的包，lyteboat 只承诺"不打补丁"。
@@ -40,7 +40,7 @@ lyteboat 的解法照搬 Android 的 CDD/CTS：`COMPAT.md` 写"必须成立什�
 |---|---|---|
 | 原样上游 + 显式差量 | 每个上游 tag 一个导入提交（带 `Dist-Import` trailer），第一个导入就是整段历史的根；lyteboat 的改动是其上的提交，靠三方合并跟进新 tag | §2 |
 | 差量分类 | 八类 `Dist-Change` + 每类必需的 trailer；`pnpm run dist:delta -- --check` 校验 | §3 |
-| 稳定面清单 + 机器检查 | `dsh-compat/contract/dsh-0.2.2-rc.5/` 契约快照 + `extensions.yml` 登记表；每次 `pnpm run test` 在构建之后跑 G1 | §4 |
+| 稳定面清单 + 机器检查 | `dsh-compat/contract/dsh-0.3.0-rc.4/` 契约快照 + `extensions.yml` 登记表；每次 `pnpm run test` 在构建之后跑 G1 | §4 |
 | 兼容性由测试定义 | G1–G6 六道兼容闸门，加上 persistence、typert 两道叠加闸门 | §6 |
 | 扩展点优先于补丁 | 上游文件只加几行 `// lyteboat:` 钩子，逻辑放在上游没有的 `src/lyteboat/` | §3.5 |
 
@@ -48,7 +48,7 @@ lyteboat 的解法照搬 Android 的 CDD/CTS：`COMPAT.md` 写"必须成立什�
 
 | 项 | 值 | 出处 |
 |---|---|---|
-| 跟踪的上游 | dsh `0.2.2-rc.5`，tag `dsh-v0.2.2-rc.5`，上游提交 `9c2670d3` | `dsh.upstream.json` |
+| 跟踪的上游 | dsh `0.3.0-rc.4`，tag `dsh-v0.3.0-rc.4`，上游提交 `22a53e17` | `dsh.upstream.json` |
 | 内核包数 | 16 | `dsh/kernel.json` |
 | 工作区实际装的 npm dsh 包 | 全部是跟踪的版本 | **[实跑]** `ls node_modules/.pnpm \| grep '^@deepseek-ai+dsh'` |
 | lyteboat 在内核上的差量 | agent-loop、session-controller 两个包的上游文件有改动（session-controller 的改动里有重新生成的 Typert 文件），dsh-base 只改了 `cordis.patch.yml`（`policy`），其余包没有差量；逐包的文件数与行数看 `pnpm run dist:delta` | `pnpm run dist:delta` |
@@ -171,7 +171,7 @@ $ xargs -a $SCRATCH/kernel-links.txt -n1 readlink -f | grep -vc "^$PWD/dsh/"
 
 这些链接没有一个落在 `dsh/` 之外。
 
-**运行时装进来的插件也一样。** G5 用 `dsh plugin --profile headless add` 把 24 个社区插件分别装进官方树和 lyteboat 树的 headless profile；`dsh-compat/tests/canaries/g5.spec.ts` 的 `kernelCopiesInProfile` 列出 profile 自己的 store 里的内核包副本，并断言结果为空。上游文档说的是同一条解析规则："peers present in the running dsh's runtime resolution use the installation's copy"（`up:docs/user/develop/basic/publish.md:103`，上下文是本地路径链接进来的插件）。
+**运行时装进来的插件也一样。** G5 用 `dsh plugin --profile headless add` 把 22 个社区插件分别装进官方树和 lyteboat 树的 headless profile；`dsh-compat/tests/canaries/g5.spec.ts` 的 `kernelCopiesInProfile` 列出 profile 自己的 store 里的内核包副本，并断言结果为空。上游文档说的是同一条解析规则："peers present in the running dsh's runtime resolution use the installation's copy"（`up:docs/user/develop/basic/publish.md:103`，上下文是本地路径链接进来的插件）。
 
 ### 1.4 三种插件怎么用上 lyteboat 的内核
 
@@ -414,7 +414,7 @@ lyteboat 在上游文件里的改动都以 `// lyteboat:` 注释开头，逻辑�
 
 ### 4.1 契约快照里有什么
 
-快照在 `dsh-compat/contract/dsh-0.2.2-rc.5/`，仓库里只保留跟踪版本的这一份。它对应 `COMPAT.md` §2 列出的稳定面；会话写出的 JSONL 文件本身没有快照，由 G6 证明。
+快照在 `dsh-compat/contract/dsh-0.3.0-rc.4/`，仓库里只保留跟踪版本的这一份。它对应 `COMPAT.md` §2 列出的稳定面；会话写出的 JSONL 文件本身没有快照，由 G6 证明。
 
 | 文件 | 内容 | 比对者 |
 |---|---|---|
@@ -493,7 +493,7 @@ G1 stale registration: <extension> lists <key>, which does not differ from upstr
 ### 4.4 `lyteboatDistro`：把登记表带到运行时
 
 - **为什么需要它。** 装好的构建里没有 `extensions.yml` 和 `dsh.upstream.json`。插件想知道自己是否跑在 lyteboat 上、某个扩展在不在，需要运行时的事实。
-- **怎么生成。** `scripts/dist/gen-distro-manifest.ts` 把两个文件编译成 `lyteboat/plugins/distro/src/distro-manifest.ts`：`DSH_BASE = '0.2.2-rc.5'`、`DISTRO_EXTENSIONS` 三条（id、package、kind）。
+- **怎么生成。** `scripts/dist/gen-distro-manifest.ts` 把两个文件编译成 `lyteboat/plugins/distro/src/distro-manifest.ts`：`DSH_BASE = '0.3.0-rc.4'`、`DISTRO_EXTENSIONS` 三条（id、package、kind）。
 - **服务。** `@lyteboat/distro` 发布 `ctx.lyteboatDistro`，提供 `dsh`、`extensions`、`has(id)`（`lyteboat/plugins/distro/src/index.ts` `LyteboatDistroService`）。
 - **挂载位置。** 业务底座 `@lyteboat/base` 把 `lyteboat-distro` 行放在 lyteboat 所有服务行的第一个（`lyteboat/bundles/base/cordis.patch.yml`）。
 - **防过期。** `pnpm run lint` 带 `--check` 跑一次生成器，产物过期就失败（`package.json`）。
@@ -736,20 +736,20 @@ typert vs dsh 0.2.2-rc.5: @deepseek-ai/dsh-llm, @deepseek-ai/dsh-api-session-con
 
 **断言**（`dsh-compat/tests/scenarios/g4.spec.ts`）：退出码、模型请求数、stdout、归一化后的会话日志四项都相等；有 `witness` 的场景，原版日志还必须呈现预期的节点。
 
-**会话中途工具集变化的两个场景。** 它们覆盖 dsh 0.2.2-rc.5 在工具集变化时的行为：两次请求之间工具集变了，dsh 追加一条 source kind 为 `tool-registry` 的 `developer/message`，内容是 tool-addition / tool-removal 块，并用 `headerSeq` 指向这次请求的 `request/header`；路由是否声明 `toolUpdate` 决定这次变化开不开新的请求序列。
+**会话中途工具集变化的两个场景。** 它们覆盖 dsh 0.3.0-rc.4 在工具集变化时的行为：两次请求之间工具集变了，dsh 追加一条 source kind 为 `tool-registry` 的 `developer/message`，内容是 tool-addition / tool-removal 块，并用 `headerSeq` 指向这次请求的 `request/header`。提示词按段落提交，变了的段落追加在历史里，不论路由是否声明 `toolUpdate`，这次变化都不开新的请求序列。
 
 - **夹具。** `dsh-compat/tests/scenarios/fixtures/tool-switch.mjs` 只通过公开的 `ctx.tools` 与 `ctx.systemPrompt` 注册工具：`g4_retired` 和 `g4_switch_tools`，每个固定工具带一段自己的提示词。模型调用 `g4_switch_tools`，它卸掉 `g4_retired`、挂上 `g4_added`，于是同一轮的第二个请求工具集和提示词都变了。夹具不 import 任何包：官方 CLI 按路径加载它，一个包导入会从本仓库解析，而不是从被测的安装树。
-- **两条路由。** patch 用 `llm-deepseek` 的模型目录给出两个只差 `toolUpdate` 的模型（`scenarios.ts` `TOOL_ROUTES`）：`g4-addition-only`（`toolUpdate: addition-only`）和 `g4-no-tool-update`（不声明）。两者都声明 `systemPromptUpdate: in-history`，所以"开不开新序列"在日志里看得见：新序列替换提示词头，延续的序列把新提示词追加在历史里。
+- **两条路由。** patch 用 `llm-deepseek` 的模型目录给出两个只差 `toolUpdate` 的模型（`scenarios.ts` `TOOL_ROUTES`）：`g4-addition-only`（`toolUpdate: addition-only`）和 `g4-no-tool-update`（不声明）。两者都声明 `systemPromptUpdate: in-history`，所以"开不开新序列"在日志里看得见：新序列替换提示词头，延续的序列把变了的提示词段落追加在历史里。
 - **witness。** `toolSwitchNodes`（`scenarios.ts`）读原版日志第 1 轮第 2 步的提示词提交、`request/header` 和开发者消息，必须等于预期：
 
   | 场景 | 第 2 步的节点 |
   |---|---|
   | `tool-switch-addition-only` | `system/message append`；`request/header change`；`developer/message tool-registry: tool-addition g4_added, tool-removal g4_retired, headerSeq = that header` |
-  | `tool-switch-no-tool-update` | `system/message replace`；`request/header change startsSeries`；同一条 `developer/message` |
+  | `tool-switch-no-tool-update` | 与上一行相同 |
 
   witness 挡住一种假通过：夹具没加载时，两棵树会写出同样的失败，四项断言照样相等。
 - **不比什么。** G4 不比较请求体。`addition-only` 路由上工具更新在请求里怎么表达（只增不减时 `defer_loading` 加 `tool_addition` 块，有移除时声明重建），见 [01-architecture.md 5.4](01-architecture.md#54-日志怎么映射回模型看到的内容)。投影在内核的 `dsh-llm` 里（`dsh/llm/llm/src/content.ts` `projectToolUpdates`），序列化在 npm 上原样的 `dsh-llm-deepseek` 里（`up:packages/llm/llm-deepseek/src/serialize.ts`），后者两棵树用的是同一份。
-- **为什么 lyteboat 要这两个场景。** "开不开新序列"的条件里有 lyteboat 的一个子句：会话还没有 `request/header` 时开新序列（`dsh/core/agent-loop/src/agent.ts` `ReactLoopAgent.step`），与上游的 `toolUpdate` / `toolsChanged` 子句同在一个条件里。lyteboat 的 tool-policy 又恰好会在两次请求之间改变可见工具集（`visibility: 'auto'` 的工具随技能激活才可见，`.claude/rules/agent-design.md`），而 dsh 默认的 `deepseek-flash` 路由声明了 `addition-only`（`up:packages/llm/llm-deepseek/src/models.ts:13`）。这两个场景证明，无论路由是否声明 `toolUpdate`，lyteboat 内核在工具集变化时写出的日志都与官方一致。
+- **为什么 lyteboat 要这两个场景。** lyteboat 的内核改过 agent loop 的步骤准备（`agent-loop-intake`、`agent-loop-pre-assemble`），拒识回复还会留下一个不带段落的空提示词头。lyteboat 的 tool-policy 又恰好会在两次请求之间改变可见工具集（`visibility: 'auto'` 的工具随技能激活才可见，`.claude/rules/agent-design.md`），而 dsh 默认的 `deepseek-flash` 路由声明了 `addition-only`（`up:packages/llm/llm-deepseek/src/models.ts:13`）。这两个场景证明，无论路由是否声明 `toolUpdate`，lyteboat 内核在工具集变化时写出的日志都与官方一致。
 
 **归一化做什么**（`lyteboat/test-support/testkit/src/session-log.ts` 的 `normalizeSessionLog`）：
 
@@ -838,7 +838,7 @@ node lyteboat/apps/cli/lib/bin.js config dump --profile serve > $SCRATCH/dump.ym
 
 ## 7. 同步：一步一步
 
-规则原文是 `.claude/skills/dsh-sync/SKILL.md`的 **A sync, step by step**。节奏是一周一次，一次可以跨过期间所有 tag。`dsh.upstream.json` 跟踪的是 `0.2.2-rc.5`；下文用 `<新版本>` 表示要跟进的版本号，`<checkout>` 表示仓库旁的上游目录。
+规则原文是 `.claude/skills/dsh-sync/SKILL.md`的 **A sync, step by step**。节奏是一周一次，一次可以跨过期间所有 tag。`dsh.upstream.json` 跟踪的是 `0.3.0-rc.4`；下文用 `<新版本>` 表示要跟进的版本号，`<checkout>` 表示仓库旁的上游目录。
 
 **前置条件**（不满足时工具会在中途失败）：
 
@@ -955,7 +955,7 @@ workspace:*    admitted
 | catalog | 内容 | 谁引用 |
 |---|---|---|
 | 默认 `catalog:` | 多个工作区包共用的第三方包（schemastery、zod、commander、js-yaml） | `"zod": "catalog:"` |
-| `catalogs.dsh` | 非内核的 dsh 包，全部 `0.2.2-rc.5` | devDependencies 与依赖写 `catalog:dsh` |
+| `catalogs.dsh` | 非内核的 dsh 包，全部 `0.3.0-rc.4` | devDependencies 与依赖写 `catalog:dsh` |
 | `catalogs.cordis` | cordis、cordis-plugin-include/loader/timer、cosmokit | peer 与 devDependencies 写 `catalog:cordis` |
 
 `react`（`^18.2.0`）和 `@types/react`（`~18.3.1`）只有 `@lyteboat/studio-web` 用，不进默认 catalog，直接写在它的清单里（`lyteboat/plugins/studio-web/package.json`）。
@@ -996,7 +996,7 @@ lyteboat-next 与 lyteboat-stable 的规则见 [dsh-compat/COMPAT.md §7](../dsh
 |---|---|
 | `agent` | `id`、`version`（`agent.yml` 声明的）、`digest`（agent 目录的摘要，`sha256:` 加 64 位小写十六进制） |
 | `model` | `agent.yml` 声明、基线录制时用的模型：`provider`、`model`、可选的 `reasoningEffort` |
-| `dshBase` | 跑发布的这个构建的内核来自哪个 dsh 版本（`lyteboatDistro.dsh`，现在是 `0.2.2-rc.5`） |
+| `dshBase` | 跑发布的这个构建的内核来自哪个 dsh 版本（`lyteboatDistro.dsh`，现在是 `0.3.0-rc.4`） |
 | `files` | 摘要背后的逐文件 sha256（POSIX 相对路径 → 64 位十六进制） |
 | `baseline` | 回放过的基线：`startedAt`，用例、轮次、检查的个数，`results.jsonl` 按 LF 读（CRLF 读作 LF）的 sha256 |
 
