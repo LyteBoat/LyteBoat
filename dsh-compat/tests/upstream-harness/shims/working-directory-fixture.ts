@@ -3,7 +3,7 @@
  * `mountWorkingDirectoryFixture` from another package's tests
  * (`packages/subagent/subagent/tests/working-directory-fixture.ts`), which no
  * published package ships. This is that helper, unchanged.
- * Adapted from deepseek-ai/deepseek-harness @ dsh-v0.2.2-rc.5 (9c2670d3), MIT.
+ * Adapted from deepseek-ai/deepseek-harness @ dsh-v0.3.0-rc.4 (22a53e17), MIT.
  */
 import { Context, Service } from '@deepseek-ai/cordis'
 import { resolve } from 'node:path'
@@ -11,7 +11,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { Session } from '@deepseek-ai/dsh-session'
 
 /** Directory selection for orchestration fixtures whose paths are symbolic and whose logs exclude context providers. */
-class FixtureWorkingDirectory extends Service {
+export class FixtureWorkingDirectory extends Service {
   private readonly directories = new WeakMap<Session, string>()
 
   constructor(ctx: Context) {
