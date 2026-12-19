@@ -20,7 +20,8 @@
  * @module @lyteboat/turn-outcome/turn-outcome-projection
  */
 
-import { pluginRecordOf, type SessionEvent } from '@deepseek-ai/dsh-session'
+import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
 import {
   LYTEBOAT_ASSISTANT_PROVIDER,

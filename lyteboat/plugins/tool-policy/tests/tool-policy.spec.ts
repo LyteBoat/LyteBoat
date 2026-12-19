@@ -57,7 +57,7 @@ describe('visibility', () => {
     await send(agent, 'hello')
     expect(toolNames(adapter, 0)).toEqual(['always_tool'])
     expect(changes).toBe(1)
-    expect(ctx.tools.schemas(agent).map(schema => schema.name)).toEqual(['always_tool'])
+    expect(ctx.tools.getAll(agent).map(schema => schema.name)).toEqual(['always_tool'])
 
     await send(agent, 'again')
     expect(toolNames(adapter, 1)).toEqual(['always_tool'])

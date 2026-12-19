@@ -20,7 +20,8 @@
  */
 
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
-import { pluginRecordOf, type SessionEvent, type SessionHeader } from '@deepseek-ai/dsh-session'
+import type { SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
+import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import type {} from '@deepseek-ai/dsh-skill'
 import {
   LYTEBOAT_ASSISTANT_PROVIDER,

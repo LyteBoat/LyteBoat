@@ -132,7 +132,8 @@ export default class StudioApiRoutes {
       ...studioDashboardRoutes({ catalog: ctx.agentCatalog, inspector: ctx.agentInspector, sessions: ctx.sessionIndex, metrics: ctx.turnMetricsReader, evals: ctx.evalRecords }),
       ...studioEvalRoutes({ catalog: ctx.agentCatalog, records: ctx.evalRecords, jobs, audit }),
     ])
-    ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: STUDIO_API_PREFIX, handler: (request, response) => router.handle(request, response) }), 'studio-api: /api/studio')
+    // The router authenticates Studio accounts itself, so the web server admits every request to it.
+    ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: STUDIO_API_PREFIX, auth: 'anonymous', handler: (request, response) => router.handle(request, response) }), 'studio-api: /api/studio')
     ctx.inject(['chatApi'], (chatCtx) => {
       chatCtx.effect(() => router.mount(studioChatRoutes(chatCtx.chatApi, audit)), 'studio-api: agents/:id/chat')
     })

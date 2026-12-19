@@ -94,8 +94,6 @@
   disabled: true
 - id: tool-web
   disabled: true
-- id: tool-working-directory
-  disabled: true
 - id: mcp-resources
   disabled: true
 
@@ -116,6 +114,9 @@
 - id: shell-env
   disabled: true
 - id: subprocess
+  disabled: true
+# Vendor CLI apps register their account here; it needs the subprocess service.
+- id: cli-account
   disabled: true
 - id: approval
   disabled: true
@@ -151,7 +152,9 @@
   disabled: true
 
 # Skills come from the agent's own directory only, never from the host's
-# default roots.
+# default roots or a vendor repository's downloaded guides.
+- id: upstream-skills
+  disabled: true
 - id: skill-filesystem
   config:
     includeDefaultRoots: false

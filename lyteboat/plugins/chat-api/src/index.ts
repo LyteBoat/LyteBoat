@@ -133,9 +133,10 @@ export class ChatApiService extends Service {
     if (config.auth === 'shared-secret' && (config.credentialRef ?? '') === '') {
       throw new Error('chat-api: auth shared-secret needs a credentialRef, the environment variable that holds the secret')
     }
-    ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/chat', handler: (request, response) => this.chat(request, response) }), 'chat-api: /chat')
-    ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/health', handler: (_request, response) => { sendJson(response, 200, { status: 'ok' }) } }), 'chat-api: /health')
-    ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/agents', handler: (request, response) => this.agents(request, response) }), 'chat-api: /agents')
+    // The routes authenticate their callers themselves (`auth`), so the web server admits every request to them.
+    ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/chat', auth: 'anonymous', handler: (request, response) => this.chat(request, response) }), 'chat-api: /chat')
+    ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/health', auth: 'anonymous', handler: (_request, response) => { sendJson(response, 200, { status: 'ok' }) } }), 'chat-api: /health')
+    ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/agents', auth: 'anonymous', handler: (request, response) => this.agents(request, response) }), 'chat-api: /agents')
   }
 
   /**
@@ -313,6 +314,7 @@ export class ChatApiService extends Service {
       }
       const ended = await Promise.race([watch.result, new Promise<undefined>((resolve) => { aborted.signal.addEventListener('abort', () => { resolve(undefined) }) })])
       if (ended === undefined) return
+      if (ended.outcome === 'errored') dropFailedPrompt(agent, messageId)
       if (writer === undefined) {
         sendJson(response, 200, this.body(sessionId, messageId, ended))
       } else {
@@ -388,3 +390,17 @@ export class ChatApiService extends Service {
 }
 
 export default ChatApiService
+
+/**
+ * Take an errored request's message out of the queue. A turn that fails before
+ * its step starts returns the claimed message to the head of the queue, where
+ * every later wake claims it first and fails again; `/chat` has answered the
+ * request errored, so the message is not retried.
+ * @param agent - the session's agent.
+ * @param messageId - the request's message id, the message's `rpcId`.
+ */
+function dropFailedPrompt(agent: Agent, messageId: string): void {
+  for (const message of [...agent.inbox.nextTurn, ...agent.inbox.nextStep]) {
+    if (message.source.kind === 'user' && 'rpcId' in message.source && message.source.rpcId === messageId) agent.inbox.remove(message.id)
+  }
+}

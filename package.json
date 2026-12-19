@@ -6,7 +6,7 @@
   "type": "module",
   "packageManager": "pnpm@11.7.0",
   "engines": {
-    "node": ">=24.9.0"
+    "node": "^24.22.3 || >=26.13.1"
   },
   "scripts": {
     "build": "tsc -b && node --import tsx scripts/dist/bundle-kernel.ts && node --import tsx scripts/dist/build-studio-web.ts",
@@ -40,6 +40,7 @@
     "typescript": "^6.0.3",
     "vite": "^8.3.0",
     "vitest": "^4.1.8",
-    "yaml": "^2.4.2"
+    "yaml": "^2.4.2",
+    "zod": "catalog:"
   }
 }
