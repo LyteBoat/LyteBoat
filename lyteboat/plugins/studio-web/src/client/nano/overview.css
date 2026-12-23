@@ -1,0 +1,216 @@
+/* 概览: 山海图 on deep blue and the river of conversations under it. Type sizes, text
+   colors and the two themes come from index.css. */
+
+.overview-page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  background: var(--surface);
+}
+.overview-page > * { flex-shrink: 0; }
+
+.overview-voyage {
+  position: relative;
+  background: var(--bg);
+  color: var(--ink);
+
+  /* The --warn and --err of the deep-blue regions are two pale tints a 2px
+     line cannot tell apart; these are the dark theme's pair. */
+  --road-slow: #d9a857;
+  --road-stop: #f0857b;
+  --overview-hill: #8fa9c0;
+  --overview-hill-edge: #bfd3e4;
+}
+
+/* Beside the deep-blue region, not inside it: the calendar follows the page theme. */
+.overview-upper { position: relative; }
+.overview-date { position: absolute; top: 14px; right: var(--page-pad); }
+.overview-date .date-range-bar { background: var(--bg); }
+.overview-date .date-range-bar button:hover:not(:disabled),
+.overview-date .date-range-bar .mid[aria-expanded="true"] { background: var(--surface-2); }
+
+.overview-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 200px;
+  color: var(--ink-muted);
+}
+
+.overview-layers { position: relative; }
+.overview-drawing {
+  display: block;
+  font-family: var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+/* On its own layer, so a moving dot never repaints the drawing under it. */
+.overview-drawing-moving {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.overview-drawing-labels,
+.overview-drawing-front {
+  position: absolute;
+  inset: 0;
+}
+.overview-drawing-front { pointer-events: none; }
+
+.overview-drawing text { fill: var(--ink); }
+.overview-drawing .overview-name { font-size: var(--fs-md); font-weight: 600; }
+.overview-drawing .overview-value { font-size: var(--fs-xl); font-weight: 600; }
+.overview-drawing .overview-unit { font-size: var(--fs-sm); fill: var(--ink-muted); }
+.overview-drawing .overview-skill { font-size: var(--fs-base); }
+.overview-drawing .overview-caption { font-size: var(--fs-xs); fill: var(--ink-subtle); }
+.overview-drawing .overview-chevron { font-size: var(--fs-md); fill: var(--ink-subtle); }
+.overview-drawing .overview-tool { font-family: var(--mono); font-size: var(--fs-xs); fill: var(--err); }
+.overview-drawing .overview-tool-errors { font-size: var(--fs-xs); fill: var(--err); }
+.overview-drawing .overview-link-text { font-size: var(--fs-sm); }
+
+.overview-hit { fill: transparent; }
+
+/* ---- links: every state shows on the drawing itself, never as a box around it ---- */
+.overview-link { outline: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.overview-link:hover { text-decoration: none; }
+.overview-link:active { opacity: 0.75; }
+.overview-link text,
+.overview-link .overview-output,
+.overview-link .overview-seal { transition: fill 0.18s ease-out, stroke 0.18s ease-out; }
+.overview-link:is(:hover, :focus-visible) .overview-skill,
+.overview-link:is(:hover, :focus-visible) .overview-name { fill: var(--accent); }
+.overview-link:focus-visible .overview-skill,
+.overview-link:focus-visible .overview-name { text-decoration: underline; text-underline-offset: 4px; }
+.overview-link:is(:hover, :focus-visible) .overview-output { stroke: var(--accent); }
+.overview-link:focus-visible .overview-output { stroke-width: 2; }
+
+.overview-title-char { font-size: 15px; font-weight: 600; }
+.overview-drawing .overview-seal-char { font-size: var(--fs-xs); fill: var(--ink-muted); }
+.overview-seal { fill: none; stroke: var(--ink-subtle); }
+.overview-title-bar { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; opacity: 0; }
+.overview-title:is(:hover, :focus-visible) text { fill: var(--accent); }
+.overview-title:is(:hover, :focus-visible) .overview-seal { stroke: var(--accent); }
+.overview-title:focus-visible .overview-title-bar { opacity: 1; }
+
+/* A port answers with light around its dot. */
+.overview-port { --overview-port-color: var(--accent); }
+.overview-port.overview-tone-slow { --overview-port-color: var(--road-slow); }
+.overview-port.overview-tone-stuck { --overview-port-color: var(--road-stop); }
+.overview-port:active { opacity: 1; }
+.overview-port:is(:hover, :focus-visible) .overview-name { fill: var(--ink); text-decoration: none; }
+.overview-port-halo,
+.overview-port-ring {
+  opacity: 0;
+  transform: scale(0.55);
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: opacity 0.18s ease-out, transform 0.18s ease-out;
+}
+.overview-port-halo { fill: var(--overview-port-color); }
+.overview-port-ring { fill: none; stroke: var(--overview-port-color); stroke-width: 2; }
+.overview-port-dot { fill: var(--overview-port-color); }
+.overview-port.overview-tone-clear .overview-port-dot { fill: var(--bg); stroke: var(--ink); stroke-width: 1.6; }
+.overview-drawing .overview-port-chevron { font-size: var(--fs-md); fill: var(--ink-subtle); opacity: 0; transition: opacity 0.18s ease-out; }
+.overview-port:is(:hover, :focus-visible) .overview-port-chevron { opacity: 1; }
+.overview-port:is(:hover, :focus-visible) .overview-port-halo { opacity: 0.22; transform: scale(1); }
+.overview-port:focus-visible .overview-port-ring { opacity: 1; transform: scale(1); }
+.overview-port:active .overview-port-halo { opacity: 0.42; transform: scale(0.8); transition-duration: 0.06s; }
+
+/* ---- hills and river ---- */
+.overview-hill { stroke-width: 1.2; stroke-linejoin: round; }
+.overview-hill-foot { stop-color: var(--bg); }
+.overview-hill-edge { stop-color: var(--overview-hill-edge); }
+.overview-track { fill: none; stroke-width: 2; stroke-linejoin: round; }
+.overview-track.overview-tone-clear { stroke: var(--accent); stroke-opacity: 0.55; }
+.overview-track.overview-tone-slow { stroke: var(--road-slow); }
+.overview-track.overview-tone-stuck { stroke: var(--road-stop); }
+.overview-port.overview-tone-slow .overview-value,
+.overview-drawing .overview-queue-text.overview-tone-slow { fill: var(--road-slow); }
+.overview-port.overview-tone-stuck .overview-value,
+.overview-drawing .overview-queue-text.overview-tone-stuck { fill: var(--road-stop); }
+.overview-drawing .overview-queue-text { font-size: var(--fs-sm); }
+.overview-drawing .overview-link:is(:hover, :focus-visible) .overview-queue-text { fill: var(--ink); }
+.overview-link:focus-visible .overview-queue-text { text-decoration: underline; text-underline-offset: 4px; }
+
+.overview-streak { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; }
+.overview-tone-slow .overview-streak { stroke: var(--ink); }
+.overview-tone-low .overview-streak { stroke: var(--err); }
+.overview-streak-calm .overview-streak { animation: overview-streak-fade linear infinite; }
+.overview-wake { fill: var(--accent); }
+.overview-queue { fill: var(--road-stop); animation: overview-pulse 2.4s ease-in-out infinite; }
+.overview-flash { fill: var(--accent); opacity: 0; animation: overview-flash var(--overview-lap) linear infinite; }
+.overview-beacon {
+  fill: none;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: overview-beacon 2.8s ease-out infinite;
+}
+.overview-beacon.overview-tone-slow { stroke: var(--road-slow); }
+.overview-beacon.overview-tone-stuck { stroke: var(--road-stop); }
+
+/* ---- river ---- */
+.overview-rule { stroke: var(--line-strong); }
+.overview-bar { fill: var(--accent); }
+.overview-bar-low { fill: var(--err); }
+.overview-band { pointer-events: none; }
+.overview-band-flow { fill: var(--accent); }
+.overview-band-low { fill: var(--err); }
+.overview-band-unscored { fill: var(--line-strong); }
+.overview-band.overview-band-flow { fill-opacity: 0.16; }
+.overview-band.overview-band-low { fill-opacity: 0.4; }
+.overview-band.overview-band-unscored { fill-opacity: 0.2; }
+.overview-band-out.overview-band-low { fill-opacity: 0.32; }
+/* Bands of other rows pass under these names. */
+.overview-drawing-labels text {
+  paint-order: stroke;
+  stroke: color-mix(in srgb, var(--surface) 70%, transparent);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+.overview-output { fill: var(--surface); stroke: var(--line-strong); }
+.overview-output-warn { stroke: var(--warn); }
+.overview-output-link { stroke: var(--line-strong); stroke-width: 1.6; stroke-dasharray: 3 4; }
+.overview-output-link.overview-tone-stuck { stroke: var(--err); }
+
+/* ---- motion: only position, scale and opacity change ---- */
+.overview-travel {
+  offset-rotate: 0deg;
+  animation: overview-travel linear infinite;
+}
+.overview-lap { animation-duration: var(--overview-lap); }
+.overview-boat-size { animation: overview-boat-size var(--overview-lap) linear infinite; }
+.overview-boat-heading { animation: overview-boat-heading var(--overview-lap) steps(1) infinite; }
+.overview-boat-bob {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: overview-boat-bob 4.6s ease-in-out infinite;
+}
+@keyframes overview-travel {
+  from { offset-distance: 0%; }
+  to { offset-distance: 100%; }
+}
+@keyframes overview-boat-bob {
+  0%, 100% { transform: translateY(0) rotate(0); }
+  50% { transform: translateY(-2px) rotate(-1.5deg); }
+}
+@keyframes overview-streak-fade {
+  0%, 100% { opacity: 0; }
+  18%, 80% { opacity: 0.55; }
+}
+@keyframes overview-flash {
+  0% { opacity: 0; }
+  2%, 8% { opacity: 1; }
+  16%, 100% { opacity: 0; }
+}
+@keyframes overview-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+@keyframes overview-beacon {
+  0% { transform: scale(1); opacity: 0.9; }
+  100% { transform: scale(2.6); opacity: 0; }
+}

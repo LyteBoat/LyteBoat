@@ -1,6 +1,6 @@
 /**
- * A block of code or text with a copy button floating at its top right, as the
- * original Studio shows a SKILL.md or a tool's parameters. The button copies
+ * A block of code or text with a copy button floating at its top right (a
+ * SKILL.md, a tool's parameters). The button copies
  * `value`, which may differ from what the block shows (an empty file shows a
  * note, and copies nothing). The copy button and the copy itself serve other
  * places that copy an id; the download of a text as a file serves the pages
@@ -9,7 +9,7 @@
  */
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { CopyIcon } from './studio-icons.tsx'
+import { CheckIcon, CopyIcon } from './studio-icons.tsx'
 
 const STUDIO_COPIED_MS = 1200
 /** How long a download's object URL outlives the click that starts it. */
@@ -51,7 +51,7 @@ export function downloadStudioFile(filename: string, text: string, mime: string)
   window.setTimeout(() => URL.revokeObjectURL(url), STUDIO_DOWNLOAD_URL_TTL_MS)
 }
 
-/** An icon button that copies `value`; `title` names it (`Copy session id`). */
+/** An icon button that copies `value` and shows a check mark for a moment; `title` names what it copies (`会话 ID`). */
 export function StudioCopyButton({ value, title }: { value: string; title: string }) {
   const [copied, setCopied] = useState(false)
   const timer = useRef<number | undefined>(undefined)
@@ -62,7 +62,7 @@ export function StudioCopyButton({ value, title }: { value: string; title: strin
     try {
       await copyStudioText(value)
     } catch {
-      // The browser refused the copy (a permission prompt dismissed): the button keeps saying "Copy".
+      // The browser refused the copy (a permission prompt dismissed): the button keeps offering it.
       setCopied(false)
       return
     }
@@ -71,19 +71,20 @@ export function StudioCopyButton({ value, title }: { value: string; title: strin
     timer.current = window.setTimeout(() => setCopied(false), STUDIO_COPIED_MS)
   }
 
+  const label = copied ? '已复制' : `复制${title}`
   return (
-    <button aria-label={`Copy ${title}`} className="icon-action-button" onClick={() => void copy()} title={copied ? `${title} copied` : `Copy ${title}`} type="button">
-      <CopyIcon />
+    <button aria-label={label} className={`icon-action-button ${copied ? 'copied' : ''}`} onClick={() => void copy()} title={label} type="button">
+      {copied ? <CheckIcon /> : <CopyIcon />}
     </button>
   )
 }
 
-/** A code block whose copy button copies `value`. */
-export function StudioCodeBody({ value, children }: { value: string; children: ReactNode }) {
+/** A code block whose copy button copies `value`; `className` adds how it fills its place (`code-body-fill`). */
+export function StudioCodeBody({ value, className = '', children }: { value: string; className?: string; children: ReactNode }) {
   return (
-    <div className="code-body">
+    <div className={`code-body ${className}`}>
       <div className="code-body-actions">
-        <StudioCopyButton title="content" value={value} />
+        <StudioCopyButton title="内容" value={value} />
       </div>
       {children}
     </div>
