@@ -1,64 +1,61 @@
 /**
- * The pages' confirmation modal, in place of `window.confirm`: mount
- * {@link StudioConfirmProvider} once and await `useStudioConfirm()(…)`, which
- * resolves true when confirmed. Escape cancels, Enter confirms.
+ * The pages' dialogs, in place of `window.confirm` and `window.alert`: mount
+ * {@link StudioConfirmProvider} once, await `useStudioConfirm()(…)`, which
+ * resolves true when confirmed, or `useStudioAlert()(…)`, which resolves when
+ * read. Escape and the scrim cancel; the confirming button has focus.
  * @module @lyteboat/studio-web/client/studio-confirm-dialog
  */
 
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { AlertIcon, CheckIcon, CloseIcon } from './studio-icons.tsx'
+import { createContext, useCallback, useContext, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { StudioModal } from './studio-modal.tsx'
 
-/** What a confirmation asks. */
-interface StudioConfirmOptions {
+/** What an alert says. */
+interface StudioAlertOptions {
   title: string
   message?: string
   tone?: 'default' | 'danger'
   confirmLabel?: string
 }
 
-type StudioConfirmRequest = (options: StudioConfirmOptions) => Promise<boolean>
+/** What a confirmation asks. */
+interface StudioConfirmOptions extends StudioAlertOptions {
+  cancelLabel?: string
+}
 
-const StudioConfirmContext = createContext<StudioConfirmRequest | null>(null)
+type StudioDialog = { kind: 'confirm'; options: StudioConfirmOptions } | { kind: 'alert'; options: StudioAlertOptions }
 
-function StudioConfirmView({ options, settle }: { options: StudioConfirmOptions; settle: (confirmed: boolean) => void }) {
-  const confirmRef = useRef<HTMLButtonElement | null>(null)
-  const danger = options.tone === 'danger'
+type StudioDialogRequest = (dialog: StudioDialog) => Promise<boolean>
 
-  useEffect(() => { confirmRef.current?.focus() }, [])
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') { event.preventDefault(); settle(false) }
-      else if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); settle(true) }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [settle])
+const StudioDialogContext = createContext<StudioDialogRequest | null>(null)
 
+function StudioDialogView({ dialog, settle }: { dialog: StudioDialog; settle(confirmed: boolean): void }) {
+  const { title, message, tone = 'default', confirmLabel } = dialog.options
+  const danger = tone === 'danger'
+  const cancel = (): void => settle(false)
   return (
-    <div className="cf-scrim" onClick={() => settle(false)}>
-      <div aria-labelledby="cf-title" aria-modal="true" className="cf-modal" onClick={event => event.stopPropagation()} role={danger ? 'alertdialog' : 'dialog'}>
-        <div className="cf-head">
-          <span className={`cf-icon ${danger ? 'danger' : ''}`}><AlertIcon /></span>
-          <div className="cf-head-copy">
-            <h2 id="cf-title">{options.title}</h2>
-            {options.message !== undefined && <p className="cf-message">{options.message}</p>}
-          </div>
-        </div>
-        <div className="cf-foot">
-          <button className="btn" onClick={() => settle(false)} type="button"><CloseIcon /> Cancel</button>
-          <button className={`btn ${danger ? 'btn-danger' : 'btn-accent'}`} onClick={() => settle(true)} ref={confirmRef} type="button">
-            {danger ? <AlertIcon /> : <CheckIcon />} {options.confirmLabel ?? 'Confirm'}
+    <StudioModal
+      alert={danger}
+      footer={(
+        <>
+          {dialog.kind === 'confirm' && <button className="btn" onClick={cancel} type="button">{dialog.options.cancelLabel ?? '取消'}</button>}
+          <button className={`btn ${danger ? 'btn-danger' : 'btn-accent'}`} onClick={() => settle(true)} type="button">
+            {confirmLabel ?? (dialog.kind === 'alert' ? '知道了' : '确定')}
           </button>
-        </div>
-      </div>
-    </div>
+        </>
+      )}
+      onClose={cancel}
+      title={title}
+    >
+      {message !== undefined && message !== '' && <p className="studio-modal-message">{message}</p>}
+    </StudioModal>
   )
 }
 
-/** Provide the confirmation modal to the pages. */
+/** Provide the dialogs to the pages. */
 export function StudioConfirmProvider({ children }: { children: ReactNode }) {
-  const [active, setActive] = useState<{ options: StudioConfirmOptions; resolve: (confirmed: boolean) => void } | null>(null)
-  const request = useCallback<StudioConfirmRequest>(options => new Promise(resolve => { setActive({ options, resolve }) }), [])
+  const [active, setActive] = useState<{ dialog: StudioDialog; resolve: (confirmed: boolean) => void } | null>(null)
+  const request = useCallback<StudioDialogRequest>(dialog => new Promise(resolve => { setActive({ dialog, resolve }) }), [])
   const settle = useCallback((confirmed: boolean) => {
     setActive((current) => {
       current?.resolve(confirmed)
@@ -66,16 +63,28 @@ export function StudioConfirmProvider({ children }: { children: ReactNode }) {
     })
   }, [])
   return (
-    <StudioConfirmContext.Provider value={request}>
+    <StudioDialogContext.Provider value={request}>
       {children}
-      {active !== null && <StudioConfirmView options={active.options} settle={settle} />}
-    </StudioConfirmContext.Provider>
+      {/* On <body>: an open drawer makes #root inert, and a confirmation asked from inside the drawer must stay clickable. */}
+      {active !== null && createPortal(<StudioDialogView dialog={active.dialog} settle={settle} />, document.body)}
+    </StudioDialogContext.Provider>
   )
 }
 
-/** Ask for a confirmation; only inside {@link StudioConfirmProvider}. */
-export function useStudioConfirm(): StudioConfirmRequest {
-  const request = useContext(StudioConfirmContext)
-  if (request === null) throw new Error('useStudioConfirm must be used inside StudioConfirmProvider')
+function useStudioDialogRequest(): StudioDialogRequest {
+  const request = useContext(StudioDialogContext)
+  if (request === null) throw new Error('the Studio dialogs must be used inside StudioConfirmProvider')
   return request
+}
+
+/** Ask for a confirmation; only inside {@link StudioConfirmProvider}. */
+export function useStudioConfirm(): (options: StudioConfirmOptions) => Promise<boolean> {
+  const request = useStudioDialogRequest()
+  return useCallback(options => request({ kind: 'confirm', options }), [request])
+}
+
+/** Say something that has to be read; only inside {@link StudioConfirmProvider}. */
+export function useStudioAlert(): (options: StudioAlertOptions) => Promise<void> {
+  const request = useStudioDialogRequest()
+  return useCallback(async (options) => { await request({ kind: 'alert', options }) }, [request])
 }

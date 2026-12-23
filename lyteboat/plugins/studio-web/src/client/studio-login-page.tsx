@@ -1,16 +1,17 @@
 /**
- * The login page, laid out as the original Studio's: the pitch on the left,
- * the form on the right. It signs in with an account's username and password
- * and returns to the page that sent the visitor here (`?next=`, same-origin
- * paths only). Behind a gateway there is no form: people arrive signed in.
+ * The login page: the voyage and the headline on the left, the form on the
+ * right. It signs in with an account's username and password and returns to
+ * the page that sent the visitor here (`?next=`, same-origin paths only).
+ * Behind a gateway there is no form: people arrive signed in.
  * @module @lyteboat/studio-web/client/studio-login-page
  */
 
 import { useState, type FormEvent } from 'react'
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
-import { studioApi, studioErrorMessage } from './studio-api-client.ts'
+import { studioApi, studioErrorCode, studioErrorMessage } from './studio-api-client.ts'
 import { useStudioAuth } from './studio-auth-context.tsx'
-import { SparkIcon } from './studio-icons.tsx'
+import { LyteboatMarkIcon } from './studio-icons.tsx'
+import { StudioLoginVoyage } from './studio-login-voyage.tsx'
 import { StudioThemeToggle } from './studio-theme-toggle.tsx'
 
 /** A `?next=` target inside the Studio, never another origin or the login page itself. */
@@ -23,18 +24,19 @@ function studioNextPath(value: string | null): string {
 
 function StudioLoginHero() {
   return (
-    <div className="login-hero">
+    <div className="login-hero theme-rail">
+      <StudioLoginVoyage />
       <div className="login-hero-inner">
         <div className="login-brand">
-          <div className="studio-brand-mark"><SparkIcon /></div>
-          <span>轻舟 Studio</span>
+          <div className="studio-brand-mark"><LyteboatMarkIcon /></div>
+          <span>Lyteboat Studio</span>
         </div>
         <div className="login-headline">
-          <div className="login-eyebrow">Agent Operations Platform</div>
-          <h1 className="login-h1">Build, run, and govern <em>autonomous agents</em>.</h1>
-          <p className="login-lede">从 Skill 设计、Tool 注册，到生产会话回放与审计 —— 把 LLM agent 的整个生命周期收敛到一个工作台。</p>
+          <div className="login-eyebrow">Agent × Ontology</div>
+          <h1 className="login-h1">轻舟已过<em>万重山</em></h1>
+          <p className="login-lede">Ontology 负责定义和运行业务，Agent 负责理解和解决问题。</p>
         </div>
-        <div className="login-foot"><span>轻舟 · lyteboat</span></div>
+        <div className="login-foot"><span>© 2026 Lyteboat</span></div>
       </div>
     </div>
   )
@@ -57,7 +59,7 @@ function StudioLoginForm() {
       signIn(await studioApi.login({ username, password }))
       void navigate(studioNextPath(searchParams.get('next')), { replace: true })
     } catch (nextError: unknown) {
-      setError(studioErrorMessage(nextError))
+      setError(studioErrorCode(nextError) === 'unauthorized' ? '用户名或密码错误' : studioErrorMessage(nextError))
     } finally {
       setLoading(false)
     }
@@ -65,11 +67,8 @@ function StudioLoginForm() {
 
   return (
     <form className="login-panel" onSubmit={event => void submit(event)}>
-      <div className="login-panel-header">
-        <strong>Welcome back</strong>
-        <span>Sign in to your 轻舟 Studio workspace.</span>
-      </div>
-      {error !== '' && <div className="login-error-banner">{error}</div>}
+      <div className="login-panel-header"><strong>登录</strong></div>
+      {error !== '' && <div className="login-error-banner" role="alert">{error}</div>}
       <label className="form-field">
         <span>用户名</span>
         <input autoComplete="username" autoFocus onChange={event => setUsername(event.target.value)} placeholder="请输入用户名" required value={username} />
@@ -79,7 +78,7 @@ function StudioLoginForm() {
         <input autoComplete="current-password" onChange={event => setPassword(event.target.value)} placeholder="请输入密码" required type="password" value={password} />
       </label>
       <button className="action-button action-button-primary login-submit" disabled={username.trim() === '' || password.trim() === '' || loading} type="submit">
-        {loading ? '登录中...' : '登录'}
+        {loading ? '登录中…' : '登录'}
       </button>
     </form>
   )

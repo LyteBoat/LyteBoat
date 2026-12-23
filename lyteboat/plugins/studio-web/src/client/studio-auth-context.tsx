@@ -13,6 +13,9 @@ import { configureStudioApi, studioApi } from './studio-api-client.ts'
 
 const STUDIO_TOKEN_KEY = 'lyteboat-studio-token'
 
+/** The roles as the pages name them. */
+export const STUDIO_ROLE_LABELS: Readonly<Record<StudioRole, string>> = { admin: '管理员', editor: '编辑', viewer: '只读' }
+
 /** What the pages know about the auth state. */
 interface StudioAuthValue {
   user: StudioPrincipal | null
@@ -112,7 +115,7 @@ export function useStudioAuth(): StudioAuthValue {
   return value
 }
 
-/** Whether a role may manage the Users page. */
+/** Whether a role may manage the role grants. */
 export function canManageStudioUsers(role: StudioRole | undefined): boolean {
   return role === 'admin'
 }
@@ -122,7 +125,7 @@ export function canRunStudioEvals(role: StudioRole | undefined): boolean {
   return role === 'admin' || role === 'editor'
 }
 
-/** Whether a role may talk to an agent in the test window. */
+/** Whether a role may talk to an agent in the dock. */
 export function canTestStudioAgents(role: StudioRole | undefined): boolean {
   return role === 'admin' || role === 'editor'
 }

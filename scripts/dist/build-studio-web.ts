@@ -27,6 +27,8 @@ await build({
     emptyOutDir: true,
     // Every asset stays a file: the CSP refuses inline scripts and styles.
     assetsInlineLimit: 0,
+    // The CSS minifier rewrites colors (`rgb(0 0 0 / 50%)` to `#00000080`, which is 50.2%); the pages keep the stylesheets' own.
+    cssMinify: false,
     sourcemap: false,
   },
 })
