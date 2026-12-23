@@ -958,7 +958,7 @@ workspace:*    admitted
 | `catalogs.dsh` | 非内核的 dsh 包，全部 `0.2.2-rc.5` | devDependencies 与依赖写 `catalog:dsh` |
 | `catalogs.cordis` | cordis、cordis-plugin-include/loader/timer、cosmokit | peer 与 devDependencies 写 `catalog:cordis` |
 
-`react`（`^18.2.0`）和 `@types/react`（`~18.3.1`）只有 `@lyteboat/studio-web` 用，不进默认 catalog，直接写在它的清单里（`lyteboat/plugins/studio-web/package.json`）。
+页面用的包只有 `@lyteboat/studio-web` 用，不进默认 catalog，直接写在它的清单里：`react`、`react-dom`、`react-router-dom`、画回答 Markdown 的 `react-markdown` 和 `remark-gfm`、两个字体包 `@fontsource-variable/inter` 和 `@fontsource-variable/jetbrains-mono`，以及 React 的类型包。它们都是 devDependencies，Vite 把用到的部分打进 `lib/web/`（`lyteboat/plugins/studio-web/package.json`）。
 
 catalog 只管工作区包自己写的依赖；npm 包之间的传递依赖由 `.pnpmfile.cjs` 钉（`pnpm-workspace.yaml` 的注释）。`dsh.upstream.json` 另外列了 `cordis-plugin-group`：没有工作区包直接依赖它，它经传递依赖进来，由 `.pnpmfile.cjs` 钉住。
 

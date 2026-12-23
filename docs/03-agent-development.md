@@ -56,7 +56,7 @@
 
 - **让 agent 答话用 `lyteboat serve`。** 它是常驻的：`--agents` 目录里的每个 agent 都能经 `POST /chat` 调用，同步返回一个 JSON 或返回 enterprise 事件流（§4.13）。在终端里试一个 agent，也是起 serve，再用 `curl` 发一条消息（§2.13）。
 - **评测用 `lyteboat eval`。** 它把 agent 目录 `evals/` 里的用例逐个跑成新会话、逐轮检查，真实模型的一次运行录下会话，之后不调模型、不要 key 就能回放（§4.14）。
-- **在 Studio 工作台里看 agent 用 `lyteboat studio`。** 它带业务底座，agent 的工具、技能和路由按 serve 的样子挂上，只查看、不跑会话：agent 的组成与诊断、serve 留下的会话和轮次指标（看板）、评测运行；editor 及以上从页面起评测运行，admin 能热修已有技能的 SKILL.md。先用 `lyteboat studio account add` 建账户（§4.16）。
+- **在 Studio 工作台里看 agent 用 `lyteboat studio`。** 它带业务底座，agent 的工具、技能和路由按 serve 的样子挂上，能看 agent 的组成与诊断、serve 留下的会话和轮次指标（概览）、评测运行；editor 及以上能在对话栏里和 agent 对话、从页面起评测运行，admin 能热修已有技能的 SKILL.md。先用 `lyteboat studio account add` 建账户（§4.16）。
 - **看 agent 由什么组成用 `lyteboat inspect`。** 它按业务模式的样子挂上 agent，打印工具（怎样到达模型）、技能和每个技能的检查、评测用例文件；挂不上就说明原因。不建 agent 实例，不调模型（§4.17）。
 - **交给运维用 `lyteboat release`。** agent 在 `agent.yml` 里声明版本和模型、录好基线之后，`lyteboat release` 检查基线并写下发布锁 `agent.release.json`，运维用 `lyteboat serve --release <锁>` 只服务这个 agent，目录里有一个文件变了就拒绝（§4.15）。
 - **多轮靠续会话。** `/chat` 的回答带着 `session_id`，下一条消息带上它，就在同一个会话上接着聊：新的一轮能看到前面的轮次，路由过的技能、它的工具、会话状态和请求上下文都还在。serve 重启之后也能续，dsh 的持久化层从日志重开这个会话（§4.10）。
@@ -211,7 +211,7 @@ flowchart LR
 | 字段 | 值 | 作用 |
 |---|---|---|
 | `agentId`（必填） | kebab-case 字符串 | agent 目录的名字；两者不同时挂载失败 |
-| `agentName`（必填） | 非空字符串 | 显示名：dsh 的 preset 列表、Studio 的 agent 雷达与工作台、`GET /agents` |
+| `agentName`（必填） | 非空字符串 | 显示名：dsh 的 preset 列表、Studio 的 agent 列表与工作台、`GET /agents` |
 | `persona` | dsh-persona 的配置：`prefix`（必填，模板）、`suffix`（省略即清空部署级后缀）、`complete`、`includeRuntimeContext`（上游 `packages/preset/persona/src/index.ts:30-54`） | 本 agent 的 persona，遮住部署级 persona；挂成本作用域里的 dsh-persona 子插件，它只能挂在作用域里，挂到全局会和 prompt 注册表冲突（同文件 :1-13） |
 | `skillDirs` | 相对 agent 目录的路径列表 | 本 agent 的技能目录，挂成 dsh-skill-filesystem 子插件，不读宿主的默认目录、不监视文件变化。不写时挂 `assets/skills`，这个目录不存在就不挂；写了的目录不存在，挂载失败；`[]` 表示没有技能（`lyteboat/plugins/agent-definition/src/agent-def-mount.ts` `skillDirsOf`、`DEFAULT_SKILL_DIR`） |
 | `skillRouting` | `mode`（`off`/`full`/`dynamic`）、`historyWindow`、`timeoutMs`、`maxTokens`（一次路由调用的输出预算，默认 200）、`provider`+`model`（必须成对，否则挂载失败） | 打开 / 调整本 agent 的技能路由，宿主默认 `mode: off`（`lyteboat/plugins/skill-router/src/index.ts` `SkillRouterSettings`、`DEFAULT_SETTINGS`、`SkillRouterService.declare`） |
@@ -230,7 +230,7 @@ flowchart LR
 | 字段 | 类型 | 用途 |
 |---|---|---|
 | `name` | 字符串 | 显示名。声明已经给了 `agentName`，一般不写；写了就必须和 `agentName` 相同，否则这个 agent 加载失败（`lyteboat/plugins/agent-catalog/src/index.ts` `AgentCatalogService.namedPreset`）。有没有 `agent.cordis.yml` 都一样（见上） |
-| `description` | 字符串 | 显示：Studio 的 agent 雷达与工作台、`GET /agents` |
+| `description` | 字符串 | 显示：Studio 的 agent 列表与工作台、`GET /agents` |
 | `order` | 有限数 | 显示的排序 |
 | `version` | 字符串，形如 `1.2.3` 或 `1.2.3-rc.1` | 作者承诺的版本；进入 agent 的身份，`/agents` 列出它；发布要求有它（§4.15） |
 | `model` | `{ provider, model, reasoningEffort? }`，都是非空字符串，未知键报错 | agent 评测和发布所用的模型。它不选模型（§4.12），只用来核对：serve 和 eval 里它和进程的默认模型不一致，agent 就不声明；发布要求有它 |
@@ -247,7 +247,39 @@ flowchart LR
 
 **`assets/a2ui/<card>/`。** `template.json` 必需，`manifest.yaml`、`business_hierarchy.yaml`、`compute.js` 可选（`lyteboat/plugins/a2ui/src/loader.ts` `FILES`、`loadBundle`）。manifest 的出卡模式和三种取值见 §2.9。
 
-**`web/card-components.js`（可选）。** 卡片里有默认 16 种以外的组件（饼图、进度条这类业务组件）时，Studio 测试窗靠这个文件画它们，没有它就画成灰色占位框。它是普通的浏览器 ES 模块，不经过 tsc，默认导出「组件名 → 函数」：函数收到组件的 props 和 `card`，返回一个新的 DOM 元素。`card.text(binding)`、`card.value(binding)` 解析绑定（先看列表行，再看卡片的 data），`card.applyCommonProps(el, props)` 套上每个组件都有的宽高、间距、背景、圆角、边框、`hide`，`card.act(action)` 执行动作。样式只能写在 `el.style` 上，Studio 的 CSP 不允许 `<style>` 和带内联样式的 HTML。和默认组件重名的、不是函数的项会被跳过，测试窗顶部报一行原因。Studio 在 `/studio/agents/<id>/card-components.js` 免登录提供它，agent 雷达给出它的内容哈希，文件一改测试窗就重新加载（`lyteboat/plugins/studio-web/src/client/studio-agent-card-components.ts`）。它算进目录摘要；serve 不读它。
+**`web/card-components.js`（可选）。** 卡片里有默认 16 种以外的组件（饼图、进度条这类业务组件）时，Studio 对话栏靠这个文件画它们，没有它就画成灰色占位框。它是普通的浏览器 ES 模块，不经过 tsc，默认导出「组件名 → 函数」：函数收到组件的 props 和 `card`，返回一个新的 DOM 元素。`card.text(binding)`、`card.value(binding)` 解析绑定（先看列表行，再看卡片的 data），`card.applyCommonProps(el, props)` 套上每个组件都有的宽高、间距、背景、圆角、边框、`hide`，`card.act(action)` 执行动作。样式只能写在 `el.style` 上，Studio 的 CSP 不允许 `<style>` 和带内联样式的 HTML。和默认组件重名的、不是函数的项会被跳过，对话栏顶部报一行原因。Studio 在 `/studio/agents/<id>/card-components.js` 免登录提供它，agent 列表的接口给出它的内容哈希，文件一改对话栏就重新加载（`lyteboat/plugins/studio-web/src/client/studio-agent-card-components.ts`）。函数抛错或没有返回元素时，那个组件画成写着原因的灰框；卡片比对话栏宽时整张缩小。它算进目录摘要；serve 不读它。
+
+卡片里的颜色写变量，不写死色值，这样换主题时跟着变。`el.style` 里能用 `lyteboat/plugins/studio-web/src/client/nano/index.css` 声明的全部变量，常用的是：
+
+| 用途 | 变量 |
+|---|---|
+| 文字 | `--ink`、`--ink-muted`、`--ink-subtle` |
+| 底色 | `--bg`、`--surface`、`--surface-2`、`--panel` |
+| 细线 | `--line`、`--line-strong` |
+| 主色、主色浅底、主色底上的字 | `--accent`、`--accent-soft`、`--on-accent` |
+| 需要留意、出错 | `--warn`、`--err`，浅底是 `--warn-soft`、`--err-soft` |
+| 字号、圆角、等宽字体 | `--fs-xs` 到 `--fs-3xl`、`--r-sm` 到 `--r-lg`、`--mono` |
+
+取值见 [05 §2.1](05-studio-design.md#21-颜色变量)。界面改版前写的卡片用的是旧变量名。下面这些旧名在对话栏的卡片里仍然有效，换算写在 `studio-lyteboat-chat.css` 的 `.studio-dock-card` 上，新写的卡片直接用新名：
+
+| 旧变量 | 现在的取值 |
+|---|---|
+| `--pri`、`--pri-deep`、`--pri-tint`、`--on-pri` | `--accent`、`--accent-hover`、`--accent-soft`、`--on-accent` |
+| `--ink2` | `--ink-muted` |
+| `--ink3`、`--ink4`、`--chart-muted` | `--ink-subtle` |
+| `--canvas` | `--bg` |
+| `--line2` | `--line` |
+| `--rule`、`--pri-line` | `--line-strong` |
+| `--warn-bg`、`--alert` | `--warn-soft`、`--warn-ink` |
+| `--danger`、`--danger-bg` | `--err`、`--err-soft` |
+
+`--ink`、`--surface`、`--panel`、`--line`、`--warn`、`--brand` 新旧同名，不用改。`--brand-ink` 同名但含义变了，现在是顶栏上的浅色字，不要用在卡片里。表里没有的旧变量都没有了，例如 `--rule2`、`--line3`、`--shadow-card`：引用它们的样式不生效，要换成新名，或者写成 `var(--旧名, 后备值)`。
+
+Studio 默认深色，用户可以切到浅色，所以卡片在两套主题下都要看一遍：
+
+- 默认 16 种组件的色值和 `card.applyCommonProps` 设的背景、边框颜色是模板里写的浅色值，深色主题下自动换算，浅色主题下保持原样（`studio-a2ui-colour.ts`）。渐变、`var(…)` 和 `boxShadow` 的颜色不换算。
+- 自己的函数写在 `el.style` 上的色值不换算。用上面的变量；非用具体色值不可时写 `light-dark(浅色值, 深色值)`。
+- 主色底上的字用 `--on-accent`，不写死白色：深色主题的主色是亮蓝，上面的字是深色。
 
 **`assets/sample-data/`。** agent 运行时读的业务数据和示例输入。
 
@@ -2019,7 +2051,7 @@ serve exit=0 stderr=""
 
 ### 4.13 经 `/chat` 调用 agent：`lyteboat serve`
 
-`lyteboat serve` 用 `serve` profile（dsh-base + `@lyteboat/base` + `@lyteboat/serve`，`lyteboat/apps/cli/src/templates.ts`）起一个常驻服务，agent 拿到的和其他业务模式里一样，只有它声明的（§4.11）：`@lyteboat/agent-catalog` 把每个 `--agents` 目录（可重复）里的 agent 都声明成 preset（或者换成 `--release <锁>`，只声明发布过的 agent 并按锁钉住，§4.15），dsh 的 session-controller 不带 Web 界面挂上，`@lyteboat/chat-api` 在 dsh 的 host-webserver 上提供 `POST /chat`、`GET /agents`、`GET /health`（`lyteboat/bundles/serve/cordis.patch.yml`）。默认监听 `127.0.0.1:8080`、不鉴权；`--host 0.0.0.0` 必须配 `--auth shared-secret`，密钥放在 `--secret-env` 指定的环境变量里（默认 `LYTEBOAT_CHAT_SECRET`），调用方带 `Authorization: Bearer <密钥>`（`lyteboat/bundles/serve/src/startup.ts` `command`、`LyteboatServeStartup`）。agent 在 `agent.yml` 里声明了模型的，必须和进程的默认模型一致，否则声明失败、服务退出 1（§4.12）。新会话的工作目录是 agent 的工作目录 `$LYTEBOAT_HOME/agent-workdirs/<id>`，和 `lyteboat eval` 的会话在一处，与服务从哪个目录启动无关。有 agent 挂不上时进程退出 1，都挂上了就在 stdout 打一行 `lyteboat serve: http://127.0.0.1:8080/chat (agents: …)`（`lyteboat/bundles/serve/src/index.ts` `LyteboatServeRunner`）。serve 还挂着轮次指标的记录器：每轮结束后往 `$LYTEBOAT_HOME/run-metrics/<UTC 日期>.jsonl` 追加一行（用时、首字时间、步数、工具与技能、结局、发起者），不进模型请求也不进会话日志，Studio 的看板读它（§4.16）。模型怎么配见 §4.12，不用 key 时照 §2.13 指向脚本模型。起服务，再发一条消息：
+`lyteboat serve` 用 `serve` profile（dsh-base + `@lyteboat/base` + `@lyteboat/serve`，`lyteboat/apps/cli/src/templates.ts`）起一个常驻服务，agent 拿到的和其他业务模式里一样，只有它声明的（§4.11）：`@lyteboat/agent-catalog` 把每个 `--agents` 目录（可重复）里的 agent 都声明成 preset（或者换成 `--release <锁>`，只声明发布过的 agent 并按锁钉住，§4.15），dsh 的 session-controller 不带 Web 界面挂上，`@lyteboat/chat-api` 在 dsh 的 host-webserver 上提供 `POST /chat`、`GET /agents`、`GET /health`（`lyteboat/bundles/serve/cordis.patch.yml`）。默认监听 `127.0.0.1:8080`、不鉴权；`--host 0.0.0.0` 必须配 `--auth shared-secret`，密钥放在 `--secret-env` 指定的环境变量里（默认 `LYTEBOAT_CHAT_SECRET`），调用方带 `Authorization: Bearer <密钥>`（`lyteboat/bundles/serve/src/startup.ts` `command`、`LyteboatServeStartup`）。agent 在 `agent.yml` 里声明了模型的，必须和进程的默认模型一致，否则声明失败、服务退出 1（§4.12）。新会话的工作目录是 agent 的工作目录 `$LYTEBOAT_HOME/agent-workdirs/<id>`，和 `lyteboat eval` 的会话在一处，与服务从哪个目录启动无关。有 agent 挂不上时进程退出 1，都挂上了就在 stdout 打一行 `lyteboat serve: http://127.0.0.1:8080/chat (agents: …)`（`lyteboat/bundles/serve/src/index.ts` `LyteboatServeRunner`）。serve 还挂着轮次指标的记录器：每轮结束后往 `$LYTEBOAT_HOME/run-metrics/<UTC 日期>.jsonl` 追加一行（用时、首字时间、步数、工具与技能、结局、发起者），不进模型请求也不进会话日志，Studio 的概览读它（§4.16）。模型怎么配见 §4.12，不用 key 时照 §2.13 指向脚本模型。起服务，再发一条消息：
 
 ```sh
 node lyteboat/apps/cli/lib/bin.js serve --agents ./examples/agents
@@ -2222,11 +2254,11 @@ lyteboat release: refused at stamps: the baseline ran echo 0.1.0 (sha256:06d85e2
 
 **锁里有什么。** `LyteboatAgentRelease`（`lyteboat/core/contracts/src/index.ts` `lyteboatAgentReleaseSchema`）：`agent`（id、版本、摘要）、`model`、`dshBase`（这个构建的内核来自哪个 dsh 版本）、`files`（摘要背后的逐文件哈希）、`baseline`（`startedAt`，用例、轮次、检查的个数，`results.jsonl` 按 LF 读的 sha256）。键的顺序固定、两空格缩进、结尾一个换行，所以同样的发布写出同样的字节，锁的 diff 可以像代码一样审。逐字段的表见 [02-distribution.md](02-distribution.md) §9.3。
 
-**运维怎么用：`lyteboat serve --release <agent>/agent.release.json`。** serve 按锁核对 agent 目录、版本、模型和内核的 dsh 版本，任何一项不对就不起；锁管住什么、管不住什么（例如 lyteboat 框架代码不在锁里，要用发布它的同一个构建去 serve），每一项的原话和实测见 [02-distribution.md](02-distribution.md) §9.3。Studio 的雷达也读 agent 旁边的锁：目录的摘要和锁里的不同，就把这个 agent 标为偏离发布，`serve --release` 这时会拒绝它（§4.16）。
+**运维怎么用：`lyteboat serve --release <agent>/agent.release.json`。** serve 按锁核对 agent 目录、版本、模型和内核的 dsh 版本，任何一项不对就不起；锁管住什么、管不住什么（例如 lyteboat 框架代码不在锁里，要用发布它的同一个构建去 serve），每一项的原话和实测见 [02-distribution.md](02-distribution.md) §9.3。Studio 也读 agent 旁边的锁：目录的摘要和锁里的不同，就把这个 agent 标为偏离发布，`serve --release` 这时会拒绝它（§4.16）。
 
 ### 4.16 在 Studio 工作台里看 agent：`lyteboat studio`
 
-`lyteboat studio` 用 `studio` profile（dsh-base + `@lyteboat/base` + `@lyteboat/studio`，`lyteboat/apps/cli/src/templates.ts`）起 Studio 工作台：原 Studio 的页面，数据来自 lyteboat。它和 serve 一样带业务底座，agent 的工具、技能和路由按 serve 的样子挂上，所以这里看到的工具面、技能和诊断，就是 `/chat` 后面那一套（§4.11）。它**不跑会话**：不挂 session-controller，不建也不续会话；会话页、看板和评测界面读的是 serve 和 `lyteboat eval` 在同一个 `$LYTEBOAT_HOME` 里留下的东西（[01-architecture.md §1.5](01-architecture.md#15-studio-工作台另一个进程同一个-lyteboat_home)）。要让 agent 答一轮，仍然用 `/chat` 或 `lyteboat eval`。
+`lyteboat studio` 用 `studio` profile（dsh-base + `@lyteboat/base` + `@lyteboat/studio`，`lyteboat/apps/cli/src/templates.ts`）起 Studio 工作台。它和 serve 一样带业务底座，agent 的工具、技能和路由按 serve 的样子挂上，所以这里看到的工具面、技能和诊断，就是 `/chat` 后面那一套（§4.11）。会话页、概览和评测页读的是 serve 和 `lyteboat eval` 在同一个 `$LYTEBOAT_HOME` 里留下的东西，Studio 不改它们（[01-architecture.md §1.5](01-architecture.md#15-studio-工作台另一个进程同一个-lyteboat_home)）。要让 agent 答一轮，用页面右边的对话栏，或者 `/chat`、`lyteboat eval`。
 
 **先建账户，再起 Studio。** Studio 用自己的账户登录；一个账户都没有时它不启动，在 stderr 上给出建账户的命令，退出 1。口令只从标准输入读一行，不能是终端，也不能是空行，所以它不会留在 shell 历史和进程列表里（`lyteboat/bundles/studio/src/startup.ts` `passwordFromStdin`）：
 
@@ -2238,9 +2270,9 @@ node lyteboat/apps/cli/lib/bin.js studio account list
 node lyteboat/apps/cli/lib/bin.js studio --agents ./examples/agents
 ```
 
-- `account add <用户名> --role <admin|editor|viewer>` 建账户并授予角色；`--display-name` 是 Studio 显示的名字，`--user-id` 是角色和审计日志记的 id，默认都是用户名。用户名已存在就报错，改口令用 `account set-password <用户名>`；`account remove <用户名>` 删账户，它的角色留着，直到 admin 在 Users 页撤销；`account list` 列出账户和角色（`startup.ts` `accountCommands`）。
+- `account add <用户名> --role <admin|editor|viewer>` 建账户并授予角色；`--display-name` 是 Studio 显示的名字，`--user-id` 是角色和审计日志记的 id，默认都是用户名。用户名已存在就报错，改口令用 `account set-password <用户名>`；`account remove <用户名>` 删账户，它的角色留着，直到 admin 在系统抽屉的「用户」页签里撤销；`account list` 列出账户和角色（`startup.ts` `accountCommands`）。
 - 账户、角色和令牌密钥在 `$LYTEBOAT_HOME/studio/`（`accounts.json`、`grants.json`、`token-secret`），文件 0600。运行中的 Studio 每次登录都重读账户，每个请求都重读角色，改了不用重启。
-- 三种角色：viewer 只看；editor 另外能起、停、删评测运行；admin 另外能在 Users 页授予和撤销角色、Reload agent 目录、热修技能。经 Studio 改不了自己的角色，最后一个 admin 降不了级。
+- 三种角色：viewer 只看；editor 另外能在对话栏里和 agent 对话，起、停、删评测运行；admin 另外能授予和撤销角色、热修技能，以及经接口 `POST /api/studio/agents/reload` 重新声明 agent 目录（页面上没有按钮）。经 Studio 改不了自己的角色，最后一个 admin 降不了级。
 - 同一个用户名从同一个来源连续 5 次登录失败，锁 30 秒；登录拿到的令牌默认 12 小时有效。
 
 实测（临时的 `LYTEBOAT_HOME`，`DSH_TELEMETRY_DISABLED=1`）：
@@ -2264,31 +2296,35 @@ lyteboat studio: agents finance
 - `--port`：默认 8090；`0` 让系统挑一个空闲端口。
 - `--gateway-secret-env <变量名>`、`--admin <用户 id>`：网关模式。授权网关在每个请求上带这个变量的值（请求头 `x-gateway-secret`）和用户 id（`x-gateway-user-id`，显示名可以放在 `x-gateway-display-name`），缺了或不对回 401；第一次出现的用户自动是 viewer，`--admin`（可重复）在启动时把这些用户设为 admin。网关模式没有登录页，也用不着 `account` 命令（`lyteboat/plugins/studio-auth/src/index.ts`）。
 - `--anonymous-viewer`：账户模式下，不带令牌的请求按匿名 viewer 处理；只能配 `127.0.0.1`。
-- `--trace-link <URL>`：追踪界面里一条 trace 的地址，`{trace_id}` 处填 trace id；会话头里的 trace id 就成了链接。
+- `--trace-link <URL>`：追踪界面里一条 trace 的地址，`{trace_id}` 处填 trace id；会话里的 trace id 就成了链接。
+- 概览里的一天按哪个时区算，不是命令行参数，是 `studio-api` 行的 `timeZone` 配置，默认 `Asia/Shanghai`；写了不存在的时区，加载时就报错。用 profile patch 改它时，patch 替换整行 `config`，要把这一行原有的配置一起写上（`lyteboat/bundles/studio/cordis.patch.yml`）。
 - 用哪个 `LYTEBOAT_HOME` 起它很要紧：要看 serve 的会话和指标，就用 serve 的那一个。
 
-**每个页面看什么。** 左边是 agent 雷达：挂上的 agent（名字、版本、描述，可以搜索），有发布锁而目录已经和锁不同的标为偏离发布，挂不上的列出原因；admin 看得到 Reload。
+**每个页面看什么。** 顶栏「Lyteboat Studio」有四项：「概览」看全部 agent，「轻舟」看单个 agent，「评测」，以及还是占位页的「山海图」。右上角切换深浅主题、打开系统抽屉和账号菜单。「轻舟」和「评测」的左栏是 agent 列表，可以搜索；有发布锁而目录已经和锁不同的标「偏离发布」，挂不上的标「挂载失败」。
 
 | 页面 | 地址 | 看什么 |
 |---|---|---|
-| 看板 | `/studio/` | 两个视图。性能视图：按 agent（默认全部）和时间段（最近 12、24、48 小时，或按日期挑整天），可以和另一段整天比对；请求量与并发用户峰值、首字与总用时 P95、工具调用与失败三条泳道，前六的工具与技能，有请求的时间桶的表。静态指标：总量，agent、用户、技能、工具、会话五张卡和六个月的趋势，技能与会话的覆盖，serve 正在跑的消息（页面可见时每 5 秒读一次），最新动态（会话、技能、评测运行） |
-| 概览 | `/studio/agents/<id>/overview` | 技能、工具、会话、发布四个数字，健康状况，最近的技能与工具，发布锁 |
-| 技能 | `/studio/agents/<id>/skills?skill=<名字>` | 技能列表（谁能调用、元数据坏了没有），选中技能的 SKILL.md 和确定性诊断：点 Diagnose 查 lyteboat 元数据能不能解析、要求的工具注册并声明了没有、要求的工具是不是 `auto`、路由的 agent 能不能选到它，不问模型。admin 在这里热修（见下） |
-| 工具 | `/studio/agents/<id>/tools?tool=<名字>` | agent 够得着的每个工具：怎样声明（`always`、`auto`、继承来的）、怎样到达模型（一直可见、激活后可见、看不到）、哪些技能要求它、描述和参数的 JSON Schema |
+| 概览 | `/studio/` | 全部 agent 在所选日子里的运行：上半是评测和轻舟的几个总数，下半的河流图从智能体到技能再到产出。默认近 7 天，最长 366 天 |
+| 单个 agent 的概览 | `/studio/agents/<id>/overview` | 没跑完和被拦截的轮、总耗时 P95、首内容 P95，每个技能和工具用了多少、出错多少，最近出错的会话。默认近 7 天，最长 30 天；只选一天时按小时画，否则按天 |
+| 技能 | `/studio/agents/<id>/skills?skill=<名字>` | 路由方式、技能列表，选中技能的 SKILL.md 和确定性诊断。诊断查 lyteboat 元数据能不能解析、要求的工具注册并声明了没有、要求的工具是不是 `auto`、路由的 agent 能不能选到它，不问模型。admin 在这里热修（见下） |
+| 工具 | `/studio/agents/<id>/tools?tool=<名字>` | agent 够得着的每个工具：何时可见（一直可见、激活后可见、不可见）、哪些技能要求它、描述和参数 |
 | 会话 | `/studio/agents/<id>/sessions?session=<id>` | 见下「读会话」 |
-| 评测 | 侧栏的 Evals 在新标签页打开 `/studio/evals/<id>/…` | 见下「用 Studio 跑评测用例」 |
-| Users | `/studio/users`（admin） | 角色授予的表：授予、修改、撤销 |
-| System | `/studio/system` | 机器、Node.js、lyteboat 构建和它的数据目录、进程属性、环境变量（密钥按名字和值的样子打码） |
+| 评测 | `/studio/evals/<id>/…` | 见下「用 Studio 跑评测用例」 |
+| 系统抽屉 | 顶栏的齿轮；`/studio/system`、`/studio/users` 也打开它 | 运行环境（机器、Node.js、lyteboat 构建和它的数据目录）、环境变量（密钥按名字和值的样子打码）；admin 还有「用户」，在这里授予、修改、撤销角色 |
 
-实测（金融智能体，以 editor 登录，调 `/api/studio`）：工具页读到 `skill` 声明 `always`、一直可见，`asset_overview`、`allocation_diagnosis`、`lookup_knowledge` 声明 `auto`、激活后可见；技能页是 `allocation-diagnosis`、`asset-overview`、`investor-education` 三个，路由方式 `dynamic`；雷达上 finance 的版本是 `1.0.0`，没有发布锁；editor 调 Users 和 Reload 得到 403。
+**在对话栏里试 agent。** 对话栏在 agent 各页的右边，editor 和 admin 看得到。它把一句话发给 `POST /api/studio/agents/<id>/chat`，流式显示思考、工具调用、正文和卡片；每次回答末尾写着用的技能、结局和耗时，点「看过程」打开这个会话。可以续最近的 20 个历史会话，也可以给请求带上下文：选一个评测用例的，或手填 JSON。这样的会话发起者是 `operator:<用户 id>`，和业务会话存在一起；它不写轮次指标，概览的数字不含它。
 
-**读会话。** 会话页列的是 agent 工作目录 `$LYTEBOAT_HOME/agent-workdirs/<id>` 里发起者为 `user` 或 `operator` 的会话；这个构建里只有 `/chat` 写发起者（`user:<user_id>`），没有入口写 `operator`。评测的会话（`system:eval`）、没有发起者的会话（例如在这个目录里跑的原生 `lyteboat headless`）和请求指明别的 agent 的会话不列（`lyteboat/plugins/session-index/src/index.ts` `SessionIndexService.belongs`）。
+实测（金融智能体，以 editor 登录，调 `/api/studio`）：工具页读到 `skill` 声明 `always`、一直可见，`asset_overview`、`allocation_diagnosis`、`lookup_knowledge` 声明 `auto`、激活后可见；技能页是 `allocation-diagnosis`、`asset-overview`、`investor-education` 三个，路由方式 `dynamic`；agent 列表里 finance 的版本是 `1.0.0`，没有发布锁；editor 调用户和 Reload 的接口得到 403。
 
-- 列表默认只看最近两小时里更新过的会话，可以输入起止时间（本地时间），或选全量；「仅看异常」「仅看拦截」（拒识或取消的轮）「按用户分组」三个开关；搜索框按会话 id、用户的问题、trace id 找，范围是时间窗内最新的 500 个会话；往下滚每次再读 50 个。
-- 选中一个会话：会话头是发起者、消息与轮数、最近一次请求的 trace id（配了 `--trace-link` 就是链接）、创建与更新时间；下面按轮排出时间线：请求（上下文与准入判定）、旁路调用（路由、准入分类的 prompt 和回答）、激活的技能、模型回答（从这一步开始的用时、token）、工具调用和结果（出的卡片区域、状态增量）、压缩、这一轮怎么结束；导入的历史单独标出。Raw 切到原样的日志（会话头加每个事件一行 JSONL），可以复制，也可以下载成 `<会话 id>.jsonl`。
-- Studio 只拿读句柄，和正在写这些会话的 serve 同时跑没有关系；它不改会话，也不写回投影缓存。卡片只列区域，不排版：要看排好的一轮，看 `/chat` 的回答（§2.9）。
+**读会话。** 会话页列的是 agent 工作目录 `$LYTEBOAT_HOME/agent-workdirs/<id>` 里发起者为 `user` 或 `operator` 的会话；`/chat` 写 `user:<user_id>`，对话栏写 `operator:<用户 id>`。评测的会话（`system:eval`）、没有发起者的会话（例如在这个目录里跑的原生 `lyteboat headless`）和请求指明别的 agent 的会话不列（`lyteboat/plugins/session-index/src/index.ts` `SessionIndexService.belongs`）。
 
-**看板要 serve 的轮次指标。** 看板的性能视图和运行中的消息，读的是 serve 挂的轮次指标记录器写的文件：每轮结束后往 `$LYTEBOAT_HOME/run-metrics/<UTC 日期>.jsonl` 追加一行，运行中的轮次在 `run-metrics/running/` 的心跳文件里，30 秒没更新的心跳不算（§4.13）。eval 不写，所以只用 eval 跑 agent 时，性能视图是空的，运行中的消息是 0；静态指标里的会话、用户数读的是会话本身，照样有。要在看板上看到你的 agent，用同一个 `LYTEBOAT_HOME` 起 serve 和 Studio，再经 `/chat` 发几条消息：
+- 列表默认看全部时间，每次读 50 个，往下滚再读。「筛选」里可以只看近 2 小时或自定义的起止时间，按用户分组，以及只看三种会话：「异常」（在读出来的会话里挑有错误的）、「出错」、「拦截」。后两种由服务端筛，口径和概览一样，见下；这时起止时间限定的是那一轮的开始时间，两种都选就要求会话里两种轮都有。
+- 搜索框按会话 id、用户的问题、trace id 找，范围是时间窗内最新的 500 个会话。
+- 选中一个会话，按轮排出时间线：用户消息（上下文与准入判定）、旁路调用（路由、准入分类的 prompt 和回答）、激活的技能、模型回答（用时、token）、工具调用和结果（出的卡片区域、状态增量）、压缩、这一轮怎么结束；导入的历史单独标出。会话信息抽屉里有发起者、trace id（配了 `--trace-link` 就是链接）、创建与更新时间，和工具累积出来的会话状态。
+- 「原始记录」是原样的日志：会话头加每个事件一行 JSONL，可以下载成 `<会话 id>.jsonl`。
+- Studio 只拿读句柄，和正在写这些会话的 serve 同时跑没有关系；它不改 serve 的会话，也不写回投影缓存。时间线里的卡片只列区域，不排版：要看排好的一轮，看 `/chat` 的回答（§2.9）；对话栏里的卡片是排好的。
+
+**概览要 serve 的轮次指标。** 两个概览读的是 serve 挂的轮次指标记录器写的文件：每轮结束后往 `$LYTEBOAT_HOME/run-metrics/<UTC 日期>.jsonl` 追加一行，默认留 90 天（§4.13）。eval 和对话栏不写，所以只用它们跑 agent 时，概览里没有轮次。要在概览里看到你的 agent，用同一个 `LYTEBOAT_HOME` 起 serve 和 Studio，再经 `/chat` 发几条消息：
 
 ```sh
 node lyteboat/apps/cli/lib/bin.js serve --agents ./examples/agents &     # 127.0.0.1:8080
@@ -2297,20 +2333,28 @@ curl -s http://127.0.0.1:8080/chat -H 'content-type: application/json' \
   -d '{"agent_id":"finance","user_id":"u-1","message":"看看我的资产","context":{"customer":"young-idle-cash"}}'
 ```
 
-看板的数字按原 Studio 的算法算（最近秩百分位、按桶统计、同时有一轮在跑的用户峰值），用户就是请求的发起者，准入作答的轮算受控退出（`lyteboat/plugins/studio-api/src/studio-dashboard-health.ts`）。
+概览和会话筛选用同一套口径，判定在 `lyteboat/plugins/session-index/src/session-turn-status.ts`：
 
-**用 Studio 跑评测用例。** 侧栏的 Evals 在新标签页打开评测界面，左边是同一个 agent 雷达，选中 agent 看它的：
+- **出错**：结局是 `errored` 或 `stopped_by_limit` 的轮，或者有工具报错的轮；`skill` 工具的报错不算。概览里的「没跑完」只数前一种。
+- **拦截**：结局是 `rejected` 或 `aborted` 的轮。
+- 一轮算在它开始的那一天。天按 `timeZone` 配置的时区切，有夏令时的时区里一天可能是 23 或 25 小时。
+- P95 用最近秩百分位。首内容 P95 不算那些首内容和整轮结束在同一时刻的轮。
+- 用户数是不同的请求发起者数。导入的历史不算轮。
 
-- Cases：`evals/` 下的用例文件，只读；用例展开是它的每一轮：消息、这一轮带的上下文、`expect` 里的每项检查；读不进来的文件说明原因。editor 及以上可以对一个用例点「试跑」：只跑这一个用例的一次 real 运行，起了就打开它。
-- Runs：每次运行的状态、模式（回放的还写着回放哪一次）、通过率、用例·轮·检查的数目、agent 版本、模型、开始时间、用时、谁起的；按状态和文字筛选；勾两次跑完的运行对比，editor 及以上可以批量删除。New Run（editor 及以上）：real，或回放这个 agent 一次跑完的 real 运行，跑全部用例。
-- 一次运行的详情：逐用例逐轮的消息、这一轮的表现和每项检查的期望与实际；editor 及以上有 Stop、Rerun（同样的模式、来源和用例）、Delete，谁都能 Export JSON。还在跑的每 2 秒刷新一次。
-- Compare：两次运行并排：改善、回退、不变、只在一边的用例，第一次分歧的轮，两边失败的检查，结果变了的每项检查。
+数字的算法在 `lyteboat/plugins/studio-api/src/` 的 `studio-fleet-overview.ts`（全部 agent）和 `studio-agent-runs.ts`（单个 agent），接口在 `studio-overview-routes.ts`。同样的问题 30 秒内再问，回的是上一次的答案。
+
+**用 Studio 跑评测用例。** 顶栏的「评测」打开评测页，在左栏选中 agent，看它的：
+
+- 数据集：`evals/` 下的每个用例文件是一个数据集，只读。用例展开是它的每一轮：消息、这一轮带的上下文、`expect` 里的每项检查；读不进来的文件说明原因。editor 及以上可以对一个用例点「试跑」：只跑这一个用例的一次真实运行，起了就打开它。
+- 运行记录：每次运行的状态、模式、通过率、agent 版本、模型、开始时间和用时；可以按状态筛选，勾两次跑完的运行对比，editor 及以上可以批量删除。「新建运行」（editor 及以上）选真实，或重放这个 agent 一次跑完的真实运行。
+- 一次运行的详情：逐用例逐轮的消息、这一轮的表现和每项检查的期望与实际。editor 及以上可以停止、重新运行、只重跑未通过的用例、删除，谁都能导出 JSON。还在跑的每 2 秒刷新一次。
+- 对比：两次运行并排，标出改善、退步、不变和只在一边的用例，从哪一轮开始分歧，以及结果变了的检查。
 
 Studio 起的每个运行，都是启动器 bin 的一个 `lyteboat eval` 子进程：`--agents <Studio 的每个目录> --agent <id> --run-id <新 id>`，回放加 `--model replay --from <那次运行的目录>`，试跑加 `--case <id>`（`lyteboat/plugins/studio-api/src/studio-eval-jobs.ts` `StudioEvalJobs.start`）。它和你在命令行跑的一样写进 `$LYTEBOAT_HOME/evals/<运行 id>/`，输出记在 `$LYTEBOAT_HOME/studio/eval-jobs/<运行 id>.log`，进度按输出里的 ✓ / ✗ 行数。所以：
 
 - 子进程的环境就是起 Studio 的环境（网关模式下去掉共享密钥所在的那个变量）：real 运行要的模型访问方式（§4.12）要在这个环境里；agent 声明的模型也必须是进程的默认模型，和命令行一样。
-- 同一个 agent 同时只能有一个运行，全局两个，多了回 409。Stop 给子进程的进程组发 SIGINT，运行记为 stopped。子进程在自己的进程组里，Studio 重启不会带走它；Studio 启动时还标着 running 的任务记为 interrupted，进程写完的运行照样列出。
-- 命令行跑的运行也列在 Runs 里（同一个 home）。只跑一个用例的命令行是 `lyteboat eval --agents ./examples/agents --agent finance --case out-of-scope`（§4.14）。
+- 同一个 agent 同时只能有一个运行，全局两个，多了回 409。「停止」给子进程的进程组发 SIGINT，运行记为 stopped。子进程在自己的进程组里，Studio 重启不会带走它；Studio 启动时还标着 running 的任务记为 interrupted，进程写完的运行照样列出。
+- 命令行跑的运行也列在运行记录里（同一个 home）。只跑一个用例的命令行是 `lyteboat eval --agents ./examples/agents --agent finance --case out-of-scope`（§4.14）。
 - 用例要改，就改 `evals/*.yml`：Studio 里没有用例编辑，也没有从会话导入用例。
 
 **热修技能，以及它对已发布 agent 意味着什么。** admin 在技能页打开编辑器，改整份 SKILL.md 保存（`PUT /api/studio/agents/<id>/skills/<名字>`，`lyteboat/plugins/studio-api/src/studio-workspace-routes.ts` `hotFixStudioSkill`）：
@@ -2320,11 +2364,11 @@ Studio 起的每个运行，都是启动器 bin 的一个 `lyteboat eval` 子进
 - 文件经临时文件和 rename 整份替换，写进 `studio/audit.jsonl`（改前改后的 sha256），然后 Studio 重载 agent；技能加载器不认新文件，就还原旧文件，回 400。
 - 能改的只是 agent 目录里已有技能的 SKILL.md：不能新建、删除技能，也不能改目录里别的文件。
 
-热修改的就是 agent 目录本身，它是 agent 的一次改动，要像别的改动一样提交或丢弃。对一个有发布锁的 agent，Studio 保存前先弹出警告：`这个 agent 有发布锁（v<版本>）。保存后目录内容与锁不同：雷达显示「偏离发布」，按锁上线的 serve 重启时会拒绝它。技能正文在 serve 里下次调用时生效，名称和描述要等 serve 重启。这次修改会写进审计记录。`（`lyteboat/plugins/studio-web/src/client/studio-agent-skills.tsx` `studioHotFixWarning`）。也就是说：
+热修改的就是 agent 目录本身，它是 agent 的一次改动，要像别的改动一样提交或丢弃。对一个有发布锁的 agent，Studio 保存前先弹出警告：`这个智能体有发布锁（v<版本>）。保存后目录内容和锁不一致：左栏会显示「偏离发布」，按锁上线的 serve 重启时会拒绝它。技能正文在 serve 里下次调用时生效，名称和描述要等 serve 重启。这次修改会写进审计记录。`（`lyteboat/plugins/studio-web/src/client/studio-skill-copy.ts` `studioSkillHotFixWarning`）。也就是说：
 
-- 目录的摘要变了，雷达把 agent 标为偏离发布；`lyteboat serve --release <锁>` 下次启动时拒绝它，报出变了的文件（`the directory differs from its release …`，§4.15）。
+- 目录的摘要变了，左栏把 agent 标为「偏离发布」；`lyteboat serve --release <锁>` 下次启动时拒绝它，报出变了的文件（`the directory differs from its release …`，§4.15）。
 - 正在跑的 serve 不重新声明 agent（它关掉了目录监视），但技能正文是每次调用时从文件读的，所以新正文下一次调用就生效；技能的名字和描述要等 serve 重启。
-- 要把热修留下，就把它当一个新版本：提交改动，升高 `agent.yml` 的 `version`，重录基线，再 `lyteboat release`（§4.15）。不留，就把文件恢复原样，摘要回到锁里的那个，雷达不再标偏离。
+- 要把热修留下，就把它当一个新版本：提交改动，升高 `agent.yml` 的 `version`，重录基线，再 `lyteboat release`（§4.15）。不留，就把文件恢复原样，摘要回到锁里的那个，左栏不再标「偏离发布」。
 
 **在测试里调它。** Studio 不要求 agent 另写测试。怎么在进程内起它、调它，看 `@lyteboat/studio` 自己的组合测试 `lyteboat/bundles/studio/tests/studio.composite.ts`：`startComposition` 起 `LYTEBOAT_STUDIO_BUNDLES`，账户用 `@lyteboat/studio-auth/accounts` 的 `setStudioAccount`、`setStudioGrant` 直接写进测试的 home，serve 用同一个 home 起在旁边，再用令牌调 `/api/studio`。
 
@@ -2489,9 +2533,9 @@ node lyteboat/apps/cli/lib/bin.js serve --plugin <log-to-stderr.mjs 的路径> -
 | `serve --release` 退出 1：`<id>: the directory differs from its release 1.0.0 (sha256:…): changed agent.yml`，或 `agent.yml declares version 1.0.0, but its release pins 1.0.1`（均实测） | 发布之后 agent 目录变了（包括重新构建出不同的 `lib/`），或者清单的版本和锁的不一样 | 服务锁记下的那份内容；要上新内容就重新发布（§4.15） |
 | `serve --release` 退出 1：`error: --release <锁> was released on dsh 0.1.6, but this build runs dsh 0.2.2-rc.5; release the agent again with this build`（实测，改了锁的 `dshBase`） | 锁是在别的内核版本的构建上发布的 | 用发布它的那个构建去 serve，或在这个构建上重新发布（[02-distribution.md](02-distribution.md) §9.3） |
 | `lyteboat studio` 退出 1：`error: this Studio has no accounts to sign in with; make the first one with: lyteboat studio account add <username> --role admin < password-file`（实测） | 账户模式下 `$LYTEBOAT_HOME/studio/` 里一个账户都没有，或者这次用了别的 `LYTEBOAT_HOME` | 在同一个 home 下 `lyteboat studio account add <用户名> --role admin < <口令文件>`，或者挂在授权网关后面用 `--gateway-secret-env`（§4.16） |
-| Studio 看板的性能视图是空的，运行中的消息是 0 | 轮次指标只有 serve 写，eval 不写；或者 Studio 和 serve 用的不是同一个 `LYTEBOAT_HOME` | 用同一个 home 起 serve 和 Studio，经 `/chat` 发消息（§4.16） |
-| Studio 里起评测运行被拒（409） | 这个 agent 已经有一个运行在跑，或者全局已经有两个；或者这个 Studio 不是 `lyteboat` 启动器起的，没有可以起 `lyteboat eval` 的 bin | 等它跑完或点 Stop；用 `lyteboat studio` 起 Studio（§4.16） |
-| 热修技能之后，`serve --release` 退出 1：`<id>: the directory differs from its release <版本> (sha256:…): changed assets/skills/<名字>/SKILL.md` | 热修改了 agent 目录，摘要和锁不同，雷达上也标着偏离发布 | 把热修当新版本：升版本、重录基线、重新发布；不要就把文件恢复原样（§4.16、§4.15） |
+| Studio 的概览里没有轮次 | 轮次指标只有 serve 写，eval 和对话栏不写；或者 Studio 和 serve 用的不是同一个 `LYTEBOAT_HOME` | 用同一个 home 起 serve 和 Studio，经 `/chat` 发消息（§4.16） |
+| Studio 里起评测运行被拒（409） | 这个 agent 已经有一个运行在跑，或者全局已经有两个；或者这个 Studio 不是 `lyteboat` 启动器起的，没有可以起 `lyteboat eval` 的 bin | 等它跑完或点「停止」；用 `lyteboat studio` 起 Studio（§4.16） |
+| 热修技能之后，`serve --release` 退出 1：`<id>: the directory differs from its release <版本> (sha256:…): changed assets/skills/<名字>/SKILL.md` | 热修改了 agent 目录，摘要和锁不同，Studio 左栏也标着「偏离发布」 | 把热修当新版本：升版本、重录基线、重新发布；不要就把文件恢复原样（§4.16、§4.15） |
 | 单元测试报 `Error: mountAgentStandingScope: the agent row is not active; mount on the unit host the services it waits for: requestAdmission` | 单元宿主上没挂声明要注入的某个服务，agent 的那一行一直在等它 | 按报出的名字挂上对应的服务（§2.14，`lyteboat/test-support/testkit/src/index.ts` `mountAgentStandingScope`） |
 | composite 测试拿到的请求比预期多一个 | agent 自己的旁路调用，脚本模型把它记成 `loop`；打开了标题行的组合里还有标题请求（`purpose === 'title'`，业务模式不发） | 按 `purpose` 过滤，`withTitle` 负责应答标题；旁路调用按它的系统文本认（§2.15） |
 
