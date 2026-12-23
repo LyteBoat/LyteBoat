@@ -1,13 +1,15 @@
 /**
  * An agent's sessions, read through sessionIndex for any signed-in role:
  * `agents/:id/sessions` (newest first, a page within a time window, of one
- * owner if asked), `agents/:id/sessions/find` (the bounded search), one
+ * owner or with errored or intercepted turns if asked),
+ * `agents/:id/sessions/find` (the bounded search, filtered alike), one
  * session's timeline, and one session as stored. Studio never writes a
  * session: they are end users' business records.
  * @module @lyteboat/studio-api/studio-session-routes
  */
 
 import type { LyteboatRequestOwner } from '@lyteboat/contracts'
+import { STUDIO_SESSION_TURN_STATUSES, type StudioSessionTurnStatus } from '@lyteboat/contracts/studio'
 import type { SessionIndexQuery, SessionIndexService } from '@lyteboat/session-index'
 import { studioWholeNumberOf } from './studio-auth-routes.ts'
 import { StudioApiError, type StudioApiCall, type StudioApiRoute } from './studio-api-router.ts'
@@ -31,12 +33,24 @@ function ownerOf(query: URLSearchParams): LyteboatRequestOwner | undefined {
   return { kind, id: text.slice(split + 1) }
 }
 
+/** `status=errored,intercepted`: the turns a session must have had. */
+function statusesOf(query: URLSearchParams): StudioSessionTurnStatus[] {
+  const text = query.get('status')
+  if (text === null || text === '') return []
+  return text.split(',').map((name) => {
+    const status = STUDIO_SESSION_TURN_STATUSES.find(candidate => candidate === name)
+    if (status === undefined) throw new StudioApiError('invalid_request', `status must be one or more of ${STUDIO_SESSION_TURN_STATUSES.join(', ')}, separated by commas`)
+    return status
+  })
+}
+
 function sessionQueryOf(query: URLSearchParams): SessionIndexQuery {
   const owner = ownerOf(query)
   return {
     ...query.has('since') ? { since: studioWholeNumberOf(query, 'since', 0, Number.MAX_SAFE_INTEGER) } : {},
     ...query.has('until') ? { until: studioWholeNumberOf(query, 'until', 0, Number.MAX_SAFE_INTEGER) } : {},
     ...owner === undefined ? {} : { owner },
+    statuses: statusesOf(query),
     limit: Math.max(1, studioWholeNumberOf(query, 'limit', 50, SESSIONS_PAGE_LIMIT)),
     offset: studioWholeNumberOf(query, 'offset', 0, Number.MAX_SAFE_INTEGER),
   }

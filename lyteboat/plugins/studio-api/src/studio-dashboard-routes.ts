@@ -1,12 +1,12 @@
 /**
- * The Dashboard's endpoints, for any signed-in role: `dashboard/health`
- * (the performance view from serve's run metrics, of one agent or all the
- * catalog serves, bucketed, with an optional comparison window; answers are
- * reused for 30 seconds), `dashboard/summary` (the static view from the
- * agents, their skills and tools, and their end users' sessions; reused for
- * 2 seconds; its activity includes the agents' eval runs), and
- * `dashboard/running` (the turns serve processes are running, from their
- * heartbeats).
+ * The Dashboard's endpoints for any signed-in role, the overview's aside
+ * (`studio-overview-routes.ts`): `dashboard/health` (the performance view
+ * from serve's run metrics, of one agent or all the catalog serves, bucketed,
+ * with an optional comparison window; answers are reused for 30 seconds),
+ * `dashboard/summary` (the static view from the agents, their skills and
+ * tools, and their end users' sessions; reused for 2 seconds; its activity
+ * includes the agents' eval runs), and `dashboard/running` (the turns serve
+ * processes are running, from their heartbeats).
  * @module @lyteboat/studio-api/studio-dashboard-routes
  */
 
@@ -21,6 +21,7 @@ import { studioWholeNumberOf } from './studio-auth-routes.ts'
 import { StudioApiError, studioCatalogSettled, type StudioApiCall, type StudioApiRoute } from './studio-api-router.ts'
 import { studioBucketMinutes, studioHealthWindow } from './studio-dashboard-health.ts'
 import { studioDashboardSummary, type StudioSummaryAgent } from './studio-dashboard-summary.ts'
+import { STUDIO_FIGURES_REUSE_MS, StudioReusedAnswers } from './studio-reused-answers.ts'
 
 /** What the Dashboard reads. */
 interface StudioDashboardServices {
@@ -31,28 +32,8 @@ interface StudioDashboardServices {
   evals: EvalRecordsService
 }
 
-const HEALTH_REUSE_MS = 30_000
 const SUMMARY_REUSE_MS = 2_000
 const MAX_BUCKET_MINUTES = 1440
-
-/** An answer reused while it is younger than `ms`, per key. */
-class StudioReusedAnswers<T> {
-  private readonly answers = new Map<string, { at: number; answer: Promise<T> }>()
-
-  constructor(private readonly ms: number) {}
-
-  get(key: string, make: () => Promise<T>): Promise<T> {
-    const now = Date.now()
-    for (const [old, { at }] of this.answers) if (now - at >= this.ms) this.answers.delete(old)
-    const reused = this.answers.get(key)
-    if (reused !== undefined) return reused.answer
-    const answer = make()
-    this.answers.set(key, { at: now, answer })
-    // A failed answer is not reused: the next call tries again.
-    answer.catch(() => { this.answers.delete(key) })
-    return answer
-  }
-}
 
 function timeOf(query: URLSearchParams, name: string): number {
   if (!query.has(name)) throw new StudioApiError('invalid_request', `${name} is required (epoch ms)`)
@@ -138,7 +119,7 @@ async function summaryAgents(services: StudioDashboardServices): Promise<StudioS
  * @param services - the catalog, the inspector, the session index, the turn-metrics reader, and the eval records.
  */
 export function studioDashboardRoutes(services: StudioDashboardServices): StudioApiRoute[] {
-  const health = new StudioReusedAnswers<StudioDashboardHealth>(HEALTH_REUSE_MS)
+  const health = new StudioReusedAnswers<StudioDashboardHealth>(STUDIO_FIGURES_REUSE_MS)
   const summary = new StudioReusedAnswers<StudioDashboardSummary>(SUMMARY_REUSE_MS)
   return [
     { method: 'GET', path: 'dashboard/health', access: 'viewer', handle: call => health.get(call.query.toString(), () => dashboardHealth(services, call)) },

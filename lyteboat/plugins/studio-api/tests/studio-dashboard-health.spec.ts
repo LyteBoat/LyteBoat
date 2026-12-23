@@ -8,7 +8,8 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import type { LyteboatTurnMetric } from '@lyteboat/contracts'
-import { studioBucketMinutes, studioHealthAggregate, studioHealthWindow, studioPercentile, studioRoundHalfEven } from '../src/studio-dashboard-health.ts'
+import { studioBucketMinutes, studioHealthAggregate, studioHealthWindow, studioRoundHalfEven } from '../src/studio-dashboard-health.ts'
+import { studioPercentile } from '../src/studio-percentile.ts'
 
 interface GoldenRow {
   run_id: string

@@ -14,7 +14,9 @@
  * as they were. An editor tries an agent in the test window: the turn
  * streams as /chat's frames, its session is the editor's as an operator and
  * is listed beside serve's, the Dashboard leaves it out, and a viewer is
- * refused. An admin starts an agent's eval cases from the Studio as a
+ * refused. The overview counts serve's turns by agent, skill, and tool in the
+ * Studio's time zone, and its errored turn leads to the session the status
+ * filter lists. An admin starts an agent's eval cases from the Studio as a
  * `lyteboat eval` process of the built launcher, replays that run, compares
  * the two, and stops a run. A Studio without accounts refuses to start and
  * names the command that makes one.
@@ -25,18 +27,23 @@ import { request as httpRequest } from 'node:http'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import type { StudioAgentRunOverview } from '@lyteboat/contracts/studio'
 import { setStudioAccount, setStudioGrant } from '@lyteboat/studio-auth/accounts'
-import { postChat, streamStudioChat } from '@lyteboat/testkit/chat-client'
+import { postChat, streamChat, streamStudioChat } from '@lyteboat/testkit/chat-client'
 import { LYTEBOAT_SERVE_BUNDLES, LYTEBOAT_STUDIO_BUNDLES, bootComposition, startComposition, type RunningComposition } from '@lyteboat/testkit/composition'
 import { readJsonLines } from '@lyteboat/testkit/json-lines'
 import { createLyteboatScratch } from '@lyteboat/testkit/scratch'
 import { scriptedModelEnv, startScriptedModel, withTitle, type ScriptedModel } from '@lyteboat/testkit/scripted-model'
-import { findSessionLogs } from '@lyteboat/testkit/session-log'
+import { findSessionLogs, waitForSessionLog } from '@lyteboat/testkit/session-log'
 
 const AGENTS = fileURLToPath(new URL('./fixtures/agents', import.meta.url))
 const WORKSPACE_MODULES = fileURLToPath(new URL('../../../../node_modules', import.meta.url))
 /** The built launcher an eval run the Studio starts runs; `pnpm run test` builds it first. */
 const LYTEBOAT_BIN = fileURLToPath(new URL('../../../apps/cli/lib/bin.js', import.meta.url))
+
+function sumOf(counts: readonly number[]): number {
+  return counts.reduce((sum, count) => sum + count, 0)
+}
 
 interface StudioCallOptions {
   token?: string
@@ -407,6 +414,92 @@ describe('sessions and run metrics serve records, read by lyteboat studio (in pr
   })
 })
 
+describe('the overview of the turns serve recorded, in lyteboat studio (in process, scripted model)', () => {
+  const scratch = createLyteboatScratch('studio-overview')
+  const dayFormat = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' })
+  let model: ScriptedModel
+  let studio: RunningComposition
+  let origin: string
+  let viewer: string
+  let range: string
+  let servedFrom: number
+  const sessions = { fine: '', failing: '' }
+
+  beforeAll(async () => {
+    model = await startScriptedModel(withTitle((request) => {
+      if (request.purpose === 'router') return { text: '{"skill_id": "quote-lookup", "reason": "查报价"}' }
+      // The routed skill's body follows the message in the same request message.
+      if (request.lastUser.includes('别等了')) return new Promise<never>(() => {})
+      // The tool needs a code, so this call fails and the model answers after it.
+      if (request.lastUser.startsWith('查报价') && request.calledTools.length === 0) return { toolCall: { name: 'lookup_quote', arguments: {} } }
+      return { text: `OK:${request.latestMessage}` }
+    }), { apiKey: 'mock-key' })
+    const run = scratch.run('overview')
+    addStudioAccounts(run.home)
+    const agents = join(scratch.root, 'agents')
+    cpSync(join(AGENTS, 'desk'), join(agents, 'desk'), { recursive: true })
+    symlinkSync(WORKSPACE_MODULES, join(scratch.root, 'node_modules'))
+    const serve = startComposition({
+      bundles: LYTEBOAT_SERVE_BUNDLES,
+      args: ['--agents', agents, '--port', '0'],
+      patches: [{ id: 'chat-api', config: { auth: 'none' } }],
+      cwd: run.workspace,
+      home: run.home,
+      env: scriptedModelEnv(model),
+      timeoutMs: 170_000,
+    })
+    const chat = (await serve.waitForStdout(/^lyteboat serve: (http:\/\/127\.0\.0\.1:\d+\/chat) \(agents: desk\)$/mu))[1] ?? ''
+    servedFrom = Date.now()
+    const opened = async (user: string, message: string): Promise<string> => ((await postChat(chat, { agent_id: 'desk', user_id: user, message })).body as { session_id: string }).session_id
+    sessions.fine = await opened('u-1', '你好')
+    sessions.failing = await opened('u-2', '查报价')
+    // The caller leaves while the model is silent, which cancels the turn.
+    await streamChat(chat, { agent_id: 'desk', user_id: 'u-2', message: '别等了', session_id: sessions.failing }, { onFrame: (frame, leave) => { if (frame.event === 'run_started') leave() } })
+    await waitForSessionLog<{ type: string }>(run.home, sessions.failing, log => log.filter(record => record.type === 'turn/end').length === 2)
+    await serve.stop()
+    range = `from=${dayFormat.format(servedFrom - 86_400_000)}&to=${dayFormat.format(Date.now())}`
+    rmSync(join(run.home, 'profiles'), { recursive: true, force: true })
+    ;({ studio, origin } = await startStudio(agents, run, { env: scriptedModelEnv(model) }))
+    viewer = await studioLogin(origin, 'vera', 'pw-vera')
+  })
+
+  afterAll(async () => {
+    await studio.stop()
+    await model.close()
+    scratch.remove()
+  })
+
+  it('counts the turns by agent and skill, on the days of the time zone it names', async () => {
+    const timeZone = await studioCall(origin, 'GET', 'config/time-zone', { token: viewer })
+    const overview = await studioCall(origin, 'GET', `dashboard/overview?${range}`, { token: viewer })
+
+    expect(timeZone.body).toEqual({ timeZone: 'Asia/Shanghai' })
+    expect(overview).toMatchObject({ status: 200, body: { agents: [{ agentId: 'desk', turnCount: 3, skills: [{ skillId: 'quote-lookup', turnCount: 3 }] }] } })
+  })
+
+  it('draws the agent\'s runs with the failed tool, the cancelled turn, and the skills and tools the agent has', async () => {
+    const { status, body } = await studioCall(origin, 'GET', `dashboard/agents/desk/runs?${range}`, { token: viewer })
+
+    const { totals, skills, tools, buckets, bucketUnit } = body as unknown as StudioAgentRunOverview
+    expect([status, bucketUnit]).toEqual([200, 'day'])
+    expect(buckets.reduce((sum, bucket) => sum + bucket.turnCount, 0)).toBe(3)
+    expect(totals).toMatchObject({ turnCount: 3, erroredCount: 1, unfinishedCount: 0, interceptedCount: 1, sessionCount: 2, erroredSessionCount: 1, userCount: 2, firstContentP95Ms: expect.any(Number) })
+    expect(skills.map(({ skillId, exists }) => [skillId, exists])).toEqual([['quote-lookup', true], ['desk-help', true]])
+    expect(tools.map(({ name, exists, callCounts, errorCounts }) => [name, exists, sumOf(callCounts), sumOf(errorCounts)])).toEqual([['lookup_quote', true, 1, 1], ['desk_clock', true, 0, 0]])
+  })
+
+  it('leads from the errored turn to its session, and filters the sessions by the same rule', async () => {
+    const errored = await studioCall(origin, 'GET', `dashboard/agents/desk/errored-sessions?${range}`, { token: viewer })
+    const idsOf = async (query: string): Promise<string[]> => ((await studioCall(origin, 'GET', `agents/desk/${query}`, { token: viewer })).body['sessions'] as { sessionId: string }[]).map(session => session.sessionId)
+
+    expect(errored.body).toEqual({ sessions: [{ sessionId: sessions.failing, owner: { kind: 'user', id: 'u-2' }, question: '查报价', erroredAt: expect.any(Number), unfinished: false, failedTool: 'lookup_quote' }] })
+    expect(await idsOf('sessions')).toEqual([sessions.failing, sessions.fine])
+    expect(await idsOf(`sessions?status=errored,intercepted&since=${String(servedFrom)}&until=${String(Date.now())}`)).toEqual([sessions.failing])
+    expect(await idsOf(`sessions?status=errored&until=${String(servedFrom - 1)}`)).toEqual([])
+    expect(await idsOf(`sessions/find?q=${encodeURIComponent('你好')}&status=errored`)).toEqual([])
+  })
+})
+
 describe('eval runs started from lyteboat studio (in process, built launcher, scripted model)', () => {
   const scratch = createLyteboatScratch('studio-evals')
   let model: ScriptedModel
@@ -459,11 +552,13 @@ describe('eval runs started from lyteboat studio (in process, built launcher, sc
     const replay = await started({ agentId: 'desk', mode: 'replay', from: real.runId })
     const replayed = await settled(replay.runId, 'passed')
     const compared = await studioCall(origin, 'GET', `evals/compare?a=${real.runId}&b=${replay.runId}`, { token: admin })
+    const fleet = await studioCall(origin, 'GET', 'evals/fleet-summary', { token: admin })
 
     expect(recorded).toMatchObject({ run: { mode: 'real', cases: { total: 1, passed: 1 } }, cases: [{ caseId: 'ask-time', pass: true }] })
     expect(replayed.run).toMatchObject({ mode: 'replay', from: real.runId })
     expect(model.requests.length).toBe(requests)
     expect(compared.body).toMatchObject({ breakdown: { unchangedPass: 1, regressed: 0 }, changes: [] })
+    expect(fleet.body).toEqual({ agents: [{ agentId: 'desk', caseCount: 1 }], latestRun: { runId: replay.runId, agentId: 'desk', passedCases: 1, totalCases: 1 } })
   })
 
   it('stops a run it started, which ends stopped', async () => {

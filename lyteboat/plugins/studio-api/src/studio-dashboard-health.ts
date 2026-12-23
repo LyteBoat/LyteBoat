@@ -13,6 +13,7 @@
 
 import type { LyteboatTurnMetric } from '@lyteboat/contracts'
 import type { StudioHealthAggregate, StudioHealthSeriesPoint, StudioHealthWindow, StudioSkillRanking, StudioToolRanking } from '@lyteboat/contracts/studio'
+import { studioPercentile } from './studio-percentile.ts'
 
 const RANKING_LIMIT = 6
 const MAX_BUCKETS = 500
@@ -33,13 +34,6 @@ export function studioRoundHalfEven(value: number, digits = 0): number {
   const first = rest[0] ?? '0'
   const up = first > '5' || (first === '5' && (/[1-9]/u.test(rest.slice(1)) || kept % 2n === 1n))
   return Math.sign(value || 1) * Number(kept + (up ? 1n : 0n)) / 10 ** digits
-}
-
-/** The nearest-rank percentile: the value at rank ⌈p·n⌉; null for no values. */
-export function studioPercentile(values: readonly number[], percentile: number): number | null {
-  if (values.length === 0) return null
-  const ordered = [...values].sort((a, b) => a - b)
-  return ordered[Math.max(0, Math.ceil(percentile * ordered.length) - 1)] ?? null
 }
 
 /**

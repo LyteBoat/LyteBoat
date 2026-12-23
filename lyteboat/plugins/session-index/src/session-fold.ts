@@ -15,7 +15,8 @@
  * any other replacement is a compaction entry. A turn's outcome is the one
  * `turnOutcome.fold` gives for it. Imported history (events before the
  * inherited cut, and the turns `turnOutcome.fold` marks imported) is shown,
- * marked, and left out of every count.
+ * marked, and left out of every count and of the turns a status filter looks
+ * at.
  * @module @lyteboat/session-index/session-fold
  */
 
@@ -35,6 +36,7 @@ import {
   type LyteboatTurnOutcome,
 } from '@lyteboat/contracts'
 import type { StudioSessionSummary, StudioTimelineItem } from '@lyteboat/contracts/studio'
+import { sessionTurnsOf, type SessionTurn } from './session-turn-status.ts'
 
 /** A model answer or a tool call this long or longer counts as slow (the original Studio's threshold). */
 export const SESSION_SLOW_CALL_MS = 10_000
@@ -57,6 +59,8 @@ interface FoldedSession {
   summary: StudioSessionSummary
   items: StudioTimelineItem[]
   search: SessionSearchFacts
+  /** The ended turns a status filter looks at, imported history left out. */
+  turns: SessionTurn[]
 }
 
 function textOf(content: readonly ContentBlock[], type: 'text' | 'reasoning'): string {
@@ -180,7 +184,7 @@ class SessionFold {
     }
   }
 
-  folded(): FoldedSession {
+  folded(): Omit<FoldedSession, 'turns'> {
     this.releaseAux()
     const summary: StudioSessionSummary = {
       sessionId: this.header.id,
@@ -320,5 +324,5 @@ class SessionFold {
 export function foldSession(header: SessionHeader, inheritedEventCount: number, events: readonly SessionEvent[], outcomes: readonly LyteboatTurnOutcome[]): FoldedSession {
   const fold = new SessionFold(header, inheritedEventCount, outcomes)
   for (const event of events) fold.add(event)
-  return fold.folded()
+  return { ...fold.folded(), turns: sessionTurnsOf(outcomes) }
 }
