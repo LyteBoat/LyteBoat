@@ -113,7 +113,7 @@ export function StudioChatDock({ agent, visible, width, minWidth, maxWidth, onWi
   const requestContext = studioChatContextOf(contextChoice, typedContext, profiles)
   const busy = conversation.state !== 'idle'
   // Until the offers are read the first of them, which the message would carry, is not known.
-  const awaitingContext = agent !== null && offers === undefined && contextChoice !== 'none' && contextChoice !== 'typed'
+  const awaitingContext = visible && agent !== null && offers === undefined && contextChoice !== 'none' && contextChoice !== 'typed'
   const notices = [...offers?.problem === undefined ? [] : [offers.problem], ...cardComponents.problems, ...conversation.openingError === null ? [] : [conversation.openingError]]
 
   function submit(text: string): boolean {
