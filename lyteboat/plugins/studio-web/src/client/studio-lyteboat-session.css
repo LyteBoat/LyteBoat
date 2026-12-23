@@ -1,0 +1,28 @@
+/* The rows, notes, and badges of a session that only this Studio has. */
+
+/* A list row's 「进行中」, 「导入」, and owner kind: facts, not alarms. */
+.session-badge.studio-session-badge {
+  border-color: var(--line-strong);
+  background: var(--surface-2);
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+/* The status cell grows to its notes; the summary keeps its least width. */
+.sd-row.studio-session-noted-row {
+  grid-template-columns: 12px 40px minmax(120px, 1fr) minmax(72px, auto) 128px 12px;
+}
+.sd-status > * + .studio-session-badge { margin-left: 8px; }
+/* A side call's reason to fail is free text. */
+.sd-status > .sd-err.studio-session-badge {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sd-row.studio-session-still-row { cursor: default; }
+.sd-row.studio-session-still-row:hover { background: transparent; }
+
+@container session-detail (max-width: 640px) {
+  .sd-row.studio-session-noted-row { grid-template-columns: 12px 40px minmax(96px, 1fr) minmax(72px, auto) 12px; }
+}
