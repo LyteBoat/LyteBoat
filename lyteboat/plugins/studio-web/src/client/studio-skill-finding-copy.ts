@@ -1,7 +1,7 @@
 /**
  * The words of a skill's checks: the agent inspector answers rule ids and the
- * tools each failed on, and the panel shows them as the original Studio did,
- * a label, what passed or broke, and a fix hint.
+ * tools each failed on, and the panel shows a label, what passed or broke, and
+ * a fix hint.
  * @module @lyteboat/studio-web/client/studio-skill-finding-copy
  */
 
