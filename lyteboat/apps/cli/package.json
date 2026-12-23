@@ -121,7 +121,7 @@
     "@deepseek-ai/schemastery": "catalog:",
     "commander": "catalog:",
     "js-yaml": "catalog:",
-    "node-addon-require-builtin": "^0.1.9"
+    "node-addon-require-builtin": "^0.1.10"
   },
   "devDependencies": {
     "@lyteboat/contracts": "workspace:*",

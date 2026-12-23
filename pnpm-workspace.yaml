@@ -40,8 +40,8 @@ overrides:
 # dsh-session-query reaches dsh-compaction through dsh-session-format-catalog); without them
 # pnpm keeps second copies of dsh-subagent and dsh-session-query for this importer alone, and
 # an error class imported from one copy fails `instanceof` against the other. dsh-base's
-# dependencies (dsh-session-query, dsh-session-checkpoint-policy) reach dsh-session-persistence
-# the same way.
+# dependencies (dsh-session-query, dsh-session-checkpoint-policy) reach dsh-session and
+# dsh-session-persistence the same way.
 packageExtensions:
   "@deepseek-ai/dsh-api-session-controller":
     peerDependencies:
@@ -51,6 +51,7 @@ packageExtensions:
   "@deepseek-ai/dsh-base":
     peerDependencies:
       "@deepseek-ai/dsh-compaction": "0.3.0-rc.4"
+      "@deepseek-ai/dsh-session": "0.3.0-rc.4"
       "@deepseek-ai/dsh-session-persistence": "0.3.0-rc.4"
       "@deepseek-ai/dsh-system-prompt": "0.3.0-rc.4"
       "@deepseek-ai/dsh-tools": "0.3.0-rc.4"
@@ -85,7 +86,7 @@ allowBuilds:
 # dsh.upstream.json (scripts/upstream-pins.spec.ts keeps them equal); .pnpmfile.cjs
 # also pins the transitive dsh-to-dsh ranges the catalogs cannot reach.
 catalog:
-  "@deepseek-ai/schemastery": "^3.19.0"
+  "@deepseek-ai/schemastery": "^3.20.1"
   "zod": "4.6.6"
   "commander": "^15.0.0"
   "js-yaml": "^4.2.0"
