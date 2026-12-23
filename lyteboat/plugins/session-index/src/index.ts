@@ -30,6 +30,7 @@ import type {
   StudioSessionSummary,
   StudioSessionTurnStatus,
 } from '@lyteboat/contracts/studio'
+import type {} from '@lyteboat/tool-policy'
 import type {} from '@lyteboat/turn-outcome'
 import { foldSession, type SessionSearchFacts } from './session-fold.ts'
 import { sessionTurnStatusOf, type SessionTurn, type SessionTurnFacts, type SessionTurnStatus } from './session-turn-status.ts'
@@ -98,7 +99,7 @@ function matchOf(session: IndexedSession, text: string): Pick<StudioSessionMatch
 
 /** Host service: an agent's stored sessions, read only. */
 export class SessionIndexService extends Service {
-  static inject = ['sessionPersistence', 'agentCatalog', 'turnOutcome']
+  static inject = ['sessionPersistence', 'agentCatalog', 'turnOutcome', 'toolPolicy']
 
   private readonly folds = new Map<string, { revision: SessionPersistenceRevision; session: IndexedSession }>()
   private readonly listings = new Map<string, { at: number; sessions: IndexedSession[] }>()
@@ -153,7 +154,7 @@ export class SessionIndexService extends Service {
     const stored = await this.storedOf(agentId, sessionId)
     if (stored === undefined) return undefined
     const folded = this.fold(stored)
-    return this.belongs(folded, agentId) ? { summary: folded.summary, items: folded.items } : undefined
+    return this.belongs(folded, agentId) ? { summary: folded.summary, items: folded.items, state: this.stateOf(stored) } : undefined
   }
 
   /**
@@ -181,6 +182,16 @@ export class SessionIndexService extends Service {
   /** One stored session folded, its turns' outcomes as the turn outcome folds the same log. */
   private fold(stored: StoredSession): ReturnType<typeof foldSession> {
     return foldSession(stored.header, stored.inheritedEventCount, stored.events, this.ctx.turnOutcome.fold(stored.inheritedEventCount, stored.events))
+  }
+
+  /** The session's accumulated tool state; a log whose state cannot be folded is still shown, without one. */
+  private stateOf(stored: StoredSession): StudioSessionDetail['state'] {
+    try {
+      return this.ctx.toolPolicy.foldState(stored.events)
+    } catch (error: unknown) {
+      this.ctx.logger.warn(`lyteboat session index: no state for ${stored.header.id}: ${error instanceof Error ? error.message : String(error)}`)
+      return {}
+    }
   }
 
   /**

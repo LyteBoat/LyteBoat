@@ -23,6 +23,7 @@
   "dependencies": {
     "@lyteboat/agent-catalog": "workspace:*",
     "@lyteboat/contracts": "workspace:*",
+    "@lyteboat/tool-policy": "workspace:*",
     "@lyteboat/turn-outcome": "workspace:*"
   },
   "peerDependencies": {
@@ -33,6 +34,7 @@
     "@deepseek-ai/dsh-skill": "workspace:*"
   },
   "devDependencies": {
+    "@lyteboat/distro": "workspace:*",
     "@lyteboat/testkit": "workspace:*",
     "@deepseek-ai/cordis": "catalog:cordis",
     "@deepseek-ai/cordis-plugin-loader": "catalog:cordis",

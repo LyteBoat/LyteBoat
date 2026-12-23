@@ -8,7 +8,8 @@ import { describe, expect, it } from 'vitest'
 import type { SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
 import type { LyteboatRequest } from '@lyteboat/contracts'
 import { foldTurnOutcomes } from '@lyteboat/turn-outcome'
-import { foldSession as foldSessionWith, SESSION_SLOW_CALL_MS } from '../src/session-fold.ts'
+import { STUDIO_SLOW_CALL_MS } from '@lyteboat/contracts/studio'
+import { foldSession as foldSessionWith } from '../src/session-fold.ts'
 import { SessionLogBuilder } from './session-log-builder.ts'
 
 /** The fold the session index makes: the turns' outcomes come from the turn outcome's fold of the same log. */
@@ -71,8 +72,8 @@ describe('foldSession', () => {
 
   it('counts a model answer or a tool call of ten seconds or more as slow', () => {
     const log = new SessionLogBuilder(1_000)
-      .turnStart().stepStart().user('slow').stepStart().toolCall('c1', 'lookup', 'not json').after(SESSION_SLOW_CALL_MS).toolResult('c1', 'late')
-      .stepStart().after(SESSION_SLOW_CALL_MS).assistant('done').turnEnd()
+      .turnStart().stepStart().user('slow').stepStart().toolCall('c1', 'lookup', 'not json').after(STUDIO_SLOW_CALL_MS).toolResult('c1', 'late')
+      .stepStart().after(STUDIO_SLOW_CALL_MS).assistant('done').turnEnd()
 
     const { summary, items } = foldSession(log.header('s1', '/w'), 0, log.events)
 

@@ -35,11 +35,8 @@ import {
   type LyteboatRequestOwner,
   type LyteboatTurnOutcome,
 } from '@lyteboat/contracts'
-import type { StudioSessionSummary, StudioTimelineItem } from '@lyteboat/contracts/studio'
+import { STUDIO_SLOW_CALL_MS, type StudioSessionSummary, type StudioTimelineItem } from '@lyteboat/contracts/studio'
 import { sessionTurnsOf, type SessionTurn } from './session-turn-status.ts'
-
-/** A model answer or a tool call this long or longer counts as slow (the original Studio's threshold). */
-export const SESSION_SLOW_CALL_MS = 10_000
 
 const SESSION_SNIPPET_CHARS = 80
 
@@ -281,7 +278,7 @@ class SessionFold {
       imported,
     })
     this.counts.messages++
-    if (!imported && llmMs !== undefined && llmMs >= SESSION_SLOW_CALL_MS) this.counts.slow++
+    if (!imported && llmMs !== undefined && llmMs >= STUDIO_SLOW_CALL_MS) this.counts.slow++
   }
 
   private toolCall(event: SessionEvent<'tool/call'>): void {
@@ -310,7 +307,7 @@ class SessionFold {
     if (stateDelta !== undefined) call.item.stateDelta = stateDelta
     if (imported) return
     if (call.item.isError) this.counts.errors++
-    if (durationMs >= SESSION_SLOW_CALL_MS) this.counts.slow++
+    if (durationMs >= STUDIO_SLOW_CALL_MS) this.counts.slow++
   }
 }
 

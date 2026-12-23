@@ -15,10 +15,12 @@ import AgentDefaultModelConfig from '@deepseek-ai/dsh-agent-default-model'
 import AgentPresetRegistry from '@deepseek-ai/dsh-agent-preset-registry'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import AgentCatalogService from '@lyteboat/agent-catalog'
-import type { LyteboatRequest } from '@lyteboat/contracts'
+import type { JsonValue, LyteboatRequest } from '@lyteboat/contracts'
+import LyteboatDistroService from '@lyteboat/distro'
 import SessionIndexService, { type SessionIndexQuery } from '@lyteboat/session-index'
 import { MockAdapter, createLyteboatUnitHost } from '@lyteboat/testkit'
 import { lyteboatTempDir } from '@lyteboat/testkit/scratch'
+import ToolPolicyService from '@lyteboat/tool-policy'
 import TurnOutcomeService from '@lyteboat/turn-outcome'
 import { SessionLogBuilder } from './session-log-builder.ts'
 
@@ -42,6 +44,8 @@ async function indexFixture(): Promise<IndexFixture> {
   await ctx.plugin(AgentPresetRegistry, { default: 'none' })
   await ctx.plugin(AgentDefaultModelConfig, { provider: 'mock', model: 'mock' })
   await ctx.plugin(AgentCatalogService, { roots: [join(root, 'agents')], workdirsDir: join(root, 'workdirs') })
+  await ctx.plugin(LyteboatDistroService)
+  await ctx.plugin(ToolPolicyService)
   await ctx.plugin(TurnOutcomeService)
   await ctx.plugin(SessionIndexService)
   await ctx.agentCatalog.whenReady()
@@ -193,6 +197,26 @@ describe('the session index', () => {
       expect(await index.ctx.sessionIndex.detail(agentId, sessionId)).toBeUndefined()
       expect(await index.ctx.sessionIndex.raw(agentId, sessionId)).toBeUndefined()
     }
+  })
+
+  it('answers the state the session\'s tools accumulated, and shows a session whose state does not fold without one', async () => {
+    const index = await indexFixture()
+    const withState = (id: string, meta: JsonValue): Promise<void> => index.write(id, index.workdir('alpha'), log => log
+      .turnStart().stepStart().user('看看资产', asked(alice))
+      .assistant('', { calls: [{ id: 'c1', name: 'lookup', arguments: '{}' }, { id: 'c2', name: 'lookup', arguments: '{}' }] })
+      .toolCall('c1', 'lookup', '{}').toolCall('c2', 'lookup', '{}')
+      .toolResult('c1', 'ok', { meta: { lyteboat: { stateDelta: { 'assets.total': 5, 'assets.cash': 1 } } } })
+      .toolResult('c2', 'ok', { meta })
+      .turnEnd())
+    await withState('s-state', { lyteboat: { stateDelta: { 'assets.cash': 2 } } })
+    await withState('s-broken', { lyteboat: { stateDelta: 'not a delta' } })
+
+    const folded = await index.ctx.sessionIndex.detail('alpha', 's-state')
+    const broken = await index.ctx.sessionIndex.detail('alpha', 's-broken')
+
+    expect(folded?.state).toEqual({ assets: { total: 5, cash: 2 } })
+    expect(broken?.state).toEqual({})
+    expect(broken?.items.map(item => item.kind)).toEqual(['user', 'assistant', 'tool', 'tool', 'turn-end'])
   })
 
   it('answers undefined for an agent the catalog does not serve', async () => {

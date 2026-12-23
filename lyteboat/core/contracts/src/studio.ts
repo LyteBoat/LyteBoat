@@ -279,7 +279,7 @@ export type StudioSkillDiagnosticsAnswer = {
  * leave out imported history: `errorCount`, tool results that failed and
  * turns that ended `errored`; `rejectedCount`, turns the admission answered;
  * `abortedCount`, turns cancelled; `slowCount`, model answers and tool calls
- * that took 10 seconds or more.
+ * that took {@link STUDIO_SLOW_CALL_MS} or more.
  */
 export type StudioSessionSummary = {
   sessionId: string
@@ -366,6 +366,8 @@ export type StudioTimelineItem =
 export type StudioSessionDetail = {
   summary: StudioSessionSummary
   items: StudioTimelineItem[]
+  /** The state the session's tools have accumulated, as the model last saw it. */
+  state: { [key: string]: JsonValue }
 }
 
 /** `GET agents/:id/sessions/:sid/raw`: the stored header and events, as stored. */
@@ -589,6 +591,9 @@ export type StudioErroredSession = {
 export type StudioErroredSessionsAnswer = {
   sessions: StudioErroredSession[]
 }
+
+/** A model answer or a tool call this long or longer counts as slow, in a session's `slowCount` and on its timeline. */
+export const STUDIO_SLOW_CALL_MS = 10_000
 
 /** What a session's turn can be filtered by; the words mean what {@link StudioAgentRunFigures} says. */
 export const STUDIO_SESSION_TURN_STATUSES = ['errored', 'intercepted'] as const

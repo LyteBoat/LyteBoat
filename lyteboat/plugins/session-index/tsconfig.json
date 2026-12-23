@@ -12,6 +12,7 @@
     { "path": "../../../dsh/skill/skill" },
     { "path": "../../core/contracts" },
     { "path": "../agent-catalog" },
+    { "path": "../tool-policy" },
     { "path": "../turn-outcome" }
   ]
 }
