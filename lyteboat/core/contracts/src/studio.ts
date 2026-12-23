@@ -487,6 +487,125 @@ export type StudioDashboardSummary = {
   generatedAt: number
 }
 
+/** `GET config/time-zone`: the IANA time zone the Studio's days are counted in; a day in a query or a page is a calendar day there. */
+export type StudioTimeZoneAnswer = {
+  timeZone: string
+}
+
+/** The tool that failed most often in the turns one skill handled. */
+export type StudioFleetToolErrors = { toolName: string; callCount: number; errorCount: number }
+
+/** The turns one skill handled: the skill active when each turn ended, null when none was. */
+export type StudioFleetSkillTurns = {
+  skillId: string | null
+  turnCount: number
+  /** Absent when no tool failed often enough to be named, and for the turns without a skill. */
+  toolErrors?: StudioFleetToolErrors
+}
+
+/** One agent's turns by skill, the busiest skill first. */
+export type StudioFleetAgentTurns = {
+  agentId: string
+  turnCount: number
+  skills: StudioFleetSkillTurns[]
+}
+
+/** `GET dashboard/overview?from=&to=` (days, both included): every agent the catalog serves, the busiest first. */
+export type StudioFleetOverview = {
+  fromDay: string
+  toDay: string
+  agents: StudioFleetAgentTurns[]
+}
+
+/**
+ * The counts of a set of an agent's turns. A turn is *errored* when it ended
+ * `errored` or `stopped_by_limit` (these are *unfinished*) or a tool failed in
+ * it, and *intercepted* when the admission answered it (`rejected`) or it was
+ * cancelled (`aborted`); `completed` and `tool_stopped` are neither.
+ */
+export type StudioAgentRunFigures = {
+  turnCount: number
+  erroredCount: number
+  unfinishedCount: number
+  interceptedCount: number
+  /** Nearest-rank percentiles; null when no turn has the figure. A turn without content has no first content. */
+  durationP95Ms: number | null
+  firstContentP95Ms: number | null
+  /** Distinct sessions, and those with an errored turn. */
+  sessionCount: number
+  erroredSessionCount: number
+}
+
+/** One day of the range, or one hour when the range is a single day; the end is not included. */
+export type StudioAgentRunBucket = StudioAgentRunFigures & { startedAt: number; endedAt: number }
+
+/** The turns one skill handled, per bucket; `skillId` is null for the turns without one. */
+export type StudioAgentRunSkill = {
+  skillId: string | null
+  /** False for a skill the agent no longer has. */
+  exists: boolean
+  turnCounts: number[]
+  erroredCounts: number[]
+  durationP95Ms: number | null
+}
+
+/** The calls of one tool, per bucket. */
+export type StudioAgentRunTool = {
+  name: string
+  /** False for a tool the agent no longer reaches. */
+  exists: boolean
+  callCounts: number[]
+  errorCounts: number[]
+  averageDurationMs: number | null
+}
+
+/** `GET dashboard/agents/:id/runs?from=&to=` (days, both included, at most {@link STUDIO_AGENT_RUN_MAX_DAYS}). */
+export type StudioAgentRunOverview = {
+  bucketUnit: 'day' | 'hour'
+  buckets: StudioAgentRunBucket[]
+  /** Over the whole range; `userCount` counts distinct owners. */
+  totals: StudioAgentRunFigures & { userCount: number }
+  /** Empty for an agent without skills. */
+  skills: StudioAgentRunSkill[]
+  tools: StudioAgentRunTool[]
+}
+
+/** The longest range of days an agent's overview covers. */
+export const STUDIO_AGENT_RUN_MAX_DAYS = 30
+
+/** A session with an errored turn in the range, described by its latest one. */
+export type StudioErroredSession = {
+  sessionId: string
+  owner?: LyteboatRequestOwner
+  /** The session's first human message, cut to 80 characters; absent when the session is gone. */
+  question?: string
+  erroredAt: number
+  /** The turn did not finish; else a tool failed in it. */
+  unfinished: boolean
+  failedTool?: string
+}
+
+/** `GET dashboard/agents/:id/errored-sessions?from=&to=[&limit=5]`: the latest error first. */
+export type StudioErroredSessionsAnswer = {
+  sessions: StudioErroredSession[]
+}
+
+/** What a session's turn can be filtered by; the words mean what {@link StudioAgentRunFigures} says. */
+export const STUDIO_SESSION_TURN_STATUSES = ['errored', 'intercepted'] as const
+
+/**
+ * A turn status in `GET agents/:id/sessions?status=errored,intercepted` (and
+ * `sessions/find`): only sessions with such a turn, with every one when both
+ * are asked for; `since` and `until` then bound when the turn started.
+ */
+export type StudioSessionTurnStatus = typeof STUDIO_SESSION_TURN_STATUSES[number]
+
+/** `GET evals/fleet-summary`: the cases each agent's files hold, and the latest completed run of any agent. */
+export type StudioFleetEvalSummary = {
+  agents: { agentId: string; caseCount: number }[]
+  latestRun?: { runId: string; agentId: string; passedCases: number; totalCases: number }
+}
+
 /** What one eval turn must show, as the agent's case file says it; an absent check is not made. */
 export type StudioEvalExpect = {
   skill?: string | null
