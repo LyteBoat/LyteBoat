@@ -9,6 +9,9 @@
       "path": "./dsh/core/session"
     },
     {
+      "path": "./dsh/core/session-store"
+    },
+    {
       "path": "./dsh/core/system-prompt"
     },
     {

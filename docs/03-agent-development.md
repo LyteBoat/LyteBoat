@@ -1,6 +1,6 @@
 # 基于 lyteboat 开发业务 agent
 
-> 适用范围：lyteboat 当前代码，跟踪 dsh `0.3.0-rc.4`，内核 16 个包（`dsh/kernel.json`）。仓库里现成的示例 agent 只有一个：刻意做到最小的金融智能体 `examples/agents/finance`（三个路由技能、三个工具、四张卡、每轮第一步的准入），文中提到的「金融智能体」都指它。
+> 适用范围：lyteboat 当前代码，跟踪 dsh `0.3.0-rc.4`，内核 17 个包（`dsh/kernel.json`）。仓库里现成的示例 agent 只有一个：刻意做到最小的金融智能体 `examples/agents/finance`（三个路由技能、三个工具、四张卡、每轮第一步的准入），文中提到的「金融智能体」都指它。
 > 读者：熟悉参考实现（Python 前身）、刚接触 dsh 的工程师。dsh / Cordis 的术语先看 §0.6，完整的架构与启动过程见 [01-architecture.md](01-architecture.md)。
 > 贯穿全文的例子是「保单查询助手」（agent id `policy-desk`），整个 agent 写成一份 `lyteboatAgentDef({…})` 声明。它不在仓库里：照本文逐字建出来之后，`pnpm run lint`、`pnpm run typecheck`、`pnpm run test` 全部通过（§2.17），文中的命令输出和日志片段都来自在构建好的二进制上用脚本模型的运行，过长处注明了裁剪，本机路径和随机的 id、摘要换成了占位符。
 > 仓库里的代码按文件加符号名引用，不写行号。路径若不加说明，都相对仓库根（仓库里还有一个同名子目录 `lyteboat/`，放 lyteboat 自己的各层包；业务 agent 不在其中，而在与它并列的 `examples/agents/` 下）。「上游」指 dsh 在 tag `dsh-v0.2.2-rc.5` 上的源码（`packages/<group>/<pkg>/src`），lyteboat 从 npm 安装的 dsh 包以它为准。引用 `CLAUDE.md` 时写它的章节名。
@@ -1925,7 +1925,7 @@ curl -s http://127.0.0.1:8080/chat -H 'content-type: application/json' \
   -d '{"agent_id":"policy-desk","user_id":"u-1","session_id":"session-…","message":"那什么时候到期"}'
 ```
 
-**为什么路由过的会话能重开。** dsh 的持久化层拒绝重开带着它不认识的事件类型的日志，除非那条事件标了 `ignorable`（`CLAUDE.md`「Architecture boundaries」的 A new session event type is proven reopenable 一条）。policy-desk 的日志里，lyteboat 的每个事实都骑在 dsh 已有的记录上：路由到的技能是 dsh 的技能调用消息，请求上下文和准入判定在人类消息的 `source` 上，卡片和状态增量在 `tool/result.meta` 上，准入回复是一条普通的助手消息。lyteboat 自己的类型只有 `plugin:lyteboat/aux-llm-call`，它是 dsh 的插件记录，由 `appendPluginRecord` 写下，信封带 `ignorable`（`dsh/core/session/src/index.ts`）。组合测试的续聊用例用 `reopenRefusal` 验证了这一点（§2.15）。
+**为什么路由过的会话能重开。** dsh 的持久化层拒绝重开带着它不认识的事件类型的日志，除非那条事件标了 `ignorable`（`CLAUDE.md`「Architecture boundaries」的 A new session event type is proven reopenable 一条）。policy-desk 的日志里，lyteboat 的每个事实都骑在 dsh 已有的记录上：路由到的技能是 dsh 的技能调用消息，请求上下文和准入判定在人类消息的 `source` 上，卡片和状态增量在 `tool/result.meta` 上，准入回复是一条普通的助手消息。lyteboat 自己的类型只有 `plugin:lyteboat/aux-llm-call`，它是 dsh 的插件记录，由 `appendPluginRecord` 写下，信封带 `ignorable`（`dsh/core/session-store/src/index.ts`）。组合测试的续聊用例用 `reopenRefusal` 验证了这一点（§2.15）。
 
 **续上以后发生什么。** chat-api 不新建会话，先核对会话的发起者和 agent（`lyteboat/plugins/chat-api/src/index.ts` `ChatApiService.sessionFor`），再向 session-controller 要这个会话的 Agent（`dsh/api/session-controller/src/agent.ts` `ApiSessionAgentController.resolveAgent`）。同一个 serve 进程里，这个 Agent 还活着，直接接着用。serve 重启过时，它用 `agents.resume` 从日志恢复会话（同文件 `resumeObserved`）：dsh 在日志末尾写一条续接标记 `session/end-seed`（`dsh/core/session/src/index.ts` `Session`），新一轮第一次请求的 `request/header` 的 `reason` 是 `resume`。两种情况下，各个投影的状态都从日志折叠而来：
 

@@ -8,6 +8,7 @@
   "references": [
     { "path": "../../../dsh/llm/llm" },
     { "path": "../../../dsh/core/session" },
+    { "path": "../../../dsh/core/session-store" },
     { "path": "../../../dsh/session/session-persistence" },
     { "path": "../../../dsh/skill/skill" },
     { "path": "../../core/contracts" },

@@ -3368,6 +3368,77 @@
       }
     }
   },
+  "@deepseek-ai/dsh-session-store": {
+    "augmentations": {},
+    "exports": {
+      ".": {
+        "Session": {
+          "$declaration": "class Session implements SessionInterface { }",
+          "append": "append(inputs: readonly SessionEventInput[]): readonly SessionEvent[];\nappend<T extends SessionEventType>(type: T, data: SessionEventMap[T], ...opts: T extends SurfaceEventType ? [ opts: SurfaceIntent<T> ] : [ ]): SessionEvent<T>;",
+          "currentBatchPublication": "get currentBatchPublication(): SessionEvent | undefined;",
+          "deriveEventMessage": "deriveEventMessage(event: SessionEvent): Message | null;",
+          "deriveMessages": "deriveMessages(): Message[];",
+          "eventAt": "eventAt(seq: SessionSeq): SessionEvent | undefined;",
+          "firstLifecycleSeq": "readonly firstLifecycleSeq: SessionLogOffset;",
+          "firstLiveSeq": "readonly firstLiveSeq: SessionLogOffset;",
+          "fromData": "static fromData(data: SessionData, options: SessionConstructionOptions & { readonly projections?: readonly SessionMessageProjection[]; }): Session;",
+          "header": "readonly header: SessionHeader;",
+          "id": "get id(): SessionId;",
+          "inheritedEventCount": "readonly inheritedEventCount: SessionLogOffset;",
+          "isOwnSeq": "isOwnSeq(seq: SessionSeq): boolean;",
+          "ownEvents": "ownEvents(): readonly SessionEvent[];",
+          "readEvents": "readEvents(fromSeq?: SessionLogOffset, toSeqExclusive?: SessionLogOffset): Promise<readonly SessionEvent[]>;",
+          "readonlyView": "readonlyView(): ReadonlySessionData;",
+          "requestContext": "requestContext(): RequestContext | undefined;",
+          "requestHeader": "requestHeader(): EpochHeader | undefined;",
+          "seq": "get seq(): SessionLogOffset;",
+          "snapshotEvents": "snapshotEvents(fromSeq?: SessionLogOffset, toSeqExclusive?: SessionLogOffset): readonly SessionEvent[];",
+          "surface": "get surface(): SessionSurface;",
+          "toolHistory": "toolHistory(): ToolHistory;"
+        },
+        "SessionPreparation": {
+          "$declaration": "class SessionPreparation implements Disposable { }",
+          "[Symbol.dispose]": "[Symbol.dispose](): void;",
+          "create": "static create(session: Session, options?: SessionPreparationOptions): SessionPreparation;",
+          "session": "readonly session: Session;"
+        },
+        "SessionPreparationOptions": {
+          "$declaration": "interface SessionPreparationOptions { }",
+          "release": "readonly release?: () => void;"
+        },
+        "SessionStore": {
+          "$declaration": "class SessionStore extends Service implements SessionStoreInterface { }",
+          "announce": "announce(session: SessionInterface): void;",
+          "constructor": "constructor(ctx: Context);",
+          "enter": "enter(session: SessionInterface): () => void;",
+          "flush": "flush(session: SessionInterface): Promise<boolean>;",
+          "get": "get(id: SessionId): SessionInterface | undefined;",
+          "list": "list(): SessionInterface[];",
+          "messageProjections": "get messageProjections(): readonly SessionMessageProjection[];",
+          "prepare": "prepare(data: SessionData, options: SessionConstructionOptions): Session;",
+          "registerMessageProjection": "registerMessageProjection(projection: SessionMessageProjection): () => Promise<void>;"
+        },
+        "appendPluginRecord": "function appendPluginRecord<K extends Extract<keyof PluginRecordMap, PluginRecordType>>(session: SessionInterface, type: K, data: NoInfer<PluginRecordMap[K]>): SessionSeq;",
+        "canonicalHeader": "function canonicalHeader(header: EpochHeader): EpochHeader;",
+        "default": {
+          "$declaration": "class SessionStore extends Service implements SessionStoreInterface { }",
+          "announce": "announce(session: SessionInterface): void;",
+          "constructor": "constructor(ctx: Context);",
+          "enter": "enter(session: SessionInterface): () => void;",
+          "flush": "flush(session: SessionInterface): Promise<boolean>;",
+          "get": "get(id: SessionId): SessionInterface | undefined;",
+          "list": "list(): SessionInterface[];",
+          "messageProjections": "get messageProjections(): readonly SessionMessageProjection[];",
+          "prepare": "prepare(data: SessionData, options: SessionConstructionOptions): Session;",
+          "registerMessageProjection": "registerMessageProjection(projection: SessionMessageProjection): () => Promise<void>;"
+        },
+        "foldSurface": "function foldSurface(events: readonly SessionEvent[], projections?: readonly SessionMessageProjection[]): SurfaceFoldResult;",
+        "headerEquals": "function headerEquals(a: EpochHeader, b: EpochHeader): boolean;",
+        "pluginRecordOf": "function pluginRecordOf(event: SessionEvent): PluginRecord | undefined;",
+        "validateSessionLog": "function validateSessionLog(header: SessionHeader, events?: readonly SessionEvent[], inheritedEventCount?: SessionLogOffset, eventState?: SessionSeedEventState, projections?: readonly SessionMessageProjection[]): void;"
+      }
+    }
+  },
   "@deepseek-ai/dsh-skill": {
     "augmentations": {
       "@deepseek-ai/dsh-llm#MessageSourceMap": {

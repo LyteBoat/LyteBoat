@@ -3,7 +3,7 @@
 > 本文把参考实现的能力逐项对到 lyteboat 的代码上：lyteboat 有没有这项能力、在哪个包哪个文件；只有一部分的，缺什么。然后写下决定能力怎样落进 lyteboat 的设计规则，以及接下来引入能力的顺序。
 >
 > **基线**
-> - lyteboat：本仓库的代码。内核是 dsh 0.3.0-rc.4（tag `dsh-v0.3.0-rc.4`，`dsh.upstream.json`）的 16 个包，带三项登记过的扩展；dsh-base 另带一项发行版策略。
+> - lyteboat：本仓库的代码。内核是 dsh 0.3.0-rc.4（tag `dsh-v0.3.0-rc.4`，`dsh.upstream.json`）的 17 个包，带三项登记过的扩展；dsh-base 另带一项发行版策略。
 > - 参考实现：它的 master 分支。
 >
 > **路径约定**
@@ -21,7 +21,7 @@
 
 ## 0. 摘要
 
-- **怎样落地。** lyteboat 有两个底座。原生底座（`lyteboat web`、`lyteboat headless`）原样启动 dsh 自己的 profile 模板，跑 dsh 的编码 agent 和个人助理。业务底座把参考实现的运行时事实重新表达为 dsh 接缝上的 Cordis 插件：八个能力插件（tool-policy、skill-router、a2ui、model-side-call、request-context、turn-outcome、request-admission、history-import）和发行版标记 distro 由业务底座 `@lyteboat/base` 挂上；两种业务模式（serve、eval）都带它，agent 只拿到它自己声明的能力；Studio 工作台（studio）和 `lyteboat inspect` 也带它，看到的 agent 和业务模式里的一样。内核带五项登记过的扩展，dsh-base 另按发行版策略关掉三项上传，16 个内核包里 11 个的上游文件没有改动。
+- **怎样落地。** lyteboat 有两个底座。原生底座（`lyteboat web`、`lyteboat headless`）原样启动 dsh 自己的 profile 模板，跑 dsh 的编码 agent 和个人助理。业务底座把参考实现的运行时事实重新表达为 dsh 接缝上的 Cordis 插件：八个能力插件（tool-policy、skill-router、a2ui、model-side-call、request-context、turn-outcome、request-admission、history-import）和发行版标记 distro 由业务底座 `@lyteboat/base` 挂上；两种业务模式（serve、eval）都带它，agent 只拿到它自己声明的能力；Studio 工作台（studio）和 `lyteboat inspect` 也带它，看到的 agent 和业务模式里的一样。内核带三项登记过的扩展，dsh-base 另按发行版策略关掉三项上传，17 个内核包里 14 个的上游文件没有改动。
 - **能力对照（第 3 节）。**
   - **有**：工具可见性；业务 agent 只拿到自己声明的工具与能力；请求记下类型化的发起者；技能加载与模型路由，路由过的会话能重开、能续聊；A2UI 模板卡片，工具直接出卡、一个结果多张卡、按标记和出卡模式排进一轮，也能边跑边排；终态卡结束本轮；每轮第一步的准入，reply 的判定和卡片记在请求上；请求上下文；旁路模型调用留痕；每轮的结局从日志折一次，`/chat`、评测、指标、会话页共用；外部历史经 `/chat` 按 trace id 并入新会话或已有会话；数据层单例；目录形态、一份声明（`lyteboatAgentDef`）写成的业务 agent；`/chat` 的同步与 SSE（enterprise 帧、帧装饰器、断连取消），一个进程服务多个 agent；评测（YAML 用例、逐轮的确定性检查、真实模型录制与免 key 回放、两次运行比较）；Studio 工作台 `lyteboat studio`（自己的账户与 admin、editor、viewer 三种角色，agent 雷达与工作台，只读的会话列表、查找与时间线，按原 Studio 的算法并对照金样校验的看板，评测窗口里的用例、运行、对比，editor 及以上起停评测运行，admin 热修已有技能的 SKILL.md）；每轮一行的轮次指标（serve 写，看板读）；`lyteboat inspect` 按业务模式的样子挂上一个 agent，打印它的工具、技能与每个技能的检查、用例文件。
   - **部分**：LLM 准入分类（没有 friction 计数和授权回流后的刷新）；会话状态（深合并，整份给模型看，没有可见键）；trace id（记在请求上，Studio 能在一个 agent 最近的会话里按它查找，`/chat` 带来的外部历史按它去重；还没有按它检索的会话目录）；幂等与并发（重复的 `message_id` 拒绝，同一会话排队）；业务 agent 的模型可见面（还剩三处宿主痕迹，见 3.4）；按角色选模型（只有旁路调用能选路由）。
@@ -44,7 +44,7 @@
 
 **工作区包。** 每层一个目录，层就是目录（`CLAUDE.md`「Repository layout」）；各包是什么、做什么，见 README 的[项目结构](../README.md#项目结构)。金融智能体 `@lyteboat/agent-finance` 是唯一的示例 agent。
 
-**内核。** `dsh/kernel.json` 列出 16 个 dsh 包：llm、session、system-prompt、tools、skill、agent、agent-loop；session-projection、session-persistence、session-persistence-jsonl；compaction、compaction-basic；agent-loop-testkit；api-session-controller；两个 bundle 包 base（dsh-base）和 headless（dsh-headless）。dsh-base 在内核里，因为发行版要改它的默认组合；dsh-headless 在内核里，因为它带着扩展 `headless-hooks`。其余 dsh 包从 npm 安装，版本按 `dsh.upstream.json` 精确钉住。
+**内核。** `dsh/kernel.json` 列出 17 个 dsh 包：llm、session、session-store、system-prompt、tools、skill、agent、agent-loop；session-projection、session-persistence、session-persistence-jsonl；compaction、compaction-basic；agent-loop-testkit；api-session-controller；两个 bundle 包 base（dsh-base）和 headless（dsh-headless）。dsh-base 在内核里，因为发行版要改它的默认组合；dsh-headless 在内核里，因为它带过扩展 `headless-hooks`（已退役）。其余 dsh 包从 npm 安装，版本按 `dsh.upstream.json` 精确钉住。
 
 **内核扩展（`dsh-compat/contract/extensions.yml`）。**
 
@@ -200,7 +200,7 @@
 | llm | `dsh/llm/llm` | dsh-base 的 `llm`、`llm-deepseek`、`llm-pi-ai` 行 | 有，用 dsh；默认模型是 dsh-base `agent-default-model` 行的 `deepseek-official` / `deepseek-flash` |
 | tool | `dsh/core/tools` | dsh-base 的 `tools` 行 | 有，用 dsh |
 | skill | `dsh/skill/skill` | dsh-base 的 `skill`、`skill-filesystem`、`tool-skill` 行；agent 的 `lyteboatAgentDef` 挂自己的技能目录（`skillDirs`，缺省是 `assets/skills`） | 有，用 dsh |
-| session | `dsh/core/session` 与持久化 seam | dsh-base 的 `session-persistence-jsonl` 行 | 有，只有 JSONL |
+| session | `dsh/core/session`、`dsh/core/session-store` 与持久化 seam | dsh-base 的 `session-persistence-jsonl` 行 | 有，只有 JSONL |
 | memory | dsh 0.2.2-rc.5 的 `packages/` 下没有记忆分组 | lyteboat 自有 seam | 无（6.3） |
 
 规则：

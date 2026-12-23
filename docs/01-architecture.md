@@ -2,7 +2,7 @@
 
 > **读者**：熟悉参考实现（lyteboat 的 Python 前身）、刚接触 dsh（DeepSeek Harness）的工程师。
 >
-> **路径约定**：不带前缀的路径相对仓库根目录。内核（lyteboat 拥有源码的 16 个 dsh 包，清单是 `dsh/kernel.json`）按 `dsh/` 下的路径引用；`up:` 前缀指上游 tag `dsh-v0.2.0-rc.2`（提交 `639ed015`）的源码（`packages/<group>/<pkg>/src`、`vendor/*`），也就是 lyteboat 从 npm 安装、不拥有源码的那些包。参考实现只写文件路径。仓库里的代码按文件加符号名引用（函数、类、方法、常量；YAML 写行 id 或键），正文已经点名符号时只写文件，不写行号；`up:` 的上游路径钉在这个 tag 上，保留行号。当前跟踪版本是 0.2.2-rc.5，见 `dsh.upstream.json`。
+> **路径约定**：不带前缀的路径相对仓库根目录。内核（lyteboat 拥有源码的 17 个 dsh 包，清单是 `dsh/kernel.json`）按 `dsh/` 下的路径引用；`up:` 前缀指上游 tag `dsh-v0.2.0-rc.2`（提交 `639ed015`）的源码（`packages/<group>/<pkg>/src`、`vendor/*`），也就是 lyteboat 从 npm 安装、不拥有源码的那些包。参考实现只写文件路径。仓库里的代码按文件加符号名引用（函数、类、方法、常量；YAML 写行 id 或键），正文已经点名符号时只写文件，不写行号；`up:` 的上游路径钉在这个 tag 上，保留行号。当前跟踪版本是 0.2.2-rc.5，见 `dsh.upstream.json`。
 >
 > **例子怎么来的**：文中的运行结果（stdout、stderr、`/chat` 的回答、会话日志的事件顺序、模型收到的请求）都来自构建好的 CLI `node lyteboat/apps/cli/lib/bin.js`，业务 agent 的请求经 `lyteboat serve` 的 `POST /chat` 进来。模型是 `@lyteboat/testkit/scripted-model` 的脚本化模型（`startScriptedModel`，环境变量由 `scriptedModelEnv` 给出），脚本是 finance 测试用的 `financeScript`（`examples/agents/finance/tests/support/finance-model.ts`）：它回答准入分类器和 skill 路由器；循环里先调路由到的工具，再以 `FINANCE-OK` 加结果头里每个区域的 `[[card:<area>]]` 标记作答。`DSH_TELEMETRY_DISABLED=1`，没有用真实 key。日志和请求里的模型是 `deepseek-official` / `deepseek-flash`：session-controller 建 agent 时用 dsh-base 的 `agent-default-model` 行配的默认模型（`dsh/bundle/base/cordis.patch.yml`），它在 `dsh-llm-deepseek` 的默认目录里（`up:packages/llm/llm-deepseek/src/models.ts:7-14`）。会话 id、时间戳、端口和耗时每次运行都不一样，文中省略或写成 `…`、`<端口>`。怎样在测试里复现，见 [7.5](#75-复现本文的运行)。
 >
@@ -14,7 +14,7 @@
 
 ### 0.1 一句话
 
-**lyteboat 是 dsh 的一个发行版：它拥有 dsh 内核 16 个包的源码（沿用上游包名），把参考实现的运行时能力（skill 路由、工具可见性、A2UI 卡片、会话状态、外部历史导入、请求准入）写成挂在 dsh 接缝上的 Cordis 插件，再用自己的启动器 `lyteboat` 把这些东西按 YAML 组合起来跑。**（`CLAUDE.md`「Repository layout」）同一层的宿主服务里有三个负责请求本身：旁路模型调用 `@lyteboat/model-side-call`、请求上下文 `@lyteboat/request-context`、请求准入 `@lyteboat/request-admission`。
+**lyteboat 是 dsh 的一个发行版：它拥有 dsh 内核 17 个包的源码（沿用上游包名），把参考实现的运行时能力（skill 路由、工具可见性、A2UI 卡片、会话状态、外部历史导入、请求准入）写成挂在 dsh 接缝上的 Cordis 插件，再用自己的启动器 `lyteboat` 把这些东西按 YAML 组合起来跑。**（`CLAUDE.md`「Repository layout」）同一层的宿主服务里有三个负责请求本身：旁路模型调用 `@lyteboat/model-side-call`、请求上下文 `@lyteboat/request-context`、请求准入 `@lyteboat/request-admission`。
 
 为什么要“拥有内核源码、保留包名”：npm 上的官方包和社区插件都按包名 `@deepseek-ai/dsh-tools` 这类名字去 import 内核；lyteboat 用 pnpm `overrides` 把这些名字全部指到 `dsh/` 下自己的副本（`pnpm-workspace.yaml`），于是整个依赖图里只有一份内核，而且是 lyteboat 的。插件不用改一行代码就跑在 lyteboat 的实现上。
 
@@ -236,7 +236,7 @@ flowchart LR
 | 模型访问 | `llm` | `dsh/llm/llm/src/index.ts` `LlmRuntime` | 适配器注册表 + `llm/stream` waterfall；所有模型调用（循环、旁路调用、标题）都从这里走；把请求交给适配器之前按路由声明的 `toolUpdate` 投影工具更新（`index.ts` `LlmRuntime.adapterStream`） |
 | 工具注册表与运行时 | `tools` | `dsh/core/tools/src/index.ts` `ToolRuntime` | 注册、可见性限制（`restrict`）、`tools/pre-execute`/`execute`/`post-execute`/`result` |
 | skill 目录 | `skills` | `dsh/skill/skill/src/index.ts` `SkillRegistry` | skill provider 聚合，`snapshot` / `get` |
-| 会话 | `sessions` | `dsh/core/session/src/index.ts` `SessionStore` | `Session` 的创建、`append`、插件记录（`appendPluginRecord`）、`flush`、`deriveMessages`、`toolHistory` |
+| 会话 | `sessions` | `dsh/core/session-store/src/index.ts` `SessionStore` | `Session` 的创建、`append`、插件记录（`appendPluginRecord`）、`flush`、`deriveMessages`、`toolHistory` |
 | 系统提示 | `systemPrompt` | `dsh/core/system-prompt/src/index.ts` `SystemPrompt` | section、context、变量的注册与 `assemble` |
 | 投影注册表 | `sessionProjections` | `dsh/session/session-projection/src/index.ts` `SessionProjectionRegistry` | 每次 append 后跑所有投影的 `apply` |
 | 持久化 | `sessionPersistence` | 抽象基类 `dsh/session/session-persistence/src/index.ts` `SessionPersistence`，JSONL 实现 `dsh/session/session-persistence-jsonl` | 创建 / 追加 / 读取会话日志 |
@@ -262,7 +262,7 @@ flowchart LR
 |---|---|---|---|
 | lyteboat 的内核扩展事件 | `lyteboat/intake`、`lyteboat/pre-assemble`（waterfall） | `ReactLoopAgent.preStep`（`dsh/core/agent-loop/src/agent.ts`） | request-admission、history-import；tool-policy、skill-router（agent 行和 `--plugin` 行也能挂，比如 serve bundle 的测试夹具 `tools.mjs`、CLI 测试夹具 `intake-gate.mjs`） |
 | dsh 事件 | `agent/pre-step` | driver | skill-router（追加 skill 正文） |
-| lyteboat 自己的日志记录 | `plugin:lyteboat/aux-llm-call`，dsh 的插件记录（信封带 `ignorable: true`） | model-side-call 经 `appendPluginRecord`（`dsh/core/session/src/index.ts`），每次旁路调用一条（路由、准入分类） | 人（审计、Studio 的时间线）；eval 回放按录音里的它回答旁路调用；`lyteboatTurnOutcomes` 只数条数 |
+| lyteboat 自己的日志记录 | `plugin:lyteboat/aux-llm-call`，dsh 的插件记录（信封带 `ignorable: true`） | model-side-call 经 `appendPluginRecord`（`dsh/core/session-store/src/index.ts`），每次旁路调用一条（路由、准入分类） | 人（审计、Studio 的时间线）；eval 回放按录音里的它回答旁路调用；`lyteboatTurnOutcomes` 只数条数 |
 | lyteboat 借用的 dsh 信封 | `tool/result.meta.lyteboat.{cards,stateDelta}`；skill-invocation 的 `user/message`（`source: {kind: 'skill-invocation', name, form: 'instructions'}`）；人类消息的 `source.lyteboatRequest`；回复的 `assistant/message.source.provider = 'lyteboat'` | 工具的 `presentationMeta`；skill-router；调用方经 `requestContext.sourceFields`，准入回复经 `requestContext.withIntake`；driver 的 `appendLyteboatIntakeReply` | `lyteboatCards`、`lyteboatState`；`lyteboatActiveSkill`；`lyteboatRequest`、`lyteboatCards`、request-admission；人、UI |
 | lyteboat 的投影 | `lyteboatState`、`lyteboatCards`、`lyteboatActiveSkill`、`lyteboatRequest`、`lyteboatTurnOutcomes`、`lyteboatTraceIds`（`lyteboatTurnOutcomes` 的 `stateVersion` 是 2，其余是 1） | tool-policy、a2ui、skill-router、request-context、turn-outcome、history-import 注册 | `lyteboat:state` context、工具读请求上下文；`/chat`、评测、轮次指标、会话页读轮次结局；history-import 导入前读会话已有的 trace id |
 
@@ -286,11 +286,14 @@ flowchart TB
     hooks["lyteboat/step-hooks.ts<br/>lyteboat/intake · lyteboat/pre-assemble"]
     reply["lyteboat/intake-reply.ts<br/>appendLyteboatIntakeReply"]
   end
-  subgraph SESS["dsh/core/session"]
+  subgraph SESS["dsh/core/session-store"]
     store["class SessionStore<br/>服务 sessions，index.ts"]
     sess["class Session<br/>append · deriveMessages，index.ts"]
+    prec["appendPluginRecord · pluginRecordOf<br/>index.ts"]
+  end
+  subgraph SESSDEF["dsh/core/session"]
     sem["interface SessionEventMap<br/>types.ts"]
-    prec["appendPluginRecord · pluginRecordOf<br/>interface PluginRecordMap，index.ts · types.ts"]
+    precMap["interface PluginRecordMap<br/>types.ts"]
   end
   subgraph LLMP["dsh/llm/llm"]
     msm["interface MessageSourceMap<br/>message.ts"]
@@ -312,7 +315,8 @@ flowchart TB
   store -->|"持有"| sess
   sess -->|"事件类型来自"| sem
   sess -->|"插件记录经"| prec
-  cEv -.->|"declare module 合并"| prec
+  prec -->|"记录类型来自"| precMap
+  cEv -.->|"declare module 合并"| precMap
   cSrc -.->|"declare module 合并"| msm
   cRe -.->|"export from dsh-agent-loop"| hooks
 ```
@@ -324,8 +328,8 @@ flowchart TB
 | lyteboat 在 `agent.ts` 里的 hunk | 扩展 `agent-loop-intake`、`agent-loop-pre-assemble` 的挂点 | 两行 import、`PreparedStep` 的 `reply` 分支类型、`preStep` 里两个 waterfall 的派发、`turn` 里的 reply 分支（写日志只调一次 `appendLyteboatIntakeReply`）、`step` 里第一次请求总是新请求序列 |
 | `appendLyteboatIntakeReply`（`dsh/core/agent-loop/src/lyteboat/intake-reply.ts`） | reply 一步写进日志的内容 | 没有系统头就先放一个空的 `system/message`，再放领取的消息和 provider 为 `lyteboat` 的回答；step 的开和关留在 `agent.ts` |
 | `LyteboatStepPayload` / `LyteboatIntakeDecision`（`dsh/core/agent-loop/src/lyteboat/step-hooks.ts` `LyteboatIntakeReply`、`LyteboatIntakeDecision`、`LyteboatStepPayload`） | 两个扩展事件的声明 | `lyteboat/intake` 返回 `{kind:'pass'}` 或 `{kind:'reply', plugin, content}`；`LYTEBOAT_ASSISTANT_PROVIDER = 'lyteboat'` |
-| `Session`（`dsh/core/session/src/index.ts`） | 一个会话的事件日志 | `append` 是唯一写入口；`deriveMessages` 从带 `surfaceOp` 的事件推导出模型看到的消息；`toolHistory` 从 `request/header` 和 `developer/message` 折叠出工具声明的历史（`tool-history.ts`） |
-| `appendPluginRecord` / `pluginRecordOf`（`dsh/core/session/src/index.ts`） | dsh 的插件记录 | 类型以 `plugin:` 开头、在 `PluginRecordMap` 里声明；写下的信封带 `ignorable: true`，读回的 `data` 是 `unknown`，读者按自己的 schema 校验 |
+| `Session`（`dsh/core/session-store/src/index.ts`） | 一个会话的事件日志 | `append` 是唯一写入口；`deriveMessages` 从带 `surfaceOp` 的事件推导出模型看到的消息；`toolHistory` 从 `request/header` 和 `developer/message` 折叠出工具声明的历史（`tool-history.ts`） |
+| `appendPluginRecord` / `pluginRecordOf`（`dsh/core/session-store/src/index.ts`） | dsh 的插件记录 | 类型以 `plugin:` 开头、在 `PluginRecordMap` 里声明；写下的信封带 `ignorable: true`，读回的 `data` 是 `unknown`，读者按自己的 schema 校验 |
 | `SessionEventMap`（`dsh/core/session/src/types.ts`） | 日志事件的类型表 | 可被 `declare module` 合并；持久化只认编译进来的类型（`known-event-types.ts`），不认识的类型只有带 `ignorable: true`（`types.ts`）才放行 |
 | `@lyteboat/contracts`（`lyteboat/core/contracts/src/index.ts`） | lyteboat 唯一的共享声明处 | 事件（重导出）、`JsonValue` 及其 schema、`LyteboatDistro`、消息来源常量、提示词顺序 `LYTEBOAT_STATE_CONTEXT_ORDER` 130 和 `LYTEBOAT_SKILLS_SECTION_ORDER` 450、工具可见性与 `LyteboatToolMeta`、skill 元数据、卡片、state delta 与结果 meta、旁路调用记录、准入结论与请求的发起者、agent 的模型与清单 `LyteboatAgentManifest`、`lyteboatAgentDef` 声明的 `agentId` 与 `agentName` `LyteboatAgentDefIdentity`、agent 的身份 `LyteboatAgentIdentity`、评测运行记录 `LyteboatEvalRunRecord`（`run.json`）与运行 id 的形状 `LYTEBOAT_EVAL_RUN_ID_PATTERN`、用例 id 的形状 `LYTEBOAT_EVAL_CASE_ID_PATTERN`、发布锁 `LyteboatAgentRelease`（文件名 `LYTEBOAT_AGENT_RELEASE_FILE`，即 `agent.release.json`）、请求与它的折叠状态、一轮结局的种类 `LyteboatTurnOutcomeKind` 和从 `turn/end` 的原因推出它的 `LYTEBOAT_TURN_OUTCOME_KIND_OF_REASON`、轮次结局投影的状态 `LyteboatTurnOutcome`、`LyteboatTurnOutcomesState`、轮次指标的两种行 `LyteboatTurnMetric`、`LyteboatTurnHeartbeat`、当前 skill 的折叠状态、`MessageSourceMap` 合并、日志记录 `plugin:lyteboat/aux-llm-call`、投影键。每个 JSON 信封和文件都有同名的 zod schema（`lyteboatJsonValueSchema`、`lyteboatStateDeltaSchema`、`lyteboatResultCardSchema`、`lyteboatCardSchema`、`lyteboatResultMetaSchema`、`lyteboatRequestSchema`、`lyteboatAgentManifestSchema`、`lyteboatEvalRunRecordSchema`、`lyteboatAgentReleaseSchema`、`lyteboatTurnOutcomesStateSchema`、`lyteboatTurnMetricSchema`…）；清单和发布锁的 schema 是严格的，未知键报错。子路径 `@lyteboat/contracts/studio`（`src/studio.ts`）是 Studio API 的请求与回答类型，以及 studio-api 校验请求体用的 schema；`@lyteboat/contracts/cli`（`src/cli.ts`）是 `lyteboat inspect --result json` 输出的类型与 schema，以及启动器和组合测试共用的模式 runner id 表 `LYTEBOAT_MODE_RUNNER_IDS` |
 | `FIBER_STATE`（`lyteboat/apps/cli/src/fiber-state.ts`） | `FiberState` 的运行时值 | 发布版 cordis 用 `const enum`，esbuild/vitest 不内联，所以启动器自己写一份，`lyteboat/apps/cli/tests/fiber-state.spec.ts` 对照安装的 `fiber.d.ts` 核对 |
@@ -473,7 +477,7 @@ stateDiagram-v2
 | 方式 | 代码 | 顺序 | 返回值 | 能否否决 | 例子 |
 |---|---|---|---|---|---|
 | `emit` | `events.ts:194` | 同步依次调用，不等 Promise | 忽略 | 不能 | `agent/inbox/inserted`、`tools/result`、`session/event` |
-| `parallel` | `events.ts:183` | 所有监听并发，等全部结束 | 忽略；有监听抛错就抛 `AggregateError` | 不能 | `session/flush`（`sessions.flush` 自己收集监听后 `Promise.allSettled`，语义相同，`dsh/core/session/src/index.ts`） |
+| `parallel` | `events.ts:183` | 所有监听并发，等全部结束 | 忽略；有监听抛错就抛 `AggregateError` | 不能 | `session/flush`（`sessions.flush` 自己收集监听后 `Promise.allSettled`，语义相同，`dsh/core/session-store/src/index.ts`） |
 | `serial` | `events.ts:204` | 依次 await | 第一个非空返回值就停下并返回它 | 能（返回非空即截断） | `agent/turn-stopping` |
 | `waterfall` | `events.ts:234` | 洋葱式：先注册的在最外层，每层调 `next()` 进入里层 | 最外层的返回值 | 能（不调 `next()`，里层和默认行为都不执行） | `lyteboat/intake`、`lyteboat/pre-assemble`、`agent/pre-step`、`tools/pre-execute` |
 
@@ -582,7 +586,7 @@ $ echo $?
 
 | # | 机制 | 覆盖了什么 | 在哪 | 具体例子 |
 |---|---|---|---|---|
-| 1 | **同名接管**（pnpm `overrides`） | 内核 16 个包的实现 | `pnpm-workspace.yaml`；`.pnpmfile.cjs` 对内核名不钉版本 | `node_modules/@deepseek-ai/dsh-llm -> ../../dsh/llm/llm`；npm 包 `dsh-llm-deepseek` 在 `.pnpm` 里依赖的 `dsh-llm` 用 `readlink -f` 看也落到仓库的 `dsh/llm/llm`；`node_modules/.pnpm` 里没有任何 npm 版的 `dsh-llm` |
+| 1 | **同名接管**（pnpm `overrides`） | 内核 17 个包的实现 | `pnpm-workspace.yaml`；`.pnpmfile.cjs` 对内核名不钉版本 | `node_modules/@deepseek-ai/dsh-llm -> ../../dsh/llm/llm`；npm 包 `dsh-llm-deepseek` 在 `.pnpm` 里依赖的 `dsh-llm` 用 `readlink -f` 看也落到仓库的 `dsh/llm/llm`；`node_modules/.pnpm` 里没有任何 npm 版的 `dsh-llm` |
 | 2 | **patch 层增删改行** | 组合：加行、禁行、换配置 | `lyteboat/bundles/*/cordis.patch.yml`（base、serve、eval、studio、inspect）；内核 dsh-base 的 `dsh/bundle/base/cordis.patch.yml` 末尾的 policy | dsh-base 在上游的行之后关掉三行（`Dist-Change: policy`，`dsh-compat/COMPAT.md` §8），原生和业务 profile 都一样：`session-log-deepseek`（这一行默认会把会话日志附到每个官方请求上；它的 `enabled` 是运行时可写的设置，设置服务一写就会从会话开头重新上传，所以整行关掉，而不是配成 `enabled: false`）；`plugin-package-inventory-deepseek`（会给每个官方请求附上 `dsh_plugin_packages`，已加载的插件包名和版本，含 `@lyteboat/agent-finance` 这类业务包，见 [5.4](#54-日志怎么映射回模型看到的内容)）；`session-telemetry-otel`（用户一给反馈它就会把会话日志前缀导出到上游收集端；不管设没设 `DSH_TELEMETRY_DISABLED` 都不外发）。`@lyteboat/base`（serve、eval、studio、inspect 四个 profile 都列它）先插入 lyteboat 的 9 个服务行，再关掉这些行：编码工具和只为它们服务的行（bash、pwsh、jobs、文件工具、todo、goal、plan mode、子 agent、agent team（`agent-team`、`tool-agent-team`）、PTC 与 workflow、web 工具、`tool-working-directory`、MCP 资源），沙箱各行、`shell-env`、`subprocess`、`approval`、`permission`，`spill-local`、`spill-policy`，`agent-instructions`、`plugin-manager`、`config-editor`、`settings`、`session-title-llm`；保留 `working-directory` 行，因为 dsh-tool-skill 依赖它的 `workingDirectory` 服务；插入 `fs-local`（`dsh-fs-local`，会话控制器要 `fs`）；把 `skill-filesystem` 配成 `includeDefaultRoots: false`，把 `system-prompt` 配成 `includeHarnessIdentity: false`（`base/cordis.patch.yml`；这一行替换 dsh-base 的整段配置，persona 的前后缀取默认的空串）。所以业务 agent 的模型请求里只有它自己的 persona、它声明的工具加 `skill`：没有沙箱和审批的 runtime context，没有工作目录的 AGENTS.md，没有插件包清单，也没有标题请求。`@lyteboat/serve`、`@lyteboat/eval`、`@lyteboat/studio`、`@lyteboat/inspect` 各插入自己模式的行（serve 的见 [3.2](#32-逐步说明) 第 20 步）、禁掉 `hmr`，`@lyteboat/studio` 还禁掉 `session-projection-cache`（`studio/cordis.patch.yml`），它读会话时不写回 |
 | 3 | **内核扩展** | driver 的行为：在组装提示词之前多派发两个 waterfall，reply 一步写进日志 | 事件：`dsh/core/agent-loop/src/agent.ts` `ReactLoopAgent.preStep`，声明在 `lyteboat/step-hooks.ts` `declare module '@deepseek-ai/cordis'`，reply 的日志在 `lyteboat/intake-reply.ts`（`agent.ts` 里只调用一次），登记在 `dsh-compat/contract/extensions.yml` | 这两个扩展 `agent-loop-intake`、`agent-loop-pre-assemble`（第三个扩展 `session-controller-prompt-source` 在 session-controller 里，见第 4 行），改内核的提交带 `Dist-Change: extend` 和 `Dist-Extension` trailer（`.claude/rules/kernel.md`，`pnpm run dist:delta -- --check` 检查）；每个扩展写明退出条件：在上游出现能在组装前改写 step（或不发请求就回答 step）的事件时移除（`extensions.yml` 的 `exit`）。dsh-v0.2.2-rc.5 有了插件记录（`appendPluginRecord`），`session-append-ignorable` 按退出条件移除；`headless-hooks` 没有监听者，一并移除，两次移除都是 `Dist-Change: drop` 提交 |
 | 4 | **`lyteboatDistro` 标记服务** | 让第三方插件只在 lyteboat 上加载 | `lyteboat/plugins/distro/src/index.ts` `LyteboatDistroService`；扩展列表由 `scripts/dist/gen-distro-manifest.ts` 从 `extensions.yml` 和 `dsh.upstream.json` 生成到 `distro-manifest.ts` | `lyteboat/bundles/serve/tests/fixtures/plugins/distro-aware.mjs` 声明 `inject: ['lyteboatDistro']`，回答 `lyteboat on dsh 0.2.2-rc.5: agent-loop-intake, agent-loop-pre-assemble, session-controller-prompt-source`（`lyteboat/bundles/serve/tests/distro.composite.ts` 断言这个回答）；在官方 dsh 上它会停在 PENDING，不会去调一个不存在的扩展。仓库里用到 `agent-loop-intake`、`agent-loop-pre-assemble` 的插件都注入它：`@lyteboat/tool-policy`、`@lyteboat/skill-router`、`@lyteboat/request-admission`、`@lyteboat/history-import`（`lyteboat/plugins/tool-policy/src/index.ts`、`lyteboat/plugins/skill-router/src/index.ts`、`lyteboat/plugins/request-admission/src/index.ts`、`lyteboat/plugins/history-import/src/index.ts`）；`@lyteboat/model-side-call` 只用 dsh 自己的插件记录，不注入它，测试夹具 `tools.mjs`、`intake-gate.mjs` 也一样；`@lyteboat/serve` 的启动行注入它是为了核对发布锁的 `dshBase`（[3.2](#32-逐步说明) 第 20 步）；`@lyteboat/chat-api` 用 `session-controller-prompt-source`（`sessionController.prompt` 的 `sourceFields`）却不注入它，它只挂在 lyteboat 自己的 serve 组合里（`lyteboat/plugins/chat-api/src/index.ts`）；`@lyteboat/eval-runner` 同样经 `sourceFields` 用它而不注入它，只挂在 eval 组合里（`lyteboat/plugins/eval-runner/src/index.ts`） |
@@ -801,7 +805,7 @@ sequenceDiagram
     4. `setup(agent.ctx)`：`presets.mount` 做 retain / bind / join，`bindScopeParent(agentKey, standingKey)`（registry `index.ts:226-250`）；
     5. `appendUnstoredSuffix`，然后 `publish`：`sessions.enter`、`agents.enter`、`sessions.announce`、`agents.announce`（派发 `agent/created`）。
 
-    带 `session_id` 时换成续聊：`sessionFor` 先经 `sessionController.projections` 读会话的投影，发起者不是这个 `user_id` 就当会话不存在（404 `session_not_found`，`chat-session-owner.ts`），会话跑的 agent 不是请求点名的就拒绝（`agent_mismatch`），同一个 `message_id` 已经在会话里也拒绝（`message_duplicate`）。然后 `sessionController.resolveAgent`：进程里有这个会话的活 agent 就用它；没有就用 `sessionQuery.observeSession` 读出存下的 header、事件和投影，按投影里的 `agentPreset` 组合 setup，再 `agents.resume({resumeSessionId, agentOptions, setup})`（`ApiSessionAgentController.resumeObserved`）。恢复出来的 `Session` 在构造时追加一条 `session/end-seed {}`，标出从存储里恢复的前缀到哪为止（`dsh/core/session/src/index.ts`）。续接的会话从日志里折叠出投影，所以当前 skill、请求上下文都还在，换了进程也一样（见 [5.4](#54-日志怎么映射回模型看到的内容)、[5.7](#57-为什么路由过的会话也能重开)）。请求带了 `history` 时，chat-api 在交消息之前先把会话缺的轮次排进 inbox（[5.8](#58-外部历史导入导入的轮次怎么进日志)）。
+    带 `session_id` 时换成续聊：`sessionFor` 先经 `sessionController.projections` 读会话的投影，发起者不是这个 `user_id` 就当会话不存在（404 `session_not_found`，`chat-session-owner.ts`），会话跑的 agent 不是请求点名的就拒绝（`agent_mismatch`），同一个 `message_id` 已经在会话里也拒绝（`message_duplicate`）。然后 `sessionController.resolveAgent`：进程里有这个会话的活 agent 就用它；没有就用 `sessionQuery.observeSession` 读出存下的 header、事件和投影，按投影里的 `agentPreset` 组合 setup，再 `agents.resume({resumeSessionId, agentOptions, setup})`（`ApiSessionAgentController.resumeObserved`）。恢复出来的 `Session` 在构造时追加一条 `session/end-seed {}`，标出从存储里恢复的前缀到哪为止（`dsh/core/session-store/src/index.ts`）。续接的会话从日志里折叠出投影，所以当前 skill、请求上下文都还在，换了进程也一样（见 [5.4](#54-日志怎么映射回模型看到的内容)、[5.7](#57-为什么路由过的会话也能重开)）。请求带了 `history` 时，chat-api 在交消息之前先把会话缺的轮次排进 inbox（[5.8](#58-外部历史导入导入的轮次怎么进日志)）。
 24. dsh-permission-presets（`permission` 行）会在 `session/created` 时追加 `permission/preset`、`sandbox/mode`、`approval/policy` 三条（`up:packages/interaction/permission-presets/src/index.ts:245`）。业务底座关掉了这一行，所以业务 profile 的新会话日志从 `agent/inbox/spliced` 开始。
 25. chat-api 先用 `a2ui.liveTurn()` 挂上这一轮的观察（`watchChatTurn`，`lyteboat/plugins/chat-api/src/chat-turn.ts`），再调 `sessionController.prompt({requestId: <消息 id>, sessionId, mode: 'queue', content, sourceFields})`。`sourceFields` 由 `ctx.requestContext.sourceFields({requestId, owner: {kind: 'user', id: 'u-1'}, agent: identity, context})` 给出，请求带 `trace_id` 时也在里面（`ChatApiService.answer`）。session-controller 做出人类消息，source 是 `{kind: 'user', rpcId: <消息 id>, lyteboatRequest: {...}}`（内核扩展 `session-controller-prompt-source`，`dsh/api/session-controller/src/lyteboat/prompt-source.ts`），`queue` 模式就 `agent.followup(message)`（`commands.ts`）。请求不带 `context` 时，`lyteboatRequest` 里没有上下文，会话里原有的照旧生效（见 [5.6](#56-带请求上下文的请求每轮第一步准入)）。这里不做准入：准入在这一轮第 1 步的 `lyteboat/intake` 上。请求从这里开始，见第 4 节。
 26. 这一轮跑的时候，chat-api 的观察从 `session/event` 和 `agent/assistant-stream` 收集回答；请求带 `stream: true` 时，它边跑边把推理、正文和卡片写成 enterprise 事件流（`chat-turn.ts`）。
@@ -1029,9 +1033,9 @@ sequenceDiagram
 
 事件什么时候**追加**（进内存日志）和什么时候**落盘**（写 zstd 帧）是两回事：
 
-1. `Session.append`（`dsh/core/session/src/index.ts`）校验数据，推进内存日志，然后派发 `session/event`。
+1. `Session.append`（`dsh/core/session-store/src/index.ts`）校验数据，推进内存日志，然后派发 `session/event`。
 2. JSONL 后端的 tracker 收到 `session/event` 就 `enqueueLive`：拷一份进缓冲，挂一个 200 ms 的定时器（`dsh/session/session-persistence-jsonl/src/storage.ts`）。
-3. `session/flush` 让缓冲立刻排空。按约定它只通过 `sessions.flush(session)` 派发（`dsh/core/session/src/index.ts` 的 `SessionStore.flush`）——这是 docstring 里写的约定（一个入口、一种写法，便于不变式检查），不是技术限制，代码并不阻止别人直接 `ctx.parallel('session/flush', …)`；`drainBuffered`（`storage.ts`）是单飞循环，写的过程中新到的事件进下一批。
+3. `session/flush` 让缓冲立刻排空。按约定它只通过 `sessions.flush(session)` 派发（`dsh/core/session-store/src/index.ts` 的 `SessionStore.flush`）——这是 docstring 里写的约定（一个入口、一种写法，便于不变式检查），不是技术限制，代码并不阻止别人直接 `ctx.parallel('session/flush', …)`；`drainBuffered`（`storage.ts`）是单飞循环，写的过程中新到的事件进下一批。
 4. 实际写：第一次落盘由 `materialize`（`dsh/session/session-persistence-jsonl/src/index.ts`）把 header 帧和第一批帧写进临时文件、fsync 后发布；之后每批追加一个 zstd 帧，`open(path,'a')` → `writeFile` → `sync()`，失败就截回原长度。
 
 写入几乎都来自显式的 flush，或同一次排空的延续；200 ms 的定时器是兜底。显式 flush 的来源：
@@ -1082,7 +1086,7 @@ lyteboat 的事实都骑在 dsh 已有的信封上，唯一一种 lyteboat 自�
 
 ### 5.4 日志怎么映射回模型看到的内容
 
-**规则：模型看得到的，日志里都能还原**（`CLAUDE.md`「Architecture boundaries」的 “Model-visible ⟺ logged”，dsh 的规则）。driver 发请求时不是自己拼消息，而是追加 `request/header`（以及需要时的 `developer/message`、`request/context`）之后，直接用 `session.deriveMessages()` 当消息列表、用 `session.toolHistory()` 当工具历史（`ReactLoopAgent.buildRequest`，`dsh/core/agent-loop/src/agent.ts`）。`deriveMessages`（`dsh/core/session/src/index.ts` 的 `Session.deriveMessages`）只遍历带 `surfaceOp` 的事件；对 `tool/result` 只取 `data.message`；不认识且带 `ignorable` 的记录保留在日志里，但不碰 surface（`dsh/core/session/src/surface.ts`）。所以：
+**规则：模型看得到的，日志里都能还原**（`CLAUDE.md`「Architecture boundaries」的 “Model-visible ⟺ logged”，dsh 的规则）。driver 发请求时不是自己拼消息，而是追加 `request/header`（以及需要时的 `developer/message`、`request/context`）之后，直接用 `session.deriveMessages()` 当消息列表、用 `session.toolHistory()` 当工具历史（`ReactLoopAgent.buildRequest`，`dsh/core/agent-loop/src/agent.ts`）。`deriveMessages`（`dsh/core/session-store/src/index.ts` 的 `Session.deriveMessages`）只遍历带 `surfaceOp` 的事件；对 `tool/result` 只取 `data.message`；不认识且带 `ignorable` 的记录保留在日志里，但不碰 surface（`dsh/core/session/src/surface.ts`）。所以：
 
 - `meta.lyteboat.cards` 和 `stateDelta` **永远不进对话记录**，模型看到的是工具 `render` 出来的 digest（finance 的 `render` 只取 digest：`[tool:asset_overview status=ok areas=asset_overview]`、【事实】…）。卡片只给 UI 和 `liveTurn`；模型只知道卡片的名字（digest 里的 `areas=` 和【回答要点】里的标记）。
 - 状态进模型的唯一路径是下一步的 `lyteboat:state` runtime context；finance 没有状态，这一段为空，不出现。
@@ -1169,7 +1173,7 @@ POST /chat {"agent_id":"finance","user_id":"u-1","message":"看看我的资产",
 dsh 的持久化层读日志时先过 `validateStoredEvents`（`dsh/session/session-persistence/src/storage-contract.ts`）：遇到编译进来的类型表（`dsh/core/session/src/known-event-types.ts`）之外的事件类型，除非事件带 `ignorable: true`，否则抛 `SessionFormatUnsupportedError`、拒绝整个日志——它可能是更新版本的 harness 写的，跳过一个必需事件会还原出错误的会话。路由过的会话能在续接时重开，靠的是两条：
 
 - **事实都骑在 dsh 认识的信封上**。路由选中的 skill 是一条 skill-invocation 的 `user/message`（dsh-tool-skill 在用户调用 skill 时写的同一种记录）；当前 skill 由 `lyteboatActiveSkill` 投影从这些消息和成功的 `skill` 工具调用折叠出来（`lyteboat/plugins/skill-router/src/index.ts`），所以重开或续接的会话拿回自己的 skill 和工具，正文已经不在模型视野里（比如被压缩）时再注入一次。卡片和状态在 `tool/result.meta`，请求上下文和准入结论在人类消息的 `source`，拒识和准入回复是普通的 assistant 消息，导入的历史是普通的 user / assistant 消息，工具集的变化是 dsh 自己的 `developer/message`。
-- **lyteboat 唯一一种自己的记录是 dsh 的插件记录**。`plugin:lyteboat/aux-llm-call` 由 model-side-call 经 dsh 的 `appendPluginRecord` 追加（npm 上的 `@deepseek-ai/dsh-session-store`，类型在 contracts 里合并进 `PluginRecordMap`），信封上带 `ignorable: true`；读的一方不认识这个类型就把它当不透明的元数据留着，不碰 surface（`dsh/core/session/src/surface.ts`）。插件记录只准用在纯信息性的事实上：读的一方跳过它，重建出的会话必须一样（`CLAUDE.md`「Architecture boundaries」的 “A new session event type is proven reopenable before it ships”）。读它的插件用 `pluginRecordOf` 取回，`data` 按 contracts 的 `lyteboatAuxLlmCallRecordSchema` 校验。dsh-v0.2.2-rc.5 写下的旧类型 `plugin:lyteboat/aux-llm-call` 不是插件记录，新构建照样能重开那些日志（信封带 `ignorable: true`），只是不再把它们读成旁路调用；仓库里的 eval 基线已经改成新类型。
+- **lyteboat 唯一一种自己的记录是 dsh 的插件记录**。`plugin:lyteboat/aux-llm-call` 由 model-side-call 经 dsh 的 `appendPluginRecord` 追加（内核包 `@deepseek-ai/dsh-session-store`，类型在 contracts 里合并进 `PluginRecordMap`），信封上带 `ignorable: true`；读的一方不认识这个类型就把它当不透明的元数据留着，不碰 surface（`dsh/core/session/src/surface.ts`）。插件记录只准用在纯信息性的事实上：读的一方跳过它，重建出的会话必须一样（`CLAUDE.md`「Architecture boundaries」的 “A new session event type is proven reopenable before it ships”）。读它的插件用 `pluginRecordOf` 取回，`data` 按 contracts 的 `lyteboatAuxLlmCallRecordSchema` 校验。dsh-v0.2.2-rc.5 写下的旧类型 `plugin:lyteboat/aux-llm-call` 不是插件记录，新构建照样能重开那些日志（信封带 `ignorable: true`），只是不再把它们读成旁路调用；仓库里的 eval 基线已经改成新类型。
 
 测试把这件事钉住了：`examples/agents/finance/tests/finance.composite.ts` 断言路由过的 finance 会话能过 dsh 的校验、唯一的 lyteboat 记录是两条插件记录 `plugin:lyteboat/aux-llm-call`（`purpose` 依次是 `intake`、`skill-router`），同一文件还续聊并换 skill，断言新工具完整声明、请求里没有 `tool_addition` 块、日志里有那条 `tool-registry` 消息、续聊后的日志仍能重开；`lyteboat/bundles/serve/tests/serve.composite.ts` 对导入历史的会话、`distro.composite.ts` 对拒识门的回复、`skill-router.composite.ts`、`tool-policy.composite.ts`、`a2ui.composite.ts` 对各自的日志都用 `reopenRefusal` 断言能重开；`skill-router.composite.ts` 还覆盖带 `session_id` 在原会话上续聊：下一轮能推导出第一轮，skill 保持，也不再注入正文；内核测试 `dsh/session/session-persistence/tests/lyteboat/reopen-ignorable.spec.ts` 证明带标记的未知记录能读回、不带标记就被拒。这就是 `CLAUDE.md`「Architecture boundaries」要求“新事件类型先证明能重开再上线，优先折进已有信封”的原因。
 
@@ -1301,7 +1305,7 @@ flowchart LR
 | `tools/change` | emit | tools：注册、注销工具或 restrict 改变时（`tools/src/index.ts`，由 `ToolRuntime.layers` 的变更回调派发） | — | — |
 | `system-prompt/assemble` | waterfall | systemPrompt（`system-prompt/src/index.ts` `SystemPrompt.assemble`） | 无 lyteboat 监听 | — |
 | `agent/pre-step` | waterfall，默认 enter + context | driver（`agent.ts` `ReactLoopAgent.preStep`） | compaction-basic、checkpoint-policy、tool-skill、repeat-tool-reminder、session-controller 的归档会话门、模型选择；**skill-router**（`next` 之后追加 skill-invocation 消息） | 可能触发 `session/flush`；压缩时追加 `compaction/*`；决定里的消息随后在 `step/start` 之后作为 `user/message` 追加 |
-| `session/flush` | parallel 语义（经 `sessions.flush`） | `session/src/index.ts` `SessionStore.flush` | JSONL 后端、投影缓存 | 缓冲的事件落盘 |
+| `session/flush` | parallel 语义（经 `sessions.flush`） | `session-store/src/index.ts` `SessionStore.flush` | JSONL 后端、投影缓存 | 缓冲的事件落盘 |
 | `agent/request` | waterfall | driver（`agent.ts` `ReactLoopAgent.prepareRequest`） | lyteboat 的行都不监听（dsh 已把它标成废弃） | 随后 `system/message`、`user/message`×N、`request/header`、工具集变了再 `developer/message`（`tool-registry`，`agent.ts` `ReactLoopAgent.buildRequest`）、`request/context` |
 | `llm/stream`（循环） | waterfall | driver（`agent.ts` `ReactLoopAgent.step`）→ llm（`llm/src/index.ts` `LlmRuntime.streamWithRegistration`） | checkpoint-policy、适配器 | — |
 | `agent/assistant-stream` | emit，不持久化 | driver（`agent.ts` `ReactLoopAgent.step`） | chat-api 这一轮的观察（`chat-turn.ts`）、session-controller 的历史流 | — |
@@ -1320,7 +1324,7 @@ flowchart LR
 | 术语 | 含义 |
 |---|---|
 | dsh | DeepSeek Harness，上游 agent 框架（`deepseek-ai/deepseek-harness`） |
-| 内核（kernel） | lyteboat 拥有源码的 16 个 dsh 包，清单在 `dsh/kernel.json` |
+| 内核（kernel） | lyteboat 拥有源码的 17 个 dsh 包，清单在 `dsh/kernel.json` |
 | 发行版 | 拥有上游核心源码、保留上游名字、承诺兼容上游生态的衍生版本 |
 | Cordis | dsh 用的 IoC 框架（`@deepseek-ai/cordis` 4.0.4） |
 | 行（row / entry） | 插件树里的一项：`{id, name, config, inject?, disabled?}` |

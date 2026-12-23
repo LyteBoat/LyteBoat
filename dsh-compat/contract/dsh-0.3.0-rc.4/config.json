@@ -584,6 +584,7 @@
       }
     }
   },
+  "@deepseek-ai/dsh-session-store": {},
   "@deepseek-ai/dsh-skill": {
     ".": {
       "SkillRegistry": {

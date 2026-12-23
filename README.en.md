@@ -41,7 +41,7 @@ lyteboat turns that last mile into a reusable chassis for vertical agents. A tea
   - Import of external conversation history: `/chat` imports only the rounds a session lacks by trace id, each as a turn of its own answered without a model call (`@lyteboat/history-import`).
 - **One business agent is one directory.** Write its composition file, skills, tools, and card templates under `examples/agents/<id>/`.
 - **A business agent gets only what it declares.** The four business modes, `serve`, `eval`, `studio`, and `inspect`, all list the business base (`@lyteboat/base`): no coding tools, no sandbox, no human approval; no host persona, no working-directory AGENTS.md, and no list of the installed packages in model requests. The dsh tools an agent uses, and its skills, are written in its own composition.
-- **Compatible with the dsh ecosystem.** lyteboat is a distribution of dsh: it owns the source of dsh's 16 kernel packages under their published names (`dsh/`), so official packages and community plugins run on lyteboat's implementation unchanged. It keeps the protocol, interfaces, and behavior of the dsh release it tracks, and six gates, G1–G6, prove it ([`dsh-compat/`](dsh-compat/README.md)).
+- **Compatible with the dsh ecosystem.** lyteboat is a distribution of dsh: it owns the source of dsh's 17 kernel packages under their published names (`dsh/`), so official packages and community plugins run on lyteboat's implementation unchanged. It keeps the protocol, interfaces, and behavior of the dsh release it tracks, and six gates, G1–G6, prove it ([`dsh-compat/`](dsh-compat/README.md)).
 - **Traceable.** Everything a model sees is reconstructable from the session log, and every fact lyteboat records rides an envelope dsh already knows.
 
 ## Quick start
@@ -228,7 +228,7 @@ The guides are written in Chinese.
 ## Repository layout
 
 ```
-dsh/                  the kernel: the 16 dsh packages dsh/kernel.json lists, under their @deepseek-ai/* names
+dsh/                  the kernel: the 17 dsh packages dsh/kernel.json lists, under their @deepseek-ai/* names
 lyteboat/             lyteboat's 27 packages, one directory per layer
   apps/               processes: the lyteboat launcher
   bundles/            compositions: base (the business base, in every business profile) and one each behind serve, eval, studio, and inspect
