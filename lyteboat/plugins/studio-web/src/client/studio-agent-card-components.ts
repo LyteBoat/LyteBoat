@@ -1,12 +1,12 @@
 /**
- * An agent's own card components, which the test window draws beside the
+ * An agent's own card components, which the dock draws beside the
  * default catalog's sixteen. The agent keeps them in one browser ES module
  * (`web/card-components.js` in its directory) that the host serves at
  * `/studio/agents/<id>/card-components.js`; its default export maps a
  * component type to a function `(props, card) => Element`, where `card` reads
  * the card's bindings, applies the props every component takes, and runs an
  * action. A type of the default catalog keeps the Studio's drawing, and an
- * entry that is not a function is left out; each is a problem the window
+ * entry that is not a function is left out; each is a problem the dock
  * shows in one line, and those components draw as the grey box an unknown
  * type draws as.
  * @module @lyteboat/studio-web/client/studio-agent-card-components

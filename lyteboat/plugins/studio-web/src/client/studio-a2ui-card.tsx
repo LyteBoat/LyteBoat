@@ -1,5 +1,5 @@
 /**
- * One A2UI card in the test window, drawn the way the reference
+ * One A2UI card in the dock, drawn the way the reference
  * implementation's renderer (`static/a2ui-renderer.js`) draws the default
  * catalog's sixteen components: Row, Column, Card, List, CollapseList,
  * Table, Popup, Text, RichText, Image, Icon, Tag, Circle, Divider, Line, and
@@ -7,14 +7,16 @@
  * components module draws it when the module has it (an element the
  * function returns is mounted in place, and one that throws or returns no
  * element draws as a grey box with why), and otherwise it draws as a grey
- * box named for it. The card's sizes and colours
- * are the agent's and stay as written; the reference's defaults (a button's
- * orange, a tag's amber) are ported with it. Differences: RichText shows its
+ * box named for it. The card's sizes are the agent's and stay as written, and
+ * so do its colours in the light theme (`studio-a2ui-colour` says what the dark
+ * one makes of them); the reference's defaults for greys, white, and links are
+ * the Studio's tokens, its brand defaults (a button's orange, a tag's amber)
+ * are ported. Differences: RichText shows its
  * text without markup (the Studio does not insert a model's HTML); an image
  * from another site does not load under the Studio's CSP, so only `data:` and
  * same-site images draw; of the actions, `query` sends its message and
  * `openPopup` / `closePopup` show and hide a popup of the card, and the rest
- * do nothing here. A card wider than the window is scaled down as a whole.
+ * do nothing here. A card wider than the dock is scaled down as a whole.
  * @module @lyteboat/studio-web/client/studio-a2ui-card
  */
 
@@ -35,6 +37,7 @@ import {
   type StudioA2uiObject,
   type StudioA2uiSurface,
 } from './studio-a2ui-binding.ts'
+import { studioA2uiFill, studioA2uiInk } from './studio-a2ui-colour.ts'
 import { STUDIO_AGENT_NO_CARD_COMPONENTS, type StudioAgentCardApi, type StudioAgentCardComponents, type StudioAgentCardDraw } from './studio-agent-card-components.ts'
 
 /** What every component of one card reads. */
@@ -54,21 +57,23 @@ function useCardScope(): StudioA2uiCardScope {
   return scope
 }
 
+const BRAND_ORANGE = '#f0762b'
+
 const BUTTON_STYLES: Readonly<Record<string, CSSProperties>> = {
-  primary: { background: '#f0762b', color: '#fff', border: 'none' },
-  secondary: { background: 'transparent', color: '#f0762b', border: '1.5px solid #f0762b' },
-  soft: { background: '#fff0e6', color: '#f0762b', border: 'none' },
-  normal: { background: 'transparent', color: '#666', border: '1.5px solid #ccc' },
-  info: { background: 'transparent', color: '#f0762b', border: 'none', textDecoration: 'underline' },
+  primary: { background: BRAND_ORANGE, color: '#fff', border: 'none' },
+  secondary: { background: 'transparent', color: BRAND_ORANGE, border: `1.5px solid ${BRAND_ORANGE}` },
+  soft: { background: studioA2uiFill('#fff0e6'), color: BRAND_ORANGE, border: 'none' },
+  normal: { background: 'transparent', color: 'var(--ink-muted)', border: '1.5px solid var(--line-strong)' },
+  info: { background: 'transparent', color: BRAND_ORANGE, border: 'none', textDecoration: 'underline' },
 }
 
 const TEXT_HINTS: Readonly<Record<string, CSSProperties>> = {
-  error: { color: '#FF0000' },
-  warning: { color: '#FF6600' },
-  tips: { color: '#A4A4A4' },
-  info: { color: '#333333' },
-  title: { color: '#222222', fontWeight: 600, fontSize: '16px' },
-  link: { color: '#0066CC', textDecoration: 'underline' },
+  error: { color: 'var(--err)' },
+  warning: { color: studioA2uiInk('#FF6600') },
+  tips: { color: 'var(--ink-subtle)' },
+  info: { color: 'var(--ink)' },
+  title: { color: 'var(--ink)', fontWeight: 600, fontSize: '16px' },
+  link: { color: 'var(--accent)', textDecoration: 'underline' },
 }
 
 const TAG_SIZES: Readonly<Record<string, CSSProperties>> = {
@@ -98,7 +103,7 @@ function borderOf(value: JsonValue | undefined): CSSProperties {
     if (!isStudioA2uiObject(border)) return undefined
     const width = typeof border['width'] === 'number' ? border['width'] : 1
     const style = border['type'] === 'dash' ? 'dashed' : text(border['type']) ?? 'solid'
-    return `${String(width)}px ${style} ${text(border['color']) ?? '#E5E5E5'}`
+    return `${String(width)}px ${style} ${studioA2uiFill(text(border['color'])) ?? 'var(--line)'}`
   }
   if (Array.isArray(value) && value.length === 4) {
     return { borderTop: side(value[0]), borderRight: side(value[1]), borderBottom: side(value[2]), borderLeft: side(value[3]) }
@@ -126,7 +131,7 @@ function commonStyle(props: StudioA2uiObject, scope: StudioA2uiObject | null, da
     marginBottom: studioA2uiLength(props['marginBottom']),
     marginLeft: studioA2uiLength(props['marginLeft']),
     marginRight: studioA2uiLength(props['marginRight']),
-    backgroundColor: text(props['backgroundColor']),
+    backgroundColor: studioA2uiFill(text(props['backgroundColor'])),
     borderRadius: studioA2uiRadius(props['borderRadius']),
     flex: props['flex'] === undefined || props['flex'] === null ? undefined : String(props['flex']),
     flexWrap: text(props['flexWrap']) as CSSProperties['flexWrap'],
@@ -198,8 +203,8 @@ function CardBox({ props, scope }: { props: StudioA2uiObject; scope: StudioA2uiO
   const style: CSSProperties = {
     display: 'flex',
     flexDirection: 'column',
-    boxShadow: '0 1px 6px rgba(0,0,0,.08)',
-    backgroundColor: '#FFFFFF',
+    boxShadow: '0 0 0 1px var(--line), 0 1px 6px rgba(0,0,0,.08)',
+    backgroundColor: 'var(--surface)',
     borderRadius: '8px',
     gap: gapOf(props),
     cursor: onClick === undefined ? undefined : 'pointer',
@@ -215,7 +220,7 @@ function TextLeaf({ props, scope }: { props: StudioA2uiObject; scope: StudioA2ui
   const style: CSSProperties = {
     ...hint === undefined ? {} : TEXT_HINTS[hint],
     fontSize: text(props['fontSize']) ?? studioA2uiTextSize(props['size']) ?? (hint === undefined ? undefined : TEXT_HINTS[hint]?.fontSize),
-    color: text(props['color']) ?? (hint === undefined ? undefined : TEXT_HINTS[hint]?.color),
+    color: studioA2uiInk(text(props['color'])) ?? (hint === undefined ? undefined : TEXT_HINTS[hint]?.color),
     fontWeight: props['bold'] === true ? 600 : typeof props['fontWeight'] === 'number' || typeof props['fontWeight'] === 'string' ? props['fontWeight'] : hint === undefined ? undefined : TEXT_HINTS[hint]?.fontWeight,
     fontStyle: props['italic'] === true ? 'italic' : undefined,
     textDecoration: props['underline'] === true ? 'underline' : undefined,
@@ -231,18 +236,18 @@ function TextLeaf({ props, scope }: { props: StudioA2uiObject; scope: StudioA2ui
 function RichTextLeaf({ props, scope }: { props: StudioA2uiObject; scope: StudioA2uiObject | null }) {
   const { surface } = useCardScope()
   const plain = studioA2uiText(props['text'], scope, surface.data).replace(/<[^>]*>/gu, '')
-  return <div style={{ fontSize: text(props['fontSize']), color: text(props['color']), whiteSpace: 'pre-wrap' }}>{plain}</div>
+  return <div style={{ fontSize: text(props['fontSize']), color: studioA2uiInk(text(props['color'])), whiteSpace: 'pre-wrap' }}>{plain}</div>
 }
 
 function GlyphOf({ name }: { name: string }) {
   switch (name) {
     case 'icon-info':
     case 'info':
-      return <svg fill="none" height="100%" stroke="rgba(0,0,0,0.4)" viewBox="0 0 12 12" width="100%"><circle cx="6" cy="6" r="5" /><line x1="6" x2="6" y1="5.5" y2="8.5" /><circle cx="6" cy="3.6" fill="rgba(0,0,0,0.4)" r="0.6" stroke="none" /></svg>
+      return <svg fill="none" height="100%" stroke="currentColor" strokeOpacity="0.4" viewBox="0 0 12 12" width="100%"><circle cx="6" cy="6" r="5" /><line x1="6" x2="6" y1="5.5" y2="8.5" /><circle cx="6" cy="3.6" fill="currentColor" fillOpacity="0.4" r="0.6" stroke="none" /></svg>
     case 'arrow-link-icon':
     case 'arrow-right':
     case 'icon-arrow-right':
-      return <svg fill="none" height="100%" stroke="rgba(0,0,0,0.35)" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" width="100%"><polyline points="9 6 15 12 9 18" /></svg>
+      return <svg fill="none" height="100%" stroke="currentColor" strokeOpacity="0.35" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" width="100%"><polyline points="9 6 15 12 9 18" /></svg>
     case 'chevron-down':
       return <svg fill="none" height="100%" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" width="100%"><polyline points="6 9 12 15 18 9" /></svg>
     case 'chevron-up':
@@ -262,8 +267,8 @@ function ButtonLeaf({ props, scope }: { props: StudioA2uiObject; scope: StudioA2
     runActions(props['action'], card)
   }
   const overrides: CSSProperties = {
-    color: text(props['color']),
-    background: text(props['backgroundColor']),
+    color: studioA2uiInk(text(props['color'])),
+    background: studioA2uiFill(text(props['backgroundColor'])),
     fontSize: text(props['fontSize']),
     fontWeight: typeof props['fontWeight'] === 'number' || typeof props['fontWeight'] === 'string' ? props['fontWeight'] : undefined,
     fontFamily: text(props['fontFamily']),
@@ -303,7 +308,7 @@ function ButtonLeaf({ props, scope }: { props: StudioA2uiObject; scope: StudioA2
 }
 
 function DividerLeaf({ props }: { props: StudioA2uiObject }) {
-  const color = text(props['borderColor']) ?? '#E5E5E5'
+  const color = studioA2uiFill(text(props['borderColor'])) ?? 'var(--line)'
   const weight = props['hairline'] === true ? '0.5px' : '1px'
   const line = `${weight} ${props['dashed'] === true ? 'dashed' : 'solid'} ${color}`
   if (props['vertical'] === true) {
@@ -317,7 +322,7 @@ function DividerLeaf({ props }: { props: StudioA2uiObject }) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', margin, marginLeft: inset, marginRight: inset }}>
         <div style={half} />
-        <span style={{ fontSize: '12px', color: text(props['color']) ?? '#999', padding: `0 ${studioA2uiLength(props['padding']) ?? '8px'}` }}>{description}</span>
+        <span style={{ fontSize: '12px', color: studioA2uiInk(text(props['color'])) ?? 'var(--ink-subtle)', padding: `0 ${studioA2uiLength(props['padding']) ?? '8px'}` }}>{description}</span>
         <div style={half} />
       </div>
     )
@@ -328,15 +333,16 @@ function DividerLeaf({ props }: { props: StudioA2uiObject }) {
 function TagLeaf({ props, scope }: { props: StudioA2uiObject; scope: StudioA2uiObject | null }) {
   const { surface } = useCardScope()
   const size = text(props['size']) ?? 'middle'
-  const background = text(props['backgroundColor'])
+  const background = studioA2uiFill(text(props['backgroundColor']))
+  const borderColor = studioA2uiFill(text(props['borderColor']))
   const style: CSSProperties = {
     display: 'inline-block',
     borderRadius: '10px',
     ...TAG_SIZES[size] ?? TAG_SIZES['middle'],
     ...size === 'custom' ? { fontSize: studioA2uiLength(props['fontSize']), borderRadius: studioA2uiRadius(props['borderRadius']) ?? '10px' } : {},
-    backgroundColor: background ?? '#FFF3E0',
-    color: text(props['color']) ?? (background === undefined ? '#FF6600' : undefined),
-    border: text(props['borderColor']) === undefined ? undefined : `1px solid ${text(props['borderColor']) ?? ''}`,
+    backgroundColor: background ?? studioA2uiFill('#FFF3E0'),
+    color: studioA2uiInk(text(props['color'])) ?? (background === undefined ? studioA2uiInk('#FF6600') : undefined),
+    border: borderColor === undefined ? undefined : `1px solid ${borderColor}`,
   }
   return <span style={style}>{studioA2uiText(props['text'], scope, surface.data)}</span>
 }
@@ -372,7 +378,7 @@ function IconLeaf({ props, scope }: { props: StudioA2uiObject; scope: StudioA2ui
     display: 'inline-flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1,
     width: studioA2uiLength(props['iconWidth']) ?? side,
     height: studioA2uiLength(props['iconHeight']) ?? side,
-    color: text(props['color']),
+    color: studioA2uiInk(text(props['color'])),
   }
   return <span style={style}><GlyphOf name={studioA2uiText(props['name'], scope, surface.data)} /></span>
 }
@@ -380,7 +386,7 @@ function IconLeaf({ props, scope }: { props: StudioA2uiObject; scope: StudioA2ui
 function CircleLeaf({ props }: { props: StudioA2uiObject }) {
   const size = props['size']
   const side = typeof size === 'number' ? `${String(size)}px` : CIRCLE_SIZES[text(size) ?? ''] ?? '10px'
-  return <div style={{ borderRadius: '50%', width: side, height: side, flexShrink: 0, backgroundColor: text(props['backgroundColor']) }} />
+  return <div style={{ borderRadius: '50%', width: side, height: side, flexShrink: 0, backgroundColor: studioA2uiFill(text(props['backgroundColor'])) }} />
 }
 
 function LineLeaf({ props, scope }: { props: StudioA2uiObject; scope: StudioA2uiObject | null }) {
@@ -420,12 +426,12 @@ function CollapseListBox({ props, scope }: { props: StudioA2uiObject; scope: Stu
   const shown = expanded ? rowCount : Math.min(limit, rowCount)
   const child = text(props['child'])
   const labelStyle = isStudioA2uiObject(props['bottomButtonTextStyle'])
-    ? { fontSize: text(props['bottomButtonTextStyle']['fontSize']), color: text(props['bottomButtonTextStyle']['color']) }
-    : { fontSize: '12px', color: 'rgba(26, 26, 26, 0.4)' }
+    ? { fontSize: text(props['bottomButtonTextStyle']['fontSize']), color: studioA2uiInk(text(props['bottomButtonTextStyle']['color'])) }
+    : { fontSize: '12px', color: 'var(--ink-subtle)' }
   const toggles = rowCount > limit && !(expanded && props['hideBottomButtonWhenExpand'] === true)
   const style: CSSProperties = {
     display: 'flex', flexDirection: 'column', gap: gapOf(props),
-    padding: spacing(props['padding']), backgroundColor: text(props['backgroundColor']), borderRadius: studioA2uiRadius(props['borderRadius']),
+    padding: spacing(props['padding']), backgroundColor: studioA2uiFill(text(props['backgroundColor'])), borderRadius: studioA2uiRadius(props['borderRadius']),
     width: studioA2uiLength(props['width'], '%'),
     ...borderOf(props['border']),
   }
@@ -493,14 +499,14 @@ function PopupBox({ id, props, scope }: { id: string; props: StudioA2uiObject; s
   const title = text(props['title'])
   return (
     <div
-      className="chat-a2ui-popup"
+      className="studio-dock-card-popup"
       onClick={event => { if (event.target === event.currentTarget && props['closeOnOverlayClick'] === true) close() }}
-      style={{ ...POPUP_PLACES[place] ?? POPUP_PLACES['bottom'], backgroundColor: props['overlay'] === true ? 'rgba(0,0,0,0.3)' : undefined }}
+      style={{ ...POPUP_PLACES[place] ?? POPUP_PLACES['bottom'], backgroundColor: props['overlay'] === true ? 'var(--scrim)' : undefined }}
     >
       <div
         style={{
           display: 'flex', flexDirection: 'column', position: 'relative', maxHeight: '80%', overflow: 'auto',
-          backgroundColor: text(props['backgroundColor']) ?? '#fff',
+          backgroundColor: studioA2uiFill(text(props['backgroundColor'])) ?? 'var(--surface)',
           borderRadius: studioA2uiRadius(props['borderRadius']),
           padding: spacing(props['padding']),
           width: studioA2uiLength(props['width'], '%') ?? (place === 'bottom' || place === 'top' ? '100%' : undefined),
@@ -508,7 +514,7 @@ function PopupBox({ id, props, scope }: { id: string; props: StudioA2uiObject; s
         }}
       >
         {title !== undefined && <div style={{ fontWeight: 600, padding: '0 0 8px 0', fontSize: '16px' }}>{title}</div>}
-        {props['closeable'] === true && <button aria-label="关闭" onClick={close} style={{ position: 'absolute', top: '8px', right: '8px', background: 'none', border: 'none', fontSize: '20px', color: '#999' }} type="button">×</button>}
+        {props['closeable'] === true && <button aria-label="关闭" onClick={close} style={{ position: 'absolute', top: '8px', right: '8px', background: 'none', border: 'none', fontSize: '20px', color: 'var(--ink-subtle)' }} type="button">×</button>}
         <Children props={props} scope={scope} />
       </div>
     </div>
@@ -554,7 +560,7 @@ function AgentComponentLeaf({ type, draw, props, scope }: { type: string; draw: 
     element.replaceChildren(drawn)
     return () => { element.replaceChildren() }
   }, [draw, props, scopeKey, data])
-  if (failure !== null) return <div className="chat-a2ui-placeholder" title={failure}>{type}：{failure}</div>
+  if (failure !== null) return <div className="studio-dock-card-missing" title={failure}>{type}：{failure}</div>
   // The wrapper takes no box, so the drawn element sits in its parent's flex row or column itself.
   return <div ref={host} style={{ display: 'contents' }} />
 }
@@ -589,11 +595,11 @@ function StudioA2uiNode({ id, scope }: { id: string; scope: StudioA2uiObject | n
 
 function StudioAgentNode({ type, props, scope }: { type: string; props: StudioA2uiObject; scope: StudioA2uiObject | null }) {
   const draw = useCardScope().agentComponents.draws.get(type)
-  if (draw === undefined) return <div className="chat-a2ui-placeholder" title={AGENT_COMPONENT_MISSING}>{type}</div>
+  if (draw === undefined) return <div className="studio-dock-card-missing" title={AGENT_COMPONENT_MISSING}>{type}</div>
   return <AgentComponentLeaf draw={draw} props={props} scope={scope} type={type} />
 }
 
-/** Scale the card down to the window's width when it is wider; returns the scale and the drawn height. */
+/** Scale the card down to the dock's width when it is wider; returns the scale and the drawn height. */
 function useStudioCardFit(): { outer: RefObject<HTMLDivElement>; inner: RefObject<HTMLDivElement>; scale: number; height: number | undefined } {
   const outer = useRef<HTMLDivElement>(null)
   const inner = useRef<HTMLDivElement>(null)
@@ -626,7 +632,7 @@ export function StudioA2uiCard({ payload, onQuery, agentComponents = STUDIO_AGEN
   const surface = useMemo(() => studioA2uiSurface(payload), [payload])
   const [openPopups, setOpenPopups] = useState<ReadonlySet<string>>(() => new Set())
   const fit = useStudioCardFit()
-  if (surface === null) return <div className="chat-a2ui-placeholder">无法显示的卡片</div>
+  if (surface === null) return <div className="studio-dock-card-missing">无法显示的卡片</div>
   const scope: StudioA2uiCardScope = {
     surface,
     openPopups,
@@ -639,11 +645,15 @@ export function StudioA2uiCard({ payload, onQuery, agentComponents = STUDIO_AGEN
     onQuery,
     agentComponents,
   }
+  // A `Card` at the root draws its own frame.
+  const framed = surface.components.get(surface.rootId)?.type !== 'Card'
   return (
     <StudioA2uiCardContext.Provider value={scope}>
-      <div className="chat-a2ui-card" data-surface-id={surface.surfaceId} ref={fit.outer} style={{ height: fit.height }}>
-        <div ref={fit.inner} style={fit.scale === 1 ? undefined : { transform: `scale(${String(fit.scale)})`, transformOrigin: 'top left', width: `${String(100 / fit.scale)}%` }}>
-          <StudioA2uiNode id={surface.rootId} scope={null} />
+      <div className={`studio-dock-card ${framed ? 'studio-dock-card-framed' : ''}`} data-surface-id={surface.surfaceId}>
+        <div className="studio-dock-card-fit" ref={fit.outer} style={{ height: fit.height }}>
+          <div ref={fit.inner} style={fit.scale === 1 ? undefined : { transform: `scale(${String(fit.scale)})`, transformOrigin: 'top left', width: `${String(100 / fit.scale)}%` }}>
+            <StudioA2uiNode id={surface.rootId} scope={null} />
+          </div>
         </div>
       </div>
     </StudioA2uiCardContext.Provider>
