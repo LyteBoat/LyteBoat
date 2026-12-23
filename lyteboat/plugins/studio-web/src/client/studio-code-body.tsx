@@ -16,7 +16,7 @@ const STUDIO_COPIED_MS = 1200
 const STUDIO_DOWNLOAD_URL_TTL_MS = 1000
 
 /** Put `value` on the clipboard; rejects when the browser refuses. */
-export async function copyStudioText(value: string): Promise<void> {
+async function copyStudioText(value: string): Promise<void> {
   // The Clipboard API exists only in a secure context; a Studio served over plain
   // HTTP on an internal host copies through a hidden textarea instead.
   if (window.isSecureContext) {

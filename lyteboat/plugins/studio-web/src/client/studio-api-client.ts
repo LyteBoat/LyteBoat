@@ -11,9 +11,6 @@ import type {
   StudioAgentsAnswer,
   StudioAuthConfigAnswer,
   StudioChatRequest,
-  StudioDashboardHealth,
-  StudioDashboardRunning,
-  StudioDashboardSummary,
   StudioErrorAnswer,
   StudioErrorCode,
   StudioErroredSessionsAnswer,
@@ -162,16 +159,6 @@ type StudioSessionsFindQuery = {
   offset?: number
 }
 
-/** A health window of the Dashboard (epoch ms): one agent or all, the bucket in minutes (else the server picks one), and the window to compare with. */
-export type StudioDashboardHealthQuery = {
-  from: number
-  to: number
-  agent?: string
-  bucket?: number
-  compareFrom?: number
-  compareTo?: number
-}
-
 function studioQueryString(query: { [key: string]: string | number | readonly string[] | undefined }): string {
   const params = new URLSearchParams()
   for (const [key, value] of Object.entries(query)) {
@@ -233,16 +220,12 @@ export const studioApi = {
   /** Named apart from `session`, which reads the sign-in. */
   sessionDetail: (agentId: string, sessionId: string) => studioCall<StudioSessionDetail>('GET', studioSessionPath(agentId, sessionId)),
   sessionRaw: (agentId: string, sessionId: string) => studioCall<StudioSessionRaw>('GET', `${studioSessionPath(agentId, sessionId)}/raw`),
-  /** Refused (`invalid_request`) for a window that ends before it starts or makes more than 500 buckets; `not_found` for an unknown agent. */
-  dashboardHealth: (query: StudioDashboardHealthQuery) => studioCall<StudioDashboardHealth>('GET', `dashboard/health?${studioQueryString(query)}`),
-  dashboardSummary: () => studioCall<StudioDashboardSummary>('GET', 'dashboard/summary'),
   /** Days (`YYYY-MM-DD`), both ends included; `invalid_request` for a malformed, reversed, or too long range, as the two below. */
   fleetOverview: (range: StudioDayRange) => studioCall<StudioFleetOverview>('GET', `dashboard/overview?${studioDaysQuery(range)}`),
   agentRuns: (agentId: string, range: StudioDayRange) => studioCall<StudioAgentRunOverview>('GET', `${studioDashboardAgentPath(agentId)}/runs?${studioDaysQuery(range)}`),
   /** The latest error first; the server picks how many when `limit` is absent. */
   erroredSessions: (agentId: string, range: StudioDayRange, limit?: number) =>
     studioCall<StudioErroredSessionsAnswer>('GET', `${studioDashboardAgentPath(agentId)}/errored-sessions?${studioDaysQuery(range, limit)}`),
-  dashboardRunning: () => studioCall<StudioDashboardRunning>('GET', 'dashboard/running'),
   /** Editors and admins: one message from the dock; the stream is the turn's enterprise frames. */
   chat: (agentId: string, request: StudioChatRequest, signal: AbortSignal) => studioStream(`${studioAgentPath(agentId)}/chat`, request, signal),
   evalCases: (agentId: string) => studioCall<StudioEvalCasesAnswer>('GET', `${studioAgentPath(agentId)}/evals/cases`),

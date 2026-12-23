@@ -30,13 +30,3 @@ export function summarizeStudioSessionText(value: string, max = 96): string {
 export function formatStudioSessionSeconds(ms: number): string {
   return `${(ms / 1000).toFixed(1)}s`
 }
-
-/** A moment in the browser's locale and time zone. */
-export function formatStudioSessionTime(epochMs: number): string {
-  return new Date(epochMs).toLocaleString()
-}
-
-/** A turn number as the timeline's gutter shows it: `01`. */
-export function formatStudioSessionTurn(turn: number): string {
-  return String(turn).padStart(2, '0')
-}

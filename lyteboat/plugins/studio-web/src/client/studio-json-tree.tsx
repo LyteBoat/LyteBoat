@@ -5,11 +5,11 @@
  * @module @lyteboat/studio-web/client/studio-json-tree
  */
 
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { JsonValue } from '@lyteboat/contracts'
 import { ChevronRightIcon } from './studio-icons.tsx'
 
-function StudioJsonBranch({ tag, entries, depth }: { tag: string; entries: [string, JsonValue][]; depth: number }) {
+function StudioJsonBranch({ tag, entries, depth }: { tag: ReactNode; entries: [string, JsonValue][]; depth: number }) {
   const [open, setOpen] = useState(depth === 0)
   return (
     <div className="json-node">
@@ -39,7 +39,7 @@ export function StudioJsonTree({ value, depth = 0 }: { value: JsonValue; depth?:
   if (typeof value === 'boolean') return <span className="json-leaf json-boolean">{String(value)}</span>
   if (Array.isArray(value)) {
     if (value.length === 0) return <span className="json-leaf json-empty">[]</span>
-    return <StudioJsonBranch depth={depth} entries={value.map((child, index) => [String(index), child])} tag={`[${String(value.length)} items]`} />
+    return <StudioJsonBranch depth={depth} entries={value.map((child, index) => [String(index), child])} tag={<>[{value.length} items]</>} />
   }
   const entries = Object.entries(value)
   if (entries.length === 0) return <span className="json-leaf json-empty">{'{}'}</span>

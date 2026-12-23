@@ -179,6 +179,9 @@ function useStudioGrantChanges(state: StudioGrantsState) {
     }
   }
 
+  // A refused removal's reason stands until the list is read again.
+  useEffect(() => { if (state.loading) setError(null) }, [state.loading])
+
   return { draft, setDraft, selectedUserId, busy, feedback, error, formError, open, save, remove }
 }
 

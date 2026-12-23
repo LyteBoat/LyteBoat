@@ -32,7 +32,7 @@ export interface StudioSessionListFilter {
 }
 
 /** A moment as a window's input shows it. */
-export function studioSessionDateTimeText(epochMs: number): string {
+function studioSessionDateTimeText(epochMs: number): string {
   const date = new Date(epochMs)
   const pad = (value: number): string => String(value).padStart(2, '0')
   return `${String(date.getFullYear())}/${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`

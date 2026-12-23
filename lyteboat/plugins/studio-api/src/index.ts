@@ -12,7 +12,7 @@
  * their sessions from `sessionIndex`, serve's run metrics from
  * `turnMetricsReader`, and the eval runs and case files from `evalRecords`. A
  * day in a query or an answer is a calendar day of the configured `timeZone`.
- * The one session an editor makes is a test-window session: while `chatApi`
+ * The one session an editor makes is a test chat: while `chatApi`
  * is mounted, `POST agents/:id/chat` answers through it under the editor's
  * account as an operator, and a Studio without it has no such route; dsh's
  * own `/api` (the client connection) answers 404 here, since the Studio's
@@ -138,7 +138,7 @@ export default class StudioApiRoutes {
       ...studioAgentRoutes(ctx.agentCatalog, audit),
       ...studioWorkspaceRoutes({ catalog: ctx.agentCatalog, inspector: ctx.agentInspector, audit }),
       ...studioSessionRoutes(ctx.sessionIndex),
-      ...studioDashboardRoutes({ catalog: ctx.agentCatalog, inspector: ctx.agentInspector, sessions: ctx.sessionIndex, metrics: ctx.turnMetricsReader, evals: ctx.evalRecords }),
+      ...studioDashboardRoutes({ catalog: ctx.agentCatalog, metrics: ctx.turnMetricsReader }),
       ...studioOverviewRoutes({ catalog: ctx.agentCatalog, inspector: ctx.agentInspector, sessions: ctx.sessionIndex, metrics: ctx.turnMetricsReader, calendar }),
       ...studioEvalRoutes({ catalog: ctx.agentCatalog, records: ctx.evalRecords, jobs, audit }),
     ])

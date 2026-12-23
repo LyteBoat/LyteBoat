@@ -130,7 +130,7 @@ export function studioRunLinePath(points: readonly StudioDrawingPoint[]): string
 }
 
 /** The river: paths, and where the boat and the numbers go. */
-export interface StudioRunRiver {
+interface StudioRunRiver {
   water: string
   errored: string
   surface: string

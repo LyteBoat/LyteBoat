@@ -35,13 +35,27 @@ test(`the stylesheets under nano/ are those of lyteboat-nano ${NANO_COMMIT}, byt
   expect(digests).toEqual(NANO_STYLESHEETS)
 })
 
-test('a stylesheet of lyteboat\'s own restyles no selector of nano', () => {
-  const nano = new Set(Object.keys(NANO_STYLESHEETS).flatMap(name => selectorsOf(stylesheet(`nano/${name}`))))
-  const own = readdirSync(CLIENT).filter(name => /^studio-lyteboat-.*\.css$/u.test(name))
+/** A stylesheet without its `@keyframes` blocks, whose `from` and `30%` are no selectors. */
+function withoutKeyframes(css: string): string {
+  return css.replaceAll(/@keyframes [\w-]+\s*\{(?:[^{}]*\{[^{}]*\})*\s*\}/gu, '')
+}
 
-  const taken = own.flatMap(name => selectorsOf(stylesheet(name)).filter(selector => nano.has(selector)).map(selector => `${name}: ${selector}`))
+const classesOf = (selector: string): string[] => selector.match(/\.[A-Za-z_][\w-]*/gu) ?? []
+const keyframesOf = (css: string): string[] => [...css.matchAll(/@keyframes ([\w-]+)/gu)].map(([, name = '']) => name)
 
-  expect(nano).toContain('.agent-radar-card.active')
-  expect(own).not.toEqual([])
-  expect(taken).toEqual([])
+test('every rule of a stylesheet of lyteboat\'s own names a class nano does not have, and redefines no keyframes of nano', () => {
+  const nano = Object.keys(NANO_STYLESHEETS).map(name => stylesheet(`nano/${name}`))
+  const nanoClasses = new Set(nano.flatMap(css => classesOf(css)))
+  const nanoKeyframes = new Set(nano.flatMap(keyframesOf))
+  const own = readdirSync(CLIENT).filter(name => name.endsWith('.css'))
+
+  const restyled = own.flatMap(name => selectorsOf(withoutKeyframes(stylesheet(name)))
+    .filter(selector => classesOf(selector).every(className => nanoClasses.has(className)))
+    .map(selector => `${name}: ${selector}`))
+  const redefined = own.flatMap(name => keyframesOf(stylesheet(name)).filter(keyframes => nanoKeyframes.has(keyframes)))
+
+  expect(nanoClasses).toContain('.agent-radar-card')
+  expect(own.every(name => name.startsWith('studio-lyteboat-'))).toBe(true)
+  expect(restyled).toEqual([])
+  expect(redefined).toEqual([])
 })

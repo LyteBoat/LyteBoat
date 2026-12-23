@@ -8,7 +8,8 @@
  */
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { LYTEBOAT_TURN_OUTCOME_KINDS, type LyteboatTurnMetric } from '@lyteboat/contracts'
 import type { StudioAgentRunOverview, StudioErroredSessionsAnswer, StudioFleetOverview } from '@lyteboat/contracts/studio'
 import type { StudioApiConfig } from '@lyteboat/studio-api'
@@ -37,11 +38,15 @@ interface OverviewFixture {
   get<T = unknown>(path: string): Promise<{ status: number; body: T }>
 }
 
+/** One file per UTC day, as the recorder names them. */
+function writeMetrics(studio: StudioFixture, rows: readonly LyteboatTurnMetric[]): void {
+  for (const row of rows) appendFileSync(join(studio.metricsDir, `${new Date(row.startedAt).toISOString().slice(0, 10)}.jsonl`), `${JSON.stringify(row)}\n`)
+}
+
 async function overviewFixture(rows: readonly LyteboatTurnMetric[], config: StudioApiConfig = {}): Promise<OverviewFixture> {
   const studio = await studioFixture(config, { workspace: true })
   mkdirSync(studio.metricsDir, { recursive: true })
-  // One file per UTC day, as the recorder names them.
-  for (const row of rows) appendFileSync(join(studio.metricsDir, `${new Date(row.startedAt).toISOString().slice(0, 10)}.jsonl`), `${JSON.stringify(row)}\n`)
+  writeMetrics(studio, rows)
   const token = await studio.login('vera', 'pw-vera')
   return { studio, get: async <T>(path: string) => await studio.call('GET', path, { token }) as { status: number; body: T } }
 }
@@ -205,6 +210,15 @@ describe('dashboard/agents/:id/runs', () => {
     ])
   })
 
+  it('shows a called tool the agent now hides as one it no longer has', async () => {
+    const { studio, get } = await overviewFixture([metric(T, { tools: [ok('host_note')] })])
+    studio.ctx.tools.register(defineContentToolFixture({ name: 'host_note', description: 'a tool of the host', parameters: {}, execute: async () => [] }))
+
+    const { body } = await get<StudioAgentRunOverview>(`dashboard/agents/ledger/runs?${DAY}`)
+
+    expect(body.tools.map(({ name, exists }) => [name, exists])).toEqual([['host_note', false], ['ledger_balance', true], ['ledger_clock', true]])
+  })
+
   it('answers empty figures without turns, and no skills for an agent that has none', async () => {
     const { get } = await overviewFixture([metric(T, { agentId: 'alpha' })])
 
@@ -226,6 +240,27 @@ describe('dashboard/agents/:id/runs', () => {
     expect(await get('dashboard/agents/ledger/runs?from=2026-09-21&to=2026-09-20')).toMatchObject({ status: 400 })
     expect(await get('dashboard/agents/ledger/runs')).toMatchObject({ status: 400 })
     expect(await get(`dashboard/agents/nobody/runs?${DAY}`)).toMatchObject({ status: 404, body: { error: { code: 'not_found' } } })
+  })
+})
+
+describe('the overview\'s figures', () => {
+  afterEach(() => { vi.useRealTimers() })
+
+  it('are reused for 30 seconds, for the same agent and range only', async () => {
+    const { studio, get } = await overviewFixture([metric(T), metric(T, { agentId: 'alpha' }), metric(T, { agentId: 'alpha' })])
+    const turnsOf = async (agentId: string): Promise<number> => (await get<StudioAgentRunOverview>(`dashboard/agents/${agentId}/runs?${DAY}`)).body.totals.turnCount
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() })
+
+    const first = [await turnsOf('ledger'), await turnsOf('alpha')]
+    writeMetrics(studio, [metric(T + HOUR)])
+    vi.advanceTimersByTime(29_999)
+    const reused = await turnsOf('ledger')
+    vi.advanceTimersByTime(1)
+    const afterwards = await turnsOf('ledger')
+
+    expect(first).toEqual([1, 2])
+    expect(reused).toBe(1)
+    expect(afterwards).toBe(2)
   })
 })
 

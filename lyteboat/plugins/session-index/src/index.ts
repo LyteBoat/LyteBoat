@@ -5,7 +5,8 @@
  * of one owner, or with an errored or intercepted turn (the window then
  * bounds when that turn started); a bounded search (the 500 newest sessions
  * the same filters leave) by session id, human message, or trace id; one
- * session folded into its timeline; and one session as stored. Only end
+ * session folded into its timeline, with the state its tools accumulated;
+ * and one session as stored. Only end
  * users' and operators' sessions are listed: an eval run, owner kind
  * `system`, is not, nor a session no request owns. How a turn counts is one
  * rule (`turnStatusOf`), which the figures drawn from turn metrics use too.

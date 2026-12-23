@@ -97,21 +97,6 @@ export function CopyIcon(props: StudioIconProps) {
   )
 }
 
-export function ExpandIcon(props: StudioIconProps) {
-  return (
-    <StudioIconBase {...props}>
-      <path d="M8 3H3v5" />
-      <path d="M16 3h5v5" />
-      <path d="M21 16v5h-5" />
-      <path d="M3 16v5h5" />
-      <path d="m3 8 6-5" />
-      <path d="m15 3 6 5" />
-      <path d="m21 16-6 5" />
-      <path d="m9 21-6-5" />
-    </StudioIconBase>
-  )
-}
-
 export function CloseIcon(props: StudioIconProps) {
   return (
     <StudioIconBase {...props}>
@@ -164,30 +149,10 @@ export function DownloadIcon(props: StudioIconProps) {
   )
 }
 
-export function BeakerIcon(props: StudioIconProps) {
-  return (
-    <StudioIconBase {...props}>
-      <path d="M9 3h6" />
-      <path d="M10 3v6.5L4.5 18a2 2 0 0 0 1.7 3h11.6a2 2 0 0 0 1.7-3L14 9.5V3" />
-      <path d="M7.5 14h9" />
-    </StudioIconBase>
-  )
-}
-
 export function CheckIcon(props: StudioIconProps) {
   return (
     <StudioIconBase {...props}>
       <path d="m4 12 5 5L20 6" />
-    </StudioIconBase>
-  )
-}
-
-export function MoreIcon(props: StudioIconProps) {
-  return (
-    <StudioIconBase {...props}>
-      <circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none" />
-      <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none" />
-      <circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none" />
     </StudioIconBase>
   )
 }
@@ -247,16 +212,6 @@ export function InfoIcon(props: StudioIconProps) {
   )
 }
 
-export function ReviewIcon(props: StudioIconProps) {
-  return (
-    <StudioIconBase {...props}>
-      <path d="m8 11 2 2 4-4" />
-      <circle cx="11" cy="11" r="8" />
-      <path d="m21 21-4.3-4.3" />
-    </StudioIconBase>
-  )
-}
-
 export function ExpandAllIcon(props: StudioIconProps) {
   return (
     <StudioIconBase {...props}>
@@ -280,24 +235,6 @@ export function RawRecordIcon(props: StudioIconProps) {
     <StudioIconBase {...props}>
       <path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5a2 2 0 0 0 2 2h1" />
       <path d="M16 21h1a2 2 0 0 0 2-2v-5a2 2 0 0 1 2-2 2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1" />
-    </StudioIconBase>
-  )
-}
-
-export function SparkIcon(props: StudioIconProps) {
-  return (
-    <StudioIconBase {...props}>
-      <path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z" />
-      <path d="m5 17 1 3" />
-      <path d="m18 16 1 3" />
-    </StudioIconBase>
-  )
-}
-
-export function PlayIcon(props: StudioIconProps) {
-  return (
-    <StudioIconBase {...props}>
-      <path d="M6 4v16l14-8z" fill="currentColor" stroke="none" />
     </StudioIconBase>
   )
 }

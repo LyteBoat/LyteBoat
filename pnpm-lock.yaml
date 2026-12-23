@@ -2445,6 +2445,9 @@ importers:
       '@deepseek-ai/dsh-skill':
         specifier: workspace:*
         version: link:../../../dsh/skill/skill
+      '@deepseek-ai/dsh-tool-testkit':
+        specifier: catalog:dsh
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-llm@dsh+llm+llm)(@deepseek-ai/dsh-tools@dsh+core+tools)
       '@lyteboat/distro':
         specifier: workspace:*
         version: link:../distro

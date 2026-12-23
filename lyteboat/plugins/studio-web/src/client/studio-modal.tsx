@@ -77,8 +77,8 @@ export function StudioModal({ title, onClose, width = 420, footer, alert = false
     <div className="studio-modal-scrim" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
       <div aria-labelledby={titleId} aria-modal="true" className="studio-modal" ref={panelRef} role={alert ? 'alertdialog' : 'dialog'} style={{ width }} tabIndex={-1}>
         <h2 className="studio-modal-title" id={titleId}>{title}</h2>
-        {children !== undefined && children !== null && children !== false && <div className="studio-modal-body">{children}</div>}
-        {footer !== undefined && <div className="studio-modal-foot">{footer}</div>}
+        {children ? <div className="studio-modal-body">{children}</div> : null}
+        {footer ? <div className="studio-modal-foot">{footer}</div> : null}
       </div>
     </div>
   )

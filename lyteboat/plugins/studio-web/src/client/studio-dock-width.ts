@@ -9,7 +9,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { keepStudioStorage, readStudioStorage } from './studio-browser-storage.ts'
 
 /** The narrowest and the widest a dock gets, in CSS pixels. */
-export interface StudioDockWidthBounds {
+interface StudioDockWidthBounds {
   min: number
   max: number
 }

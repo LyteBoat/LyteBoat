@@ -77,7 +77,6 @@ function StudioSideDrawerBack({ onBack, label }: { onBack(): void; label: string
 export function StudioSideDrawer({ title, subtitle, width = 520, onClose, onBack, backLabel, headerActions, tabs, footer, children }: StudioSideDrawerProps) {
   const panelRef = useRef<HTMLDivElement>(null)
   const titleRef = useStudioDrawerFocus(onClose)
-  const hasSubtitle = subtitle !== undefined && subtitle !== null
 
   function keepTabInside(event: KeyboardEvent<HTMLDivElement>): void {
     if (event.key !== 'Tab' || panelRef.current === null) return
@@ -95,17 +94,17 @@ export function StudioSideDrawer({ title, subtitle, width = 520, onClose, onBack
   return createPortal(
     <div className="side-drawer-scrim" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
       <div aria-label={title} aria-modal="true" className="side-drawer" onKeyDown={keepTabInside} ref={panelRef} role="dialog" style={{ width }}>
-        <div className={`side-drawer-head ${tabs === undefined ? 'side-drawer-head-ruled' : ''}`}>
+        <div className={`side-drawer-head ${tabs ? '' : 'side-drawer-head-ruled'}`}>
           {onBack !== undefined && <StudioSideDrawerBack label={backLabel} onBack={onBack} />}
-          <h2 className={`side-drawer-title ${hasSubtitle ? 'side-drawer-title-with-subtitle' : ''}`} ref={titleRef} tabIndex={-1}>{title}</h2>
-          {hasSubtitle && <span className="side-drawer-subtitle">{subtitle}</span>}
+          <h2 className={`side-drawer-title ${subtitle ? 'side-drawer-title-with-subtitle' : ''}`} ref={titleRef} tabIndex={-1}>{title}</h2>
+          {subtitle ? <span className="side-drawer-subtitle">{subtitle}</span> : null}
           {headerActions}
           <button aria-label="关闭" className="side-drawer-icon-button" onClick={onClose} type="button"><CloseIcon /></button>
         </div>
         {tabs}
         {/* A tab stop of its own, so the keyboard can scroll it and the Tab trap counts it; browsers otherwise focus a scroller without telling us. */}
         <div className="side-drawer-body" tabIndex={0}>{children}</div>
-        {footer !== undefined && <div className="side-drawer-foot">{footer}</div>}
+        {footer ? <div className="side-drawer-foot">{footer}</div> : null}
       </div>
     </div>,
     document.body,

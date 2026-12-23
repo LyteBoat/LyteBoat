@@ -11,9 +11,9 @@
  * deviating from its release; an agent directory that appears under that
  * root is served without a restart. The sessions serve records from /chat are
  * listed, searched, and shown by a Studio on the same home, which leaves them
- * as they were. An editor tries an agent in the test window: the turn
+ * as they were. An editor tries an agent in the chat dock: the turn
  * streams as /chat's frames, its session is the editor's as an operator and
- * is listed beside serve's, the Dashboard leaves it out, and a viewer is
+ * is listed beside serve's, the overview leaves it out, and a viewer is
  * refused. The overview counts serve's turns by agent, skill, and tool in the
  * Studio's time zone, and its errored turn leads to the session the status
  * filter lists. An admin starts an agent's eval cases from the Studio as a
@@ -63,6 +63,12 @@ async function studioCall(origin: string, method: string, path: string, options:
     ...options.body === undefined ? {} : { body: JSON.stringify(options.body) },
   })
   return { status: response.status, body: await response.json() as Record<string, unknown> }
+}
+
+/** The query for the days from one moment to another, in the Studio's default time zone. */
+function shanghaiDays(from: number, to: number): string {
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' })
+  return `from=${day.format(from)}&to=${day.format(to)}`
 }
 
 /** What a WebSocket upgrade request to `url` gets: `upgraded`, a status, or `closed` when the server drops it. */
@@ -219,7 +225,7 @@ describe('lyteboat studio (in process)', () => {
     expect([none.status, unknown.status]).toEqual([404, 404])
   })
 
-  it('serves neither /chat nor dsh\'s own /api, which the test window does not use', async () => {
+  it('serves neither /chat nor dsh\'s own /api, which the chat dock does not use', async () => {
     expect((await fetch(`${origin}/chat`, { method: 'POST' })).status).toBe(404)
     // dsh's /api admits a signed-in dsh browser only, which the Studio's pages never are.
     expect((await fetch(`${origin}/api/remote.mux`)).status).toBe(401)
@@ -300,8 +306,7 @@ describe('sessions and run metrics serve records, read by lyteboat studio (in pr
   let studio: RunningComposition
   let origin: string
   let home: string
-  let servedFrom: number
-  let servedTo: number
+  let range: string
   const sessionIds: string[] = []
 
   beforeAll(async () => {
@@ -322,13 +327,13 @@ describe('sessions and run metrics serve records, read by lyteboat studio (in pr
       timeoutMs: 170_000,
     })
     const chat = (await serve.waitForStdout(/^lyteboat serve: (http:\/\/127\.0\.0\.1:\d+\/chat) \(agents: desk\)$/mu))[1] ?? ''
-    servedFrom = Date.now()
+    const servedFrom = Date.now()
     for (const [user, message] of [['u-1', '第一个问题'], ['u-2', '第二个问题']] as const) {
       const reply = await postChat(chat, { agent_id: 'desk', user_id: user, message, trace_id: `trace-${user}` })
       sessionIds.push((reply.body as { session_id: string }).session_id)
     }
     await serve.stop()
-    servedTo = Date.now()
+    range = shanghaiDays(servedFrom - 86_400_000, Date.now())
     // The harness keeps one profile per home; Studio shares serve's home (its sessions), not serve's bundles.
     rmSync(join(home, 'profiles'), { recursive: true, force: true })
     ;({ studio, origin } = await startStudio(agents, run, { env: scriptedModelEnv(model) }))
@@ -367,18 +372,17 @@ describe('sessions and run metrics serve records, read by lyteboat studio (in pr
     expect(findSessionLogs(home).map(path => readFileSync(path))).toEqual(stored)
   })
 
-  it('draws the Dashboard from the turns serve recorded, and shows none running once serve stopped', async () => {
+  it('counts the turns serve recorded, and shows none running once serve stopped', async () => {
     const viewer = await studioLogin(origin, 'vera', 'pw-vera')
 
-    const health = await studioCall(origin, 'GET', `dashboard/health?from=${String(servedFrom)}&to=${String(servedTo)}`, { token: viewer })
-    const summary = await studioCall(origin, 'GET', 'dashboard/summary', { token: viewer })
+    const overview = await studioCall(origin, 'GET', `dashboard/overview?${range}`, { token: viewer })
     const running = await studioCall(origin, 'GET', 'dashboard/running', { token: viewer })
 
-    expect(health).toMatchObject({ status: 200, body: { agentIds: ['desk'], current: { bucketMinutes: 30, summary: { requestCount: 2, completionRate: 1, technicalFailureCount: 0, activeUsers: 2 } } } })
-    expect(summary.body).toMatchObject({ totalAgents: 1, totalUsers: 2, totalSessions: 2, sessions: { agents: [{ label: 'Desk', value: 2 }] } })
+    expect(overview.body).toMatchObject({ agents: [{ agentId: 'desk', turnCount: 2 }] })
     expect(running.body).toEqual({ total: 0, agents: [] })
   })
-  it('answers an editor in the test window as an operator, beside serve\'s sessions and outside the Dashboard, and refuses a viewer and a malformed message', async () => {
+
+  it('answers an editor in the chat dock as an operator, beside serve\'s sessions and outside the overview\'s figures, and refuses a viewer and a malformed message', async () => {
     const admin = await studioLogin(origin, 'root', 'pw-root')
     const viewer = await studioLogin(origin, 'vera', 'pw-vera')
     const url = `${origin}/api/studio/agents/desk/chat`
@@ -394,8 +398,8 @@ describe('sessions and run metrics serve records, read by lyteboat studio (in pr
       expect(answer.body['total']).toBe(3)
       return answer
     }, { timeout: 10_000, interval: 250 })
-    const summary = await studioCall(origin, 'GET', 'dashboard/summary', { token: viewer })
-    const health = await studioCall(origin, 'GET', `dashboard/health?from=${String(servedFrom)}&to=${String(Date.now())}`, { token: viewer })
+    // A range no call has asked for yet, so the answer is not one reused from before the chat.
+    const overview = await studioCall(origin, 'GET', `dashboard/overview?${shanghaiDays(Date.now() - 3 * 86_400_000, Date.now())}`, { token: viewer })
 
     expect(refused.status).toBe(403)
     expect(blank).toMatchObject({ status: 400, refusal: { error: { code: 'invalid_request' } } })
@@ -403,9 +407,8 @@ describe('sessions and run metrics serve records, read by lyteboat studio (in pr
     expect(first.frames.at(-1)).toMatchObject({ event: 'run_finished', data: { turn: 1, message_id: 'm-try', ui_data: expect.stringMatching(/^OK:/u), extra: { run_outcome: 'completed' } } })
     expect(second.frames.at(-1)?.data).toMatchObject({ turn: 2, conversation_id: sessionId, ui_data: expect.stringMatching(/^OK:/u) })
     expect((listed.body['sessions'] as unknown[])[0]).toMatchObject({ sessionId, owner: { kind: 'operator', id: 'root' }, firstMessage: '试一下', turnCount: 2 })
-    expect(summary.body).toMatchObject({ totalUsers: 2, totalSessions: 2 })
-    // Studio mounts no turn-metrics recorder: the health view counts serve's two turns only.
-    expect(health.body).toMatchObject({ current: { summary: { requestCount: 2 } } })
+    // Studio mounts no turn-metrics recorder: the figures count serve's two turns only.
+    expect(overview.body).toMatchObject({ agents: [{ agentId: 'desk', turnCount: 2 }] })
     const audit = readJsonLines<Record<string, unknown>>(join(home, 'studio', 'audit.jsonl'))
     expect(audit.filter(line => line['action'] === 'chat.send')).toEqual([
       { time: expect.any(Number), actor: 'root', action: 'chat.send', agent: 'desk', message: 'm-try' },
@@ -416,7 +419,6 @@ describe('sessions and run metrics serve records, read by lyteboat studio (in pr
 
 describe('the overview of the turns serve recorded, in lyteboat studio (in process, scripted model)', () => {
   const scratch = createLyteboatScratch('studio-overview')
-  const dayFormat = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' })
   let model: ScriptedModel
   let studio: RunningComposition
   let origin: string
@@ -457,7 +459,7 @@ describe('the overview of the turns serve recorded, in lyteboat studio (in proce
     await streamChat(chat, { agent_id: 'desk', user_id: 'u-2', message: '别等了', session_id: sessions.failing }, { onFrame: (frame, leave) => { if (frame.event === 'run_started') leave() } })
     await waitForSessionLog<{ type: string }>(run.home, sessions.failing, log => log.filter(record => record.type === 'turn/end').length === 2)
     await serve.stop()
-    range = `from=${dayFormat.format(servedFrom - 86_400_000)}&to=${dayFormat.format(Date.now())}`
+    range = shanghaiDays(servedFrom - 86_400_000, Date.now())
     rmSync(join(run.home, 'profiles'), { recursive: true, force: true })
     ;({ studio, origin } = await startStudio(agents, run, { env: scriptedModelEnv(model) }))
     viewer = await studioLogin(origin, 'vera', 'pw-vera')

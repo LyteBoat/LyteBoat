@@ -46,6 +46,8 @@ interface StudioShellContextValue {
   timeZone: string | null
   /** Why the zone could not be read. */
   timeZoneError: string | null
+  /** Reads the zone again. */
+  readTimeZone(): Promise<void>
 }
 
 const StudioShellContext = createContext<StudioShellContextValue | null>(null)
@@ -88,7 +90,7 @@ export function studioAgentName(agent: StudioAgent): string {
 }
 
 /** The texts a search of the agents looks in: the name, the id, and the description. */
-export function studioAgentSearchFields(agent: StudioAgent): string[] {
+function studioAgentSearchFields(agent: StudioAgent): string[] {
   return [studioAgentName(agent), agent.id, agent.description ?? '']
 }
 
@@ -103,7 +105,7 @@ async function readStudioAgents(): Promise<Pick<StudioShellContextValue, 'agents
 type StudioAgentsState = Pick<StudioShellContextValue, 'agents' | 'failures' | 'agentsLoading' | 'agentsError' | 'refreshAgents'>
 
 /** The catalog's agents in the rail's order (`order`, then id), the ones that failed, and a refresh; read on mount. */
-export function useStudioAgents(): StudioAgentsState {
+function useStudioAgents(): StudioAgentsState {
   const reading = useStudioReading(readStudioAgents)
   const { agents, failures } = reading.answer ?? STUDIO_AGENTS_NONE
   return { agents, failures, agentsLoading: reading.loading, agentsError: reading.loading ? null : reading.error, refreshAgents: reading.reload }
@@ -263,9 +265,10 @@ export function StudioShell() {
 
   const openDock = dockState === 'none' ? null : dock.show
   const timeZone = zone.answer?.timeZone ?? null
+  const { reload: readTimeZone } = zone
   const shell = useMemo((): StudioShellContextValue => ({
-    agents, failures, agentsLoading, agentsError, refreshAgents, selectedAgent, activeSection, openDock, timeZone, timeZoneError: zone.error,
-  }), [agents, failures, agentsLoading, agentsError, refreshAgents, selectedAgent, activeSection, openDock, timeZone, zone.error])
+    agents, failures, agentsLoading, agentsError, refreshAgents, selectedAgent, activeSection, openDock, timeZone, timeZoneError: zone.error, readTimeZone,
+  }), [agents, failures, agentsLoading, agentsError, refreshAgents, selectedAgent, activeSection, openDock, timeZone, zone.error, readTimeZone])
   const mainStyle: StudioMainStyle = { '--decision-dock-width': `${String(dock.width)}px` }
 
   function closeDrawer(): void {
