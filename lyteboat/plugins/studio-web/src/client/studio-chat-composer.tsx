@@ -13,12 +13,14 @@ function StopIcon() {
 
 /**
  * Mount it per agent (`key`), so a draft stays with the agent it was written to.
+ * @param awaitingContext - the request context is being read: the draft can be written, not sent.
  * @param onSend - sends the text; false when it was refused, which keeps the draft.
  */
-export function StudioChatComposer({ agentName, disabled, answering, onSend, onStop, placeholder, textareaRef }: {
+export function StudioChatComposer({ agentName, disabled, answering, awaitingContext, onSend, onStop, placeholder, textareaRef }: {
   agentName: string
   disabled: boolean
   answering: boolean
+  awaitingContext: boolean
   onSend(text: string): boolean
   onStop(): void
   placeholder: string
@@ -55,9 +57,9 @@ export function StudioChatComposer({ agentName, disabled, answering, onSend, onS
       <button
         aria-label={answering ? '停止' : `发送给 ${agentName}`}
         className="dock-send-button"
-        disabled={!answering && (locked || draft.trim() === '')}
+        disabled={!answering && (locked || awaitingContext || draft.trim() === '')}
         onClick={answering ? onStop : send}
-        title={answering ? '停止' : '发送'}
+        title={answering ? '停止' : awaitingContext ? '正在读取请求上下文' : '发送'}
         type="button"
       >
         {answering ? <StopIcon /> : <SendIcon />}

@@ -73,7 +73,7 @@ export function studioAgentCardComponentsOf(namespace: unknown): StudioAgentCard
 /**
  * Import an agent's module; `version` changes the URL whenever the file changes, so the browser fetches it again.
  * @param agentId - the agent.
- * @param version - the module's content hash, from the agent radar.
+ * @param version - the module's content hash, from the agent list.
  */
 export async function loadStudioAgentCardComponents(agentId: string, version: string): Promise<StudioAgentCardComponents> {
   // The host's route (`@lyteboat/studio-web`, `AGENT_CARD_COMPONENTS_PATH`).

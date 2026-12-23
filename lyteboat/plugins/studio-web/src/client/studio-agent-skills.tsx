@@ -92,8 +92,12 @@ function StudioSkillPane({ agent, skill, hotFix, setHotFix, setFeedback, onSaved
     } catch (error: unknown) {
       const changed = studioErrorCode(error) === 'precondition_failed'
       setFeedback({ text: `技能 ${name}：${changed ? STUDIO_SKILL_CHANGED_SINCE_READ : studioErrorMessage(error)}`, failed: true })
-      // The draft stays in the editor; the next edit starts from the file as it is now. Unread, it starts from the old one and is refused again.
-      if (changed) await studioApi.skill(agent.id, name).then(detail.setAnswer, () => undefined)
+      // The draft stays in the editor; the next edit starts from the file as it is now.
+      if (changed) {
+        await studioApi.skill(agent.id, name).then(detail.setAnswer, (readError: unknown) => {
+          setFeedback({ text: `技能 ${name}：文件打开之后被改过，新文件没有读到，请刷新页面：${studioErrorMessage(readError)}`, failed: true })
+        })
+      }
     } finally {
       setSaving(false)
     }

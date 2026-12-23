@@ -1,5 +1,5 @@
 /**
- * The agent radar's answer: every agent the catalog serves, with its version,
+ * The agent list's answer: every agent the catalog serves, with its version,
  * its digest, and the release lock beside it when there is one; an agent
  * whose directory no longer has the digest its lock names deviates from its
  * release (a hot-fix, an edit), and a `lyteboat serve --release` of that lock

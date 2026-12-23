@@ -3,10 +3,10 @@
  * @module @lyteboat/studio-web/studio-agent-run-links.spec
  */
 
-import type { StudioAgentRunBucket } from '@lyteboat/contracts/studio'
+import type { StudioAgentRunBucket, StudioAgentRunOverview } from '@lyteboat/contracts/studio'
 import { expect, test } from 'vitest'
-import { studioAgentRunDaysIn, studioRunSessionsPath } from '../src/client/studio-agent-run-links.ts'
-import { studioSessionListFilterIn } from '../src/client/studio-session-filter-conditions.ts'
+import { studioAgentRunDaysIn, studioAgentRunLinks, studioRunSessionsPath } from '../src/client/studio-agent-run-links.ts'
+import { studioSessionListSearch } from '../src/client/studio-session-filter-conditions.ts'
 
 const bucket = (startedAt: number, endedAt: number): StudioAgentRunBucket => ({ startedAt, endedAt }) as StudioAgentRunBucket
 
@@ -22,9 +22,16 @@ test('studioRunSessionsPath opens the sessions on the buckets\' own time, their 
   const start = Date.UTC(2026, 11, 20)
   const path = studioRunSessionsPath('/agents/desk', bucket(start, start + 1), bucket(start + 1, start + 3_600_000), 'errored')
 
-  const filter = studioSessionListFilterIn(new URLSearchParams(path.split('?')[1]))
-  expect(path.startsWith('/agents/desk/sessions?')).toBe(true)
+  expect(path).toBe(`/agents/desk/sessions?${studioSessionListSearch({ since: start, until: start + 3_599_999 }, 'errored')}`)
   expect(new URLSearchParams(path.split('?')[1]).get('only')).toBe('errored')
-  expect(filter).not.toEqual(studioSessionListFilterIn(new URLSearchParams()))
   expect(studioRunSessionsPath('/agents/desk', undefined, undefined)).toBe('/agents/desk/sessions')
+})
+
+test('studioAgentRunLinks leads each figure to its own turns, and escapes the names of skills and tools', () => {
+  const links = studioAgentRunLinks('/agents/desk', { buckets: [bucket(0, 60_000)] } as unknown as StudioAgentRunOverview)
+  const only = (path: string) => new URLSearchParams(path.split('?')[1]).get('only')
+
+  expect([links.sessions, links.erroredSessions, links.interceptedSessions].map(only)).toEqual([null, 'errored', 'intercepted'])
+  expect(links.skill('a&b c')).toBe('/agents/desk/skills?skill=a%26b+c')
+  expect(links.tool('读=写')).toBe(`/agents/desk/tools?tool=${encodeURIComponent('读=写')}`)
 })

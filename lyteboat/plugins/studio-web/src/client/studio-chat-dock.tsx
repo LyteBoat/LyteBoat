@@ -61,7 +61,7 @@ async function readStudioChatOffers(agentId: string): Promise<StudioChatOffers> 
   }
 }
 
-/** The agent's offers, read when the dock first shows it and kept from then on; undefined until read. */
+/** The agent's offers, read when the dock first shows it and kept from then on, but a failed reading only until another agent is shown; undefined until read. */
 function useStudioChatOffers(agentId: string, visible: boolean): StudioChatOffers | undefined {
   const [offers, setOffers] = useState<ReadonlyMap<string, StudioChatOffers>>(() => new Map())
   const wanted = visible && !offers.has(agentId)
@@ -71,6 +71,9 @@ function useStudioChatOffers(agentId: string, visible: boolean): StudioChatOffer
     void readStudioChatOffers(agentId).then((read) => { if (current) setOffers(all => new Map(all).set(agentId, read)) })
     return () => { current = false }
   }, [agentId, wanted])
+  useEffect(() => () => {
+    setOffers(all => all.get(agentId)?.problem === undefined ? all : new Map([...all].filter(([id]) => id !== agentId)))
+  }, [agentId])
   return offers.get(agentId)
 }
 
@@ -109,12 +112,12 @@ export function StudioChatDock({ agent, visible, width, minWidth, maxWidth, onWi
   const { sessionId, contextChoice, typedContext } = conversation
   const requestContext = studioChatContextOf(contextChoice, typedContext, profiles)
   const busy = conversation.state !== 'idle'
+  // Until the offers are read the first of them, which the message would carry, is not known.
+  const awaitingContext = agent !== null && offers === undefined && contextChoice !== 'none' && contextChoice !== 'typed'
   const notices = [...offers?.problem === undefined ? [] : [offers.problem], ...cardComponents.problems, ...conversation.openingError === null ? [] : [conversation.openingError]]
 
   function submit(text: string): boolean {
-    // Until the offers are read the first of them, which the message would carry, is not known.
-    const contextKnown = offers !== undefined || contextChoice === 'none' || contextChoice === 'typed'
-    if (busy || !contextKnown || requestContext.error !== undefined) return false
+    if (busy || awaitingContext || requestContext.error !== undefined) return false
     send(text, requestContext.context)
     return true
   }
@@ -139,6 +142,7 @@ export function StudioChatDock({ agent, visible, width, minWidth, maxWidth, onWi
 
       {agent !== null && (
         <StudioChatRequestContext
+          awaiting={awaitingContext}
           choice={contextChoice}
           error={requestContext.error}
           onChoice={choice => changeContext({ contextChoice: choice })}
@@ -150,6 +154,7 @@ export function StudioChatDock({ agent, visible, width, minWidth, maxWidth, onWi
       <StudioChatComposer
         agentName={title}
         answering={conversation.state === 'answering'}
+        awaitingContext={awaitingContext}
         disabled={agent === null || conversation.state === 'opening'}
         key={agentId}
         onSend={submit}

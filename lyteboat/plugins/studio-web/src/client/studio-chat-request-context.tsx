@@ -6,9 +6,13 @@
 
 import type { StudioChatContextChoice, StudioChatProfile } from './studio-chat-messages.ts'
 
-/** @param error - why the typed context cannot be sent. */
-export function StudioChatRequestContext({ profiles, choice, typed, error, onChoice, onTyped }: {
+/**
+ * @param awaiting - the profiles are being read, and the messages would carry one of them.
+ * @param error - why the typed context cannot be sent.
+ */
+export function StudioChatRequestContext({ profiles, awaiting, choice, typed, error, onChoice, onTyped }: {
   profiles: readonly StudioChatProfile[]
+  awaiting: boolean
   choice: StudioChatContextChoice
   typed: string
   error: string | undefined
@@ -25,8 +29,9 @@ export function StudioChatRequestContext({ profiles, choice, typed, error, onCho
             const { value } = event.target
             onChoice(value === 'none' || value === 'typed' ? value : Number(value))
           }}
-          value={String(shown)}
+          value={awaiting ? 'awaiting' : String(shown)}
         >
+          {awaiting && <option disabled value="awaiting">载入中…</option>}
           {profiles.map((profile, index) => <option key={profile.label} value={String(index)}>{profile.label}</option>)}
           <option value="none">不带</option>
           <option value="typed">手填 JSON</option>

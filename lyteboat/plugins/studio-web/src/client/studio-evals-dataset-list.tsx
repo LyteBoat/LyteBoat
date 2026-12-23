@@ -10,10 +10,10 @@ import { useCallback, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { StudioEvalCaseFile, StudioEvalCaseResult, StudioEvalRun } from '@lyteboat/contracts/studio'
 import { studioApi } from './studio-api-client.ts'
-import { useStudioCall } from './studio-call-state.ts'
+import { useStudioReading } from './studio-call-state.ts'
 import { studioEvalFilePassRate, studioEvalLatestFullRun } from './studio-evals-format.ts'
 import { useStudioEvalsPaging } from './studio-evals-paging.ts'
-import { StudioEvalsEmpty, StudioEvalsPagination, StudioEvalsScoreBar } from './studio-evals-primitives.tsx'
+import { StudioEvalsEmpty, StudioEvalsErrorCallout, StudioEvalsPagination, StudioEvalsScoreBar } from './studio-evals-primitives.tsx'
 import { SearchIcon } from './studio-icons.tsx'
 import { studioTextMatches } from './studio-text-filter.ts'
 
@@ -46,16 +46,20 @@ function StudioEvalsDatasetRow({ file, results, onOpen }: { file: StudioEvalCase
 export function StudioEvalsDatasetList({ agentId, caseFiles, runs }: { agentId: string; caseFiles: readonly StudioEvalCaseFile[]; runs: readonly StudioEvalRun[] | null }) {
   const navigate = useNavigate()
   const [filter, setFilter] = useState('')
-  const latestRunId = runs === null ? null : studioEvalLatestFullRun(runs)?.runId
-  const readResults = useCallback(async () => typeof latestRunId === 'string' ? (await studioApi.evalRun(latestRunId)).cases : [], [latestRunId])
-  const { answer } = useStudioCall(readResults)
-  const results = latestRunId === null ? null : answer
+  // Read with every reading of the runs, so a refresh also tries again what failed.
+  const readResults = useCallback(async () => {
+    if (runs === null) return null
+    const latest = studioEvalLatestFullRun(runs)
+    return latest === undefined ? [] : (await studioApi.evalRun(latest.runId)).cases
+  }, [runs])
+  const { answer: results, error: resultsError } = useStudioReading(readResults)
   const visible = useMemo(() => caseFiles.filter(file => studioTextMatches(filter, [file.file])), [caseFiles, filter])
   const { rows, footer, toFirstPage } = useStudioEvalsPaging(visible)
 
   if (caseFiles.length === 0) return <div className="evals-list-page"><StudioEvalsEmpty title="暂无数据集" /></div>
   return (
     <div className="evals-list-page">
+      {resultsError !== null && <StudioEvalsErrorCallout label="最近运行读取失败" message={resultsError} />}
       <div className="evals-list-head">
         <label className="evals-input evals-search-input" style={{ width: 240 }}>
           <SearchIcon />
