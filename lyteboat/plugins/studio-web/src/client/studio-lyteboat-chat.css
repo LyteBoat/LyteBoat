@@ -1,0 +1,157 @@
+/* What only this Studio's dock has. Header: the history menu, left of the new-conversation key. */
+.studio-dock-history { position: relative; }
+.studio-dock-history-menu {
+  top: calc(100% + 4px);
+  right: 0;
+  width: 280px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+.studio-dock-history-item { flex: none; }
+.studio-dock-history-item[aria-current="true"] { background: var(--row-selected); }
+.studio-dock-history-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.studio-dock-history-time { flex: none; color: var(--ink-subtle); font-size: var(--fs-xs); }
+.studio-dock-history-note {
+  padding: 8px 12px;
+  color: var(--ink-subtle);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+}
+
+/* One line under the header: a card components module or an earlier session that did not load. */
+.studio-dock-notice {
+  flex-shrink: 0;
+  margin: 0 16px 8px;
+  padding: 4px 8px;
+  border-radius: var(--r-md);
+  background: var(--warn-soft);
+  color: var(--warn-ink);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+  overflow-wrap: anywhere;
+}
+
+/* An empty conversation's questions, next to the input that takes them. */
+.studio-dock-prompts {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: auto;
+}
+.studio-dock-prompts > span { color: var(--ink-subtle); font-size: var(--fs-sm); line-height: var(--lh-sm); }
+.studio-dock-prompts button {
+  max-width: 100%;
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-bubble);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--fs-base);
+  line-height: var(--lh-base);
+  text-align: start;
+}
+.studio-dock-prompts button:hover { border-color: var(--line-strong); background: var(--row-hover); }
+
+.studio-dock-turn-facts {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--ink-subtle);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+}
+
+/* The request context, above the input. */
+.studio-dock-context {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 8px;
+  padding: 12px 16px 0;
+}
+.studio-dock-context-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-muted);
+  font-size: var(--fs-sm);
+  line-height: var(--lh-sm);
+}
+.studio-dock-context-pick > span { flex: none; }
+.studio-dock-context-pick select {
+  flex: 1;
+  min-width: 0;
+  height: var(--control-height);
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--fs-sm);
+}
+.studio-dock-context-input {
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--fs-sm)/var(--lh-sm) var(--mono);
+  resize: vertical;
+}
+.studio-dock-context-input:focus { outline: 0; border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.studio-dock-context-error { margin: 0; color: var(--err); font-size: var(--fs-sm); line-height: var(--lh-sm); }
+
+/* A business card. Its sizes are the agent's; it takes the dock's text size where it names none. */
+.studio-dock-card {
+  min-width: 0;
+  color: var(--ink);
+  font-size: var(--fs-base);
+  font-variant-numeric: tabular-nums;
+  /* The names an agent's own card components may already use for the Studio's colours. */
+  --pri: var(--accent);
+  --pri-deep: var(--accent-hover);
+  --on-pri: var(--on-accent);
+  --pri-tint: var(--accent-soft);
+  --ink2: var(--ink-muted);
+  --ink3: var(--ink-subtle);
+  --ink4: var(--ink-subtle);
+  --canvas: var(--bg);
+  --line2: var(--line);
+  --rule: var(--line-strong);
+  --warn-bg: var(--warn-soft);
+  --danger: var(--err);
+  --danger-bg: var(--err-soft);
+}
+.studio-dock-card-framed {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+/* Clipped, not scrolled; the margin lets a `Card` at the root keep the shadow that draws its edge. */
+.studio-dock-card-fit { width: 100%; overflow: clip; overflow-clip-margin: 8px; }
+.studio-dock-card-missing {
+  display: grid;
+  place-items: center;
+  min-height: 48px;
+  padding: 8px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  color: var(--ink-subtle);
+  font: var(--fs-xs)/var(--lh-xs) var(--mono);
+}
+/* A card's popup covers the dock, not the whole page. */
+.studio-dock-card-popup {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  display: flex;
+}
