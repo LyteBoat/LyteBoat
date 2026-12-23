@@ -1,138 +1,137 @@
 /**
- * One session's detail, laid out as the original Studio's: the header (the
- * first question, the session id to copy, the owner, the message and turn
- * counts, the latest request's trace id with its link, whether a tracing UI is
- * configured, when it was created and last updated, and its badges), with the
- * Raw toggle and expand-all beside it, over the timeline or, toggled, the Raw
- * view. Mounted per session, so its toggles start fresh.
+ * One session's detail: its head (the title, who and how big, and the buttons
+ * for the session's facts, its stored log, and every row at once), the stored
+ * log when asked for, and the timeline. Mounted per session, so what is opened
+ * starts fresh with each.
  * @module @lyteboat/studio-web/client/studio-session-detail
  */
 
-import { useCallback, useMemo, useState } from 'react'
-import type { StudioSessionSummary, StudioTimelineItem } from '@lyteboat/contracts/studio'
+import { useCallback, useMemo, useState, type ReactNode } from 'react'
+import type { LyteboatRequestOwner } from '@lyteboat/contracts'
+import type { StudioSessionDetail } from '@lyteboat/contracts/studio'
 import { studioApi } from './studio-api-client.ts'
 import { useStudioCall } from './studio-call-state.ts'
-import { copyStudioText } from './studio-code-body.tsx'
-import { CopyIcon, ExpandIcon } from './studio-icons.tsx'
-import { formatStudioSessionTime, studioSessionOwnerLabel } from './studio-session-format.ts'
-import { studioTraceLink } from './studio-session-item-detail.tsx'
-import { StudioSessionBadges } from './studio-session-list.tsx'
-import { StudioSessionRawView } from './studio-session-raw.tsx'
-import { StudioSessionTimeline, studioTimelineItemOpens } from './studio-session-timeline.tsx'
+import { StudioCopyButton } from './studio-code-body.tsx'
+import { CollapseAllIcon, ExpandAllIcon, InfoIcon, RawRecordIcon } from './studio-icons.tsx'
+import { StudioSessionInfoDrawer } from './studio-session-info-drawer.tsx'
+import { StudioSessionOwnerBadge } from './studio-session-owner.tsx'
+import { StudioSessionRawPanel, StudioSessionRecordDrawer, studioSessionJsonl } from './studio-session-raw.tsx'
+import { studioSessionFiguresOf, studioSessionRowsOf, studioSessionTimestampText, type StudioSessionFigures } from './studio-session-rows.ts'
+import { StudioSessionTimeline, studioSessionRowOpens } from './studio-session-timeline.tsx'
 import { toggledStudioSet } from './studio-toggled-set.ts'
 
-/** dsh names a session `session-<uuid>`: the short form is the uuid's first 8 characters, as the original Studio showed its ids. */
+/** The session picked in the list, as the list knows it, or the one a link names. */
+export interface StudioSessionSelection {
+  sessionId: string
+  firstMessage?: string
+  owner?: LyteboatRequestOwner
+  /** The turn a link asked for. */
+  linkedTurn?: number
+}
+
+/** dsh names a session `session-<uuid>`; the short form is the uuid's first 8 characters. */
 function studioShortSessionId(sessionId: string): string {
   return sessionId.replace(/^session-/u, '').slice(0, 8)
 }
 
-function copyStudioSessionValue(value: string): void {
-  copyStudioText(value).catch(() => {
-    // The browser refused the copy (a permission prompt dismissed); the value stays on screen to select by hand.
-  })
-}
-
-function formatStudioTraceIdSnippet(traceId: string): string {
-  return traceId.length <= 16 ? traceId : `${traceId.slice(0, 8)}…${traceId.slice(-4)}`
-}
-
-/** The trace id of the session's latest request that had one. */
-function studioLatestTraceId(items: readonly StudioTimelineItem[]): string | undefined {
-  for (const item of [...items].reverse()) {
-    if (item.kind === 'user' && item.request?.traceId !== undefined) return item.request.traceId
-  }
-  return undefined
-}
-
-function StudioSessionTraceMeta({ traceId, traceTemplate }: { traceId: string | undefined; traceTemplate: string | undefined }) {
-  const link = studioTraceLink(traceTemplate, traceId)
+/** A button of the head: an icon whose tooltip is its name. */
+function StudioSessionHeadButton({ label, pressed, disabled = false, onClick, children }: { label: string; pressed?: boolean; disabled?: boolean; onClick(): void; children: ReactNode }) {
   return (
-    <>
-      {traceId === undefined
-        ? <span className="session-meta-item" title="No request trace id in this session's messages">trace —</span>
-        : (
-          <button className="session-meta-id session-meta-trace-id" onClick={() => copyStudioSessionValue(traceId)} title={`Copy request trace id: ${traceId}`} type="button">
-            trace {formatStudioTraceIdSnippet(traceId)}
-            <CopyIcon />
-          </button>
-        )}
-      {link.url !== null && <a aria-label="Open the latest request's trace" className="session-meta-trace-link" href={link.url} rel="noreferrer" target="_blank" title="Open the latest request's trace in the configured tracing UI">↗</a>}
-      <span className={`session-meta-trace ${traceTemplate === undefined ? 'off' : 'on'}`} title={traceTemplate === undefined ? 'No trace link configured (the Studio API\'s traceLinkTemplate) — no deep links to a tracing UI' : 'Trace link configured — deep links available'}>
-        trace ui: {traceTemplate === undefined ? 'off' : 'on'}
-      </span>
-    </>
+    <button aria-label={label} aria-pressed={pressed} className={`sd-icon-button${pressed === true ? ' on' : ''}`} data-tip={label} disabled={disabled} onClick={onClick} type="button">
+      {children}
+    </button>
   )
 }
 
-function StudioSessionHeader({ summary, traceId, traceTemplate, rawOpen, onRaw, onExpandAll }: {
-  summary: StudioSessionSummary
-  traceId: string | undefined
+function StudioSessionMeta({ selection, detail, figures }: { selection: StudioSessionSelection; detail: StudioSessionDetail | null; figures: StudioSessionFigures }) {
+  const owner = detail?.summary.owner ?? selection.owner
+  return (
+    <div className="sd-meta">
+      <span className="sd-meta-id mono" title={selection.sessionId}>
+        #{studioShortSessionId(selection.sessionId)}
+        <StudioCopyButton title="会话 ID" value={selection.sessionId} />
+      </span>
+      {owner !== undefined && <span>{owner.id}</span>}
+      <StudioSessionOwnerBadge owner={owner} />
+      {detail !== null && <span>{detail.summary.turnCount} 轮，{detail.summary.messageCount} 条</span>}
+      {figures.toolCalls > 0 && (
+        <span>
+          工具 {figures.toolCalls} 次
+          {figures.toolErrors > 0 && <>，<span className="sd-err">{figures.toolErrors} 次出错</span></>}
+        </span>
+      )}
+      {detail !== null && <span className="sd-meta-wide">开始 <span className="mono">{studioSessionTimestampText(detail.summary.createdAt)}</span></span>}
+    </div>
+  )
+}
+
+/** Every row that opens, opened or closed at once, or one at a time. */
+function useStudioSessionExpansion(openable: readonly number[]) {
+  const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set())
+  const allExpanded = openable.length > 0 && openable.every(index => expanded.has(index))
+  return {
+    expanded,
+    allExpanded,
+    toggle: (index: number): void => setExpanded(current => toggledStudioSet(current, index)),
+    toggleAll: (): void => setExpanded(allExpanded ? new Set() : new Set(openable)),
+  }
+}
+
+/**
+ * The detail of a session.
+ * @param rawOpen - whether the stored log shows over the timeline; the section keeps it, so picking a session closes it.
+ */
+export function StudioSessionPane({ agentId, selection, traceTemplate, rawOpen, onToggleRaw }: {
+  agentId: string
+  selection: StudioSessionSelection
   traceTemplate: string | undefined
   rawOpen: boolean
-  onRaw(): void
-  onExpandAll(): void
+  onToggleRaw(): void
 }) {
-  const title = summary.firstMessage ?? summary.sessionId
-  return (
-    <div className="session-detail-header">
-      <div className="session-title-row">
-        <div className="session-title-block">
-          <div className="session-title" title={title}>{title}</div>
-          <div className="session-meta-row">
-            <button className="session-meta-id" onClick={() => copyStudioSessionValue(summary.sessionId)} title={`Copy session id: ${summary.sessionId}`} type="button">
-              #{studioShortSessionId(summary.sessionId)}
-              <CopyIcon />
-            </button>
-            <span className="session-meta-item" title="会话的主人：第一条请求所属">{studioSessionOwnerLabel(summary.owner)}</span>
-            <span className="session-meta-item">{summary.messageCount} msg · {summary.turnCount} turns</span>
-            <StudioSessionTraceMeta traceId={traceId} traceTemplate={traceTemplate} />
-          </div>
-        </div>
-        <div className="session-actions">
-          <button aria-pressed={rawOpen} className={`chip ${rawOpen ? 'chip-active' : ''}`} onClick={onRaw} title="View the stored log as JSONL" type="button">Raw</button>
-          <button aria-label="Expand all" className="icon-action-button" disabled={rawOpen} onClick={onExpandAll} title="Expand all / Collapse all" type="button">
-            <ExpandIcon />
-          </button>
-        </div>
-      </div>
-      <div className="session-meta-row">
-        <span className="session-meta-item">created {formatStudioSessionTime(summary.createdAt)}</span>
-        <span className="session-meta-item">updated {formatStudioSessionTime(summary.updatedAt)}</span>
-        <StudioSessionBadges session={summary} />
-      </div>
-    </div>
-  )
-}
-
-/** The detail of the session `sessionId`. */
-export function StudioSessionPane({ agentId, sessionId, traceTemplate, focusTurn }: { agentId: string; sessionId: string; traceTemplate: string | undefined; focusTurn?: number | undefined }) {
-  const detail = useStudioCall(useCallback(() => studioApi.sessionDetail(agentId, sessionId), [agentId, sessionId]))
-  const [rawOpen, setRawOpen] = useState(false)
-  const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set())
-  const items = detail.answer?.items
-  const openable = useMemo(() => (items ?? []).filter(studioTimelineItemOpens).map(item => item.seq), [items])
-  const traceId = useMemo(() => studioLatestTraceId(items ?? []), [items])
-
-  if (detail.error !== null) return <div className="empty-surface">{detail.error}</div>
-  if (detail.answer === null) return <div className="empty-surface">Loading session detail...</div>
-  const toggle = (seq: number): void => { setExpanded(current => toggledStudioSet(current, seq)) }
-  const expandAll = (): void => {
-    const allOpen = openable.length > 0 && openable.every(seq => expanded.has(seq))
-    setExpanded(allOpen ? new Set() : new Set(openable))
-  }
+  const { sessionId } = selection
+  const { answer: detail, error } = useStudioCall(useCallback(() => studioApi.sessionDetail(agentId, sessionId), [agentId, sessionId]))
+  const raw = useStudioCall(useCallback(async () => rawOpen ? await studioApi.sessionRaw(agentId, sessionId) : null, [agentId, rawOpen, sessionId]))
+  const rawText = useMemo(() => raw.answer === null ? '' : studioSessionJsonl(raw.answer), [raw.answer])
+  const rows = useMemo(() => studioSessionRowsOf(detail?.items ?? []), [detail])
+  const figures = useMemo(() => studioSessionFiguresOf(detail?.items ?? []), [detail])
+  const openable = useMemo(() => rows.flatMap((row, index) => studioSessionRowOpens(row) ? [index] : []), [rows])
+  const { expanded, allExpanded, toggle, toggleAll } = useStudioSessionExpansion(openable)
+  const [infoOpen, setInfoOpen] = useState(false)
+  const [recordIndex, setRecordIndex] = useState<number | null>(null)
+  const recordRow = recordIndex === null ? undefined : rows[recordIndex]
+  const title = selection.firstMessage ?? sessionId
+  const problem = error ?? raw.error
+  const loading = detail === null && error === null
 
   return (
-    <div className="editor-sheet">
-      <StudioSessionHeader onExpandAll={expandAll} onRaw={() => setRawOpen(current => !current)} rawOpen={rawOpen} summary={detail.answer.summary} traceId={traceId} traceTemplate={traceTemplate} />
-      <div className="session-detail-body">
-        {rawOpen
-          ? <StudioSessionRawView agentId={agentId} sessionId={sessionId} />
-          : (
-            <div className="timeline-column">
-              <StudioSessionTimeline expanded={expanded} focusTurn={focusTurn} items={detail.answer.items} onToggle={toggle} traceTemplate={traceTemplate} />
+    <>
+      <div aria-atomic="true" aria-live="polite" className="sr-only">{loading ? '载入中' : `正在查看会话 ${title}`}</div>
+      {problem !== null && <div aria-live="assertive" className="feedback-banner" role="alert">{problem}</div>}
+      <div className="editor-sheet">
+        <div className="sd-head">
+          <div className="sd-title-row">
+            <div className="sd-title" title={title}>{title}</div>
+            <div className="sd-actions">
+              <StudioSessionHeadButton disabled={detail === null} label="会话信息" onClick={() => setInfoOpen(true)}><InfoIcon /></StudioSessionHeadButton>
+              <StudioSessionHeadButton label={rawOpen ? '收起原始记录' : '原始记录'} onClick={onToggleRaw} pressed={rawOpen}><RawRecordIcon /></StudioSessionHeadButton>
+              <span aria-hidden="true" className="sd-actions-sep" />
+              <StudioSessionHeadButton disabled={detail === null} label={allExpanded ? '全部收起' : '全部展开'} onClick={toggleAll}>
+                {allExpanded ? <CollapseAllIcon /> : <ExpandAllIcon />}
+              </StudioSessionHeadButton>
             </div>
-          )}
+          </div>
+          <StudioSessionMeta detail={detail} figures={figures} selection={selection} />
+        </div>
+        {rawOpen && <StudioSessionRawPanel sessionId={sessionId} text={rawText} />}
+        {loading && <div className="empty-surface">载入中…</div>}
+        {detail !== null && (
+          <StudioSessionTimeline expanded={expanded} linkedTurn={selection.linkedTurn} onOpenRecord={setRecordIndex} onToggle={toggle} rows={rows} traceTemplate={traceTemplate} />
+        )}
       </div>
-    </div>
+      {infoOpen && detail !== null && <StudioSessionInfoDrawer detail={detail} figures={figures} onClose={() => setInfoOpen(false)} />}
+      {recordIndex !== null && recordRow !== undefined && (
+        <StudioSessionRecordDrawer agentId={agentId} index={recordIndex} onClose={() => setRecordIndex(null)} row={recordRow} sessionId={sessionId} />
+      )}
+    </>
   )
 }
