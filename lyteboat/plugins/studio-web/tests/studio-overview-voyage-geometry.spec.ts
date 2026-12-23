@@ -45,3 +45,7 @@ test('the boat\'s keyframes turn it where the river doubles back, and leave it h
   expect(size.match(/%\{/gu)).toHaveLength(49)
   expect([...heading.matchAll(/scaleX\((-?1)\)/gu)].map(([, turn]) => turn)).toEqual(['1', '-1', '1', '1'])
 })
+
+test('a boat starts at the size nano draws it', () => {
+  expect(studioBoatKeyframes(studioVoyageRiver(1440))).toMatch(/^@keyframes overview-boat-size\{0\.00%\{transform:scale\(0\.867\)/u)
+})

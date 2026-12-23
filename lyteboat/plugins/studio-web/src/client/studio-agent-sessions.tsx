@@ -18,6 +18,7 @@ import { StudioSessionPane, type StudioSessionSelection } from './studio-session
 import { studioSessionListFilterIn, studioSessionListQuery } from './studio-session-filter-conditions.ts'
 import { StudioSessionList, type StudioSessionListModel } from './studio-session-list.tsx'
 import { useStudioSessionPager } from './studio-session-pager.ts'
+import { toggledStudioSet } from './studio-toggled-set.ts'
 
 const STUDIO_SESSION_PAGE_SIZE = 50
 const STUDIO_SESSION_SEARCH_DEBOUNCE_MS = 300
@@ -52,8 +53,12 @@ function useStudioSessionListModel(agentId: string, params: URLSearchParams): St
   const list = useStudioSessionPager(readListPage)
   const search = useStudioSessionPager(readSearchPage, { keepWhileReading: true })
   const visible = useMemo(() => list.sessions.filter(session => !filter.anomalyOnly || session.errorCount > 0), [list.sessions, filter.anomalyOnly])
+  const [collapsedOwners, setCollapsedOwners] = useState<ReadonlySet<string>>(() => new Set())
+  // Rows just read must not hide under an owner folded before they came.
+  useEffect(() => setCollapsedOwners(new Set()), [list.sessions])
+  const toggleOwner = (key: string): void => setCollapsedOwners(current => toggledStudioSet(current, key))
 
-  return { filter, setFilter, query, setQuery, searchText, list, search, visible }
+  return { filter, setFilter, query, setQuery, searchText, list, search, visible, collapsedOwners, toggleOwner }
 }
 
 /** The Sessions section of an agent's page. */

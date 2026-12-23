@@ -65,3 +65,16 @@ test('a check tally counts each side on its own when runs are compared', () => {
   expect(studioEvalCheckTally(comparison, 'b')).toEqual([{ checkId: 'tools.called', count: 2 }, { checkId: 'T2/tools.called', count: 1 }])
   expect(studioEvalCheckTally(comparison, 'a')).toEqual([{ checkId: 'skill', count: 1 }])
 })
+
+test('a check tally leaves out a case only one run has', () => {
+  const comparison = {
+    cases: [compareCase('both', 1), { ...compareCase('gone', 1), status: 'only_a' as const }, { ...compareCase('new', 1), status: 'only_b' as const }],
+    changes: [
+      { case: 'both', turn: 1, check: 'skill', before: 'fail' as const, after: 'pass' as const },
+      { case: 'gone', turn: 1, check: 'skill', before: 'fail' as const, after: 'absent' as const },
+      { case: 'new', turn: 1, check: 'skill', before: 'absent' as const, after: 'fail' as const },
+    ],
+  }
+  expect(studioEvalCheckTally(comparison, 'a')).toEqual([{ checkId: 'skill', count: 1 }])
+  expect(studioEvalCheckTally(comparison, 'b')).toEqual([])
+})

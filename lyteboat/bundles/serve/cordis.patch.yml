@@ -7,7 +7,7 @@
 # its host services); the web server listens where startup says, and chat-api
 # serves /chat, /agents, and /health on it. The turn-metrics recorder writes one
 # line per turn and a heartbeat of the running turns under
-# $LYTEBOAT_HOME/run-metrics, which the Studio's Dashboard reads. The last row
+# $LYTEBOAT_HOME/run-metrics, which the Studio's overview reads. The last row
 # reports the service once the catalog is ready, or stops it. The agent loop
 # (lyteboat's kernel) comes from dsh-base, and lyteboat's service rows and the
 # business base from @lyteboat/base, both listed before this bundle in the

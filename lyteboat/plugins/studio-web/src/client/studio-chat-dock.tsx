@@ -10,7 +10,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { StudioAgent } from '@lyteboat/contracts/studio'
 import { STUDIO_AGENT_NO_CARD_COMPONENTS, loadStudioAgentCardComponents, type StudioAgentCardComponents } from './studio-agent-card-components.ts'
-import { studioApi } from './studio-api-client.ts'
+import { studioApi, studioErrorMessage } from './studio-api-client.ts'
 import { StudioChatComposer } from './studio-chat-composer.tsx'
 import { useStudioChatConversation } from './studio-chat-conversations.tsx'
 import { StudioChatHistory } from './studio-chat-history.tsx'
@@ -38,46 +38,53 @@ interface StudioChatDockProps {
 
 /** What an agent's eval cases offer the dock. */
 interface StudioChatOffers {
-  agentId: string
   profiles: StudioChatProfile[]
   questions: string[]
+  /** Why the cases could not be read; the dock then offers nothing and still talks to the agent. */
+  problem?: string
 }
 
 const STUDIO_CHAT_IDLE_TITLE = '对话'
-const STUDIO_CHAT_NO_OFFERS: StudioChatOffers = { agentId: '', profiles: [], questions: [] }
+const STUDIO_CHAT_NO_OFFERS: StudioChatOffers = { profiles: [], questions: [] }
 
 /** The first 8 characters that tell one session from another: dsh starts every id with `session-`. */
 function shortStudioSessionId(sessionId: string): string {
   return sessionId.replace(/^session-/u, '').slice(0, 8)
 }
 
-/** The agent's offers, read once it is shown; none until then. */
-function useStudioChatOffers(agentId: string, visible: boolean): StudioChatOffers {
-  const [offers, setOffers] = useState(STUDIO_CHAT_NO_OFFERS)
-  const loaded = offers.agentId === agentId
-  useEffect(() => {
-    if (!visible || loaded) return undefined
-    let current = true
-    // Without its cases the dock still talks to the agent; it only has nothing to offer.
-    void studioApi.evalCases(agentId).catch(() => ({ files: [] })).then(({ files }) => {
-      if (current) setOffers({ agentId, profiles: studioChatProfiles(files), questions: studioChatQuestions(files) })
-    })
-    return () => { current = false }
-  }, [agentId, visible, loaded])
-  return loaded ? offers : STUDIO_CHAT_NO_OFFERS
+async function readStudioChatOffers(agentId: string): Promise<StudioChatOffers> {
+  try {
+    const { files } = await studioApi.evalCases(agentId)
+    return { profiles: studioChatProfiles(files), questions: studioChatQuestions(files) }
+  } catch (error: unknown) {
+    return { profiles: [], questions: [], problem: `请求上下文读不到，发送时不带：${studioErrorMessage(error)}` }
+  }
 }
 
-/** The agent's card components, imported again when the module's version changes. */
-function useStudioAgentCardComponents(agentId: string, version: string | undefined): StudioAgentCardComponents {
-  const [components, setComponents] = useState(STUDIO_AGENT_NO_CARD_COMPONENTS)
+/** The agent's offers, read when the dock first shows it and kept from then on; undefined until read. */
+function useStudioChatOffers(agentId: string, visible: boolean): StudioChatOffers | undefined {
+  const [offers, setOffers] = useState<ReadonlyMap<string, StudioChatOffers>>(() => new Map())
+  const wanted = visible && !offers.has(agentId)
   useEffect(() => {
-    setComponents(STUDIO_AGENT_NO_CARD_COMPONENTS)
-    if (version === undefined) return undefined
+    if (!wanted) return undefined
     let current = true
-    void loadStudioAgentCardComponents(agentId, version).then((loaded) => { if (current) setComponents(loaded) })
+    void readStudioChatOffers(agentId).then((read) => { if (current) setOffers(all => new Map(all).set(agentId, read)) })
     return () => { current = false }
-  }, [agentId, version])
-  return components
+  }, [agentId, wanted])
+  return offers.get(agentId)
+}
+
+/** The agent's card components, imported when the dock first shows it and again when the module's version changes. */
+function useStudioAgentCardComponents(agentId: string, version: string | undefined, visible: boolean): StudioAgentCardComponents {
+  const [loaded, setLoaded] = useState({ agentId: '', version: '', components: STUDIO_AGENT_NO_CARD_COMPONENTS })
+  const current = loaded.agentId === agentId && loaded.version === version
+  useEffect(() => {
+    if (!visible || version === undefined || current) return undefined
+    let cancelled = false
+    void loadStudioAgentCardComponents(agentId, version).then((components) => { if (!cancelled) setLoaded({ agentId, version, components }) })
+    return () => { cancelled = true }
+  }, [agentId, version, visible, current])
+  return current ? loaded.components : STUDIO_AGENT_NO_CARD_COMPONENTS
 }
 
 /** The dock, on the pages under `/agents`, for whoever may talk to an agent. */
@@ -86,8 +93,9 @@ export function StudioChatDock({ agent, visible, width, minWidth, maxWidth, onWi
   const title = agent === null ? STUDIO_CHAT_IDLE_TITLE : agent.name ?? agent.id
   const { resizing, startResize } = useStudioDockResize({ width, minWidth, maxWidth, onWidthChange })
   const { conversation, send, stop, reset, openSession, changeContext } = useStudioChatConversation(agentId)
-  const { profiles, questions } = useStudioChatOffers(agentId, visible && agent !== null)
-  const cardComponents = useStudioAgentCardComponents(agentId, agent?.cardComponents?.version)
+  const offers = useStudioChatOffers(agentId, visible && agent !== null)
+  const { profiles, questions } = offers ?? STUDIO_CHAT_NO_OFFERS
+  const cardComponents = useStudioAgentCardComponents(agentId, agent?.cardComponents?.version, visible)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const collapseRef = useRef<HTMLButtonElement>(null)
 
@@ -101,10 +109,12 @@ export function StudioChatDock({ agent, visible, width, minWidth, maxWidth, onWi
   const { sessionId, contextChoice, typedContext } = conversation
   const requestContext = studioChatContextOf(contextChoice, typedContext, profiles)
   const busy = conversation.state !== 'idle'
-  const notices = [...cardComponents.problems, ...conversation.openingError === null ? [] : [conversation.openingError]]
+  const notices = [...offers?.problem === undefined ? [] : [offers.problem], ...cardComponents.problems, ...conversation.openingError === null ? [] : [conversation.openingError]]
 
   function submit(text: string): boolean {
-    if (busy || requestContext.error !== undefined) return false
+    // Until the offers are read the first of them, which the message would carry, is not known.
+    const contextKnown = offers !== undefined || contextChoice === 'none' || contextChoice === 'typed'
+    if (busy || !contextKnown || requestContext.error !== undefined) return false
     send(text, requestContext.context)
     return true
   }

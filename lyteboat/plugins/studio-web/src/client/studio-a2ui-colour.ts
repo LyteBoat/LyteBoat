@@ -13,9 +13,9 @@ export function studioA2uiInk(colour: string | undefined): string | undefined {
   return studioA2uiThemed(colour, 'max(l, calc(1 - 0.4 * l))')
 }
 
-/** Backgrounds and borders: light ones turn dark, dark and strongly coloured ones stay. */
+/** Backgrounds and borders: light ones turn dark, dark and strongly coloured ones stay, but a strong colour as light as yellow turns dark too. */
 export function studioA2uiFill(colour: string | undefined): string | undefined {
-  return studioA2uiThemed(colour, 'min(l, calc(1.24 - l + 3 * c))')
+  return studioA2uiThemed(colour, 'min(l, max(calc(1.24 - l), min(calc(1.24 - l + 3 * c), calc(2.1 - 2 * l))))')
 }
 
 function studioA2uiThemed(colour: string | undefined, darkLightness: string): string | undefined {

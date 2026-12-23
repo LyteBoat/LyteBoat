@@ -62,7 +62,7 @@ export async function streamChat(url: string, body: { [key: string]: unknown }, 
 }
 
 /**
- * POST a message to the Studio's test window (`/api/studio/agents/:id/chat`)
+ * POST a message to the Studio's chat dock (`/api/studio/agents/:id/chat`)
  * and read its frames until the stream ends or the caller leaves.
  * @param url - the endpoint.
  * @param body - the request, sent as it is.

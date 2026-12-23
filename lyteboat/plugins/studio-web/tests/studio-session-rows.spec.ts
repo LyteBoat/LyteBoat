@@ -47,6 +47,12 @@ describe('the rows of a session', () => {
     expect(rows.map(row => row.startsLaterTurn)).toEqual([false, false, true, false])
   })
 
+  test('a turn that failed before it left anything is a row of its own, and one that completed so is none', () => {
+    const rows = studioSessionRowsOf([user(1, 1), turnEnd(2, 1), turnEnd(3, 2, 'errored'), turnEnd(4, 3)])
+
+    expect(rows.map(row => [row.item.kind, row.startsLaterTurn, studioSessionRowNotes(row).map(note => note.text)])).toEqual([['user', false, []], ['turn-end', true, ['出错']]])
+  })
+
   test('a session without items has no rows', () => {
     expect(studioSessionRowsOf([])).toEqual([])
   })
@@ -66,6 +72,14 @@ describe('the status cell', () => {
 
   test('the admission\'s answer says so before the turn\'s ending', () => {
     expect(notesOf([assistant(1, 1, { answeredByAdmission: true }), turnEnd(2, 1, 'rejected')])).toEqual([['准入代答', '准入拦截']])
+  })
+
+  test('imported answers are not the admission\'s, though the server says no model of this session gave them', () => {
+    expect(notesOf([assistant(1, 0, { answeredByAdmission: true, imported: true })])).toEqual([[]])
+  })
+
+  test('a slow step that called a tool marks the tool\'s row', () => {
+    expect(notesOf([assistant(1, 1, { llmMs: 14_000 }), tool(2, 1), turnEnd(3, 1)])).toEqual([['模型慢 14000']])
   })
 
   test('a side call says why it failed, then how long it took', () => {
@@ -102,6 +116,13 @@ describe('the stored record of a row', () => {
 
     expect(question && studioSessionRowRecord(question.item, events)).toEqual({ type: 'user/message', seq: 1 })
     expect(call && studioSessionRowRecord(call.item, events)).toEqual({ tool_call: callEvent, tool_result: resultEvent })
+  })
+
+  test('a call gets its own result when a model numbers its calls anew every turn', () => {
+    const [, second] = studioSessionRowsOf([tool(3, 1, { callId: 'call_0' }), tool(7, 2, { callId: 'call_0' })])
+    const result = (seq: number) => ({ type: 'tool/result', seq, data: { message: { toolCallId: 'call_0' } } })
+
+    expect(second && studioSessionRowRecord(second.item, [result(4), result(8)])).toEqual({ tool_call: null, tool_result: result(8) })
   })
 
   test('a call without a result says null', () => {

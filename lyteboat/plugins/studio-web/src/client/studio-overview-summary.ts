@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react'
 import type { StudioAgent, StudioFleetAgentTurns } from '@lyteboat/contracts/studio'
 import { studioApi } from './studio-api-client.ts'
 import type { StudioDayRange } from './studio-days.ts'
-import { studioLoadOf, type StudioLoad } from './studio-load-state.ts'
+import { studioLoadOf, studioPartsShown, type StudioLoad } from './studio-load-state.ts'
 import { studioOverviewEvals, type StudioOverviewEvals } from './studio-overview-evals-summary.ts'
 import { studioAgentName } from './studio-shell.tsx'
 
@@ -68,7 +68,7 @@ export function useStudioOverviewSummary({ agents, ready, range: { fromDay, toDa
       if (cancelled) return
       const next = { ...read, ...part }
       read = next
-      setShown(current => isStudioOverviewComplete(next) || !isStudioOverviewComplete(current) ? next : current)
+      setShown(current => studioPartsShown(current, next, isStudioOverviewComplete))
     }
 
     const agentName = studioAgentNamesOf(agents)

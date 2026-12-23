@@ -8,25 +8,22 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import type { STUDIO_AGENT_RUN_MAX_DAYS, StudioAgent, StudioAgentRunBucket, StudioAgentRunOverview, StudioErroredSessionsAnswer, StudioSessionTurnStatus } from '@lyteboat/contracts/studio'
+import type { StudioAgent, StudioAgentRunOverview, StudioErroredSessionsAnswer } from '@lyteboat/contracts/studio'
 import { StudioAgentRunErroredSessions } from './studio-agent-run-errored-sessions.tsx'
 import { STUDIO_RUN_RIVER_HEIGHT, studioRunClock, studioRunColumns } from './studio-agent-run-layout.ts'
+import { studioAgentRunDaysIn, studioAgentRunLinks, studioRunSessionsPath } from './studio-agent-run-links.ts'
 import { StudioAgentRunRiver } from './studio-agent-run-river.tsx'
-import { StudioAgentRunSections, type StudioAgentRunLinks } from './studio-agent-run-sections.tsx'
+import { StudioAgentRunSections } from './studio-agent-run-sections.tsx'
 import { studioApi } from './studio-api-client.ts'
 import { StudioDateRange } from './studio-date-range.tsx'
-import { studioDayRangeIn, studioRecentDays, studioSpanDays, studioToday, studioWithDayRange, type StudioDayRange } from './studio-days.ts'
+import { studioToday, studioWithDayRange, type StudioDayRange } from './studio-days.ts'
 import { useStudioElementWidth } from './studio-element-width.ts'
 import { studioLoadOf, type StudioLoad } from './studio-load-state.ts'
-import { studioSessionListSearch } from './studio-session-filter-conditions.ts'
 import { useStudioShell } from './studio-shell.tsx'
 import { useStudioTimeZone } from './studio-time-zone-gate.tsx'
 
 /** Below this width seven days of numbers collide, and the page scrolls sideways instead. */
 const DRAWING_MIN_WIDTH = 820
-const DEFAULT_DAYS = 7
-/** The contract's constant, spelled again: importing it as a value would bundle the contract's schemas. */
-const MAX_DAYS: typeof STUDIO_AGENT_RUN_MAX_DAYS = 30
 
 interface StudioAgentRunReading {
   runs: StudioLoad<StudioAgentRunOverview>
@@ -51,24 +48,6 @@ function useStudioAgentRunReading(agentId: string, { fromDay, toDay }: StudioDay
   }, [agentId, fromDay, toDay])
 
   return reading
-}
-
-function studioRunSessionsPath(agentPath: string, from: StudioAgentRunBucket | undefined, to: StudioAgentRunBucket | undefined, only?: StudioSessionTurnStatus): string {
-  if (from === undefined || to === undefined) return `${agentPath}/sessions`
-  return `${agentPath}/sessions?${studioSessionListSearch({ since: from.startedAt, until: to.endedAt - 1 }, only)}`
-}
-
-function studioAgentRunLinks(agentPath: string, { buckets }: StudioAgentRunOverview): StudioAgentRunLinks {
-  const sessions = (only?: StudioSessionTurnStatus): string => studioRunSessionsPath(agentPath, buckets[0], buckets.at(-1), only)
-  return {
-    sessions: sessions(),
-    erroredSessions: sessions('errored'),
-    interceptedSessions: sessions('intercepted'),
-    skills: `${agentPath}/skills`,
-    skill: name => `${agentPath}/skills?${new URLSearchParams({ skill: name }).toString()}`,
-    tools: `${agentPath}/tools`,
-    tool: name => `${agentPath}/tools?${new URLSearchParams({ tool: name }).toString()}`,
-  }
 }
 
 function StudioLoadedOverview({ agentPath, reading, width, dateRange }: { agentPath: string; reading: StudioAgentRunReading; width: number; dateRange: ReactNode }) {
@@ -118,8 +97,7 @@ export function StudioAgentOverview({ agent }: { agent: StudioAgent }) {
   const timeZone = useStudioTimeZone()
   const [searchParams, setSearchParams] = useSearchParams()
   const [today] = useState(() => studioToday(new Date(), timeZone))
-  const chosen = studioDayRangeIn(searchParams, today) ?? studioRecentDays(today, DEFAULT_DAYS)
-  const range = studioSpanDays(chosen) > MAX_DAYS ? studioRecentDays(chosen.toDay, MAX_DAYS) : chosen
+  const range = studioAgentRunDaysIn(searchParams, today)
   const reading = useStudioAgentRunReading(agent.id, range)
   const [pageRef, pageWidth] = useStudioElementWidth<HTMLDivElement>()
 

@@ -106,15 +106,17 @@ export function studioEvalFailingChecks(result: StudioEvalCaseResult): string[] 
 
 /**
  * How many cases each check fails in on one side of a comparison and not on
- * the other, most first.
+ * the other, among the cases both runs have, most first.
  * @param side - `b` for the checks B newly fails, `a` for those B fixed.
  */
 export function studioEvalCheckTally({ cases, changes }: Pick<StudioEvalCompareAnswer, 'cases' | 'changes'>, side: 'a' | 'b'): { checkId: string; count: number }[] {
-  const turnCounts = new Map(cases.map(row => [row.caseId, row.turnCount]))
+  // A case only one run has says nothing about what the other fixed or broke.
+  const turnCounts = new Map(cases.flatMap(row => row.status === 'only_a' || row.status === 'only_b' ? [] : [[row.caseId, row.turnCount]]))
   const counts = new Map<string, number>()
   for (const change of changes) {
-    if ((side === 'a' ? change.before : change.after) !== 'fail') continue
-    const checkId = studioEvalCheckId(change.check, change.turn, turnCounts.get(change.case) ?? 1)
+    const turnCount = turnCounts.get(change.case)
+    if (turnCount === undefined || (side === 'a' ? change.before : change.after) !== 'fail') continue
+    const checkId = studioEvalCheckId(change.check, change.turn, turnCount)
     counts.set(checkId, (counts.get(checkId) ?? 0) + 1)
   }
   return [...counts].map(([checkId, count]) => ({ checkId, count })).sort((a, b) => b.count - a.count)

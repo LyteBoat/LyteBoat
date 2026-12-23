@@ -9,6 +9,7 @@ import { Link } from 'react-router-dom'
 import type { StudioAgentRunBucket, StudioAgentRunOverview } from '@lyteboat/contracts/studio'
 import { studioRunBarCells, studioRunCountCells, studioRunLineCells, studioRunSecondsCells, type StudioRunCells } from './studio-agent-run-cells.tsx'
 import { placeStudioRunSections, studioRunSeconds, type StudioRunColumns } from './studio-agent-run-layout.ts'
+import type { StudioAgentRunLinks } from './studio-agent-run-links.ts'
 import { studioDrawingCount, studioDrawingFitText, studioDrawingTextWidth } from './studio-drawing-text.ts'
 
 const ROW_HEIGHT = 32
@@ -36,17 +37,6 @@ interface StudioRunSection {
   link: { text: string; to: string } | null
   captions: string[]
   rows: StudioRunRow[]
-}
-
-/** Where the sections link to. */
-export interface StudioAgentRunLinks {
-  sessions: string
-  erroredSessions: string
-  interceptedSessions: string
-  skills: string
-  skill(name: string): string
-  tools: string
-  tool(name: string): string
 }
 
 function countTotal(count: number): StudioRunRowTotal {

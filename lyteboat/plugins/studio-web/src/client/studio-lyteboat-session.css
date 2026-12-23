@@ -12,7 +12,7 @@
 .sd-row.studio-session-noted-row {
   grid-template-columns: 12px 40px minmax(120px, 1fr) minmax(72px, auto) 128px 12px;
 }
-.sd-status > * + .studio-session-badge { margin-left: 8px; }
+.sd-row.studio-session-noted-row .sd-status { gap: 8px; }
 /* A side call's reason to fail is free text. */
 .sd-status > .sd-err.studio-session-badge {
   max-width: 160px;

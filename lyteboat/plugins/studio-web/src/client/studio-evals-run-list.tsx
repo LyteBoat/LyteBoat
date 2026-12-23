@@ -9,11 +9,12 @@
  * @module @lyteboat/studio-web/client/studio-evals-run-list
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { StudioEvalCaseFile, StudioEvalRun, StudioEvalRunStatus } from '@lyteboat/contracts/studio'
 import { studioApi, studioErrorMessage } from './studio-api-client.ts'
 import { canRunStudioEvals, useStudioAuth } from './studio-auth-context.tsx'
+import { useStudioPolling } from './studio-call-state.ts'
 import { useStudioAlert, useStudioConfirm } from './studio-confirm-dialog.tsx'
 import { formatStudioEvalAge, STUDIO_EVAL_MODE_LABELS, studioEvalPassRate, studioEvalRunFiles, studioEvalRunProgress, studioEvalRunWritten } from './studio-evals-format.ts'
 import { useStudioEvalsPaging } from './studio-evals-paging.ts'
@@ -203,12 +204,7 @@ export function StudioEvalsRunList({ agentId, runs, caseFiles, onChange }: {
     clear()
     await onChange()
   })
-  const anyRunning = runs.some(run => run.status === 'running')
-  useEffect(() => {
-    if (!anyRunning) return undefined
-    const timer = window.setInterval(() => void onChange(), STUDIO_EVAL_RUNS_POLL_MS)
-    return () => window.clearInterval(timer)
-  }, [anyRunning, onChange])
+  useStudioPolling(runs.some(run => run.status === 'running'), onChange, STUDIO_EVAL_RUNS_POLL_MS)
 
   const visible = useMemo(() => runs.filter(run => filter === 'all' || STUDIO_EVAL_RUN_FILTER_OF[run.status] === filter), [runs, filter])
   const { rows, footer, toFirstPage } = useStudioEvalsPaging(visible)

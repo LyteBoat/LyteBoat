@@ -2,7 +2,8 @@
  * What a session's timeline draws, folded from its items: one row per item,
  * except a model step that called tools, which joins the row of its first
  * call, and a turn's end, which marks the turn's last row when the turn did
- * not simply complete. Also what a row says about itself in its status cell,
+ * not simply complete, or is a row itself when nothing else of the turn is.
+ * Also what a row says about itself in its status cell,
  * the session's figures, and the stored events behind one row.
  * @module @lyteboat/studio-web/client/studio-session-rows
  */
@@ -11,7 +12,8 @@ import type { JsonValue, LyteboatTurnOutcomeKind } from '@lyteboat/contracts'
 import type { StudioTimelineItem } from '@lyteboat/contracts/studio'
 import { STUDIO_SESSION_SLOW_MS } from './studio-session-format.ts'
 
-type StudioSessionRowItem = Exclude<StudioTimelineItem, { kind: 'turn-end' }>
+/** What a row shows; a turn's end only of a turn that failed before it left anything else. */
+type StudioSessionRowItem = StudioTimelineItem
 
 /** A model's step; it is a row of its own unless it called a tool. */
 export type StudioSessionStepItem = Extract<StudioTimelineItem, { kind: 'assistant' }>
@@ -70,8 +72,11 @@ export function studioSessionRowsOf(items: readonly StudioTimelineItem[]): Studi
   items.forEach((item, index) => {
     if (item.kind === 'turn-end') {
       const last = rows.findLast(row => row.item.turn === item.turn)
-      if (last !== undefined && item.outcome !== 'completed') last.outcome = item.outcome
-      return
+      if (item.outcome === 'completed') return
+      if (last !== undefined) {
+        last.outcome = item.outcome
+        return
+      }
     }
     if (item.kind === 'assistant') {
       if (studioSessionStepCallsTool(items, index)) {
@@ -83,7 +88,7 @@ export function studioSessionRowsOf(items: readonly StudioTimelineItem[]): Studi
     const previous = rows.at(-1)
     const joined = item.kind === 'tool' ? step : undefined
     if (item.kind === 'tool') step = undefined
-    rows.push({ item, ...joined === undefined ? {} : { step: joined }, startsLaterTurn: previous !== undefined && previous.item.turn !== item.turn })
+    rows.push({ item, ...joined === undefined ? {} : { step: joined }, ...item.kind === 'turn-end' ? { outcome: item.outcome } : {}, startsLaterTurn: previous !== undefined && previous.item.turn !== item.turn })
   })
   return rows
 }
@@ -102,17 +107,18 @@ function studioSessionSlowNotes(ms: number | undefined): StudioSessionRowNote[] 
 function studioSessionItemNotes(item: StudioSessionRowItem): StudioSessionRowNote[] {
   switch (item.kind) {
     case 'tool': return [...item.isError ? [{ text: '出错', tone: 'err' as const, lyteboatOnly: false }] : [], ...studioSessionSlowNotes(item.durationMs)]
-    case 'assistant': return [...item.answeredByAdmission ? [{ text: '准入代答', tone: 'warn' as const, lyteboatOnly: true }] : [], ...studioSessionSlowNotes(item.llmMs)]
+    case 'assistant': return [...item.answeredByAdmission && !item.imported ? [{ text: '准入代答', tone: 'warn' as const, lyteboatOnly: true }] : [], ...studioSessionSlowNotes(item.llmMs)]
     case 'aux': return item.failure === undefined ? [] : [{ text: item.failure, tone: 'err', lyteboatOnly: true }]
     case 'user':
     case 'skill':
-    case 'compaction': return []
+    case 'compaction':
+    case 'turn-end': return []
   }
 }
 
-/** What a row's status cell says: the row's own notes, then how its turn ended, then a side call's duration. */
-export function studioSessionRowNotes({ item, outcome }: StudioSessionRow): StudioSessionRowNote[] {
-  const notes = studioSessionItemNotes(item)
+/** What a row's status cell says: the row's own notes, a slow model step that made the call, how its turn ended, then a side call's duration. */
+export function studioSessionRowNotes({ item, step, outcome }: StudioSessionRow): StudioSessionRowNote[] {
+  const notes = [...studioSessionItemNotes(item), ...studioSessionSlowNotes(step?.llmMs).map(note => ({ ...note, text: '模型慢', lyteboatOnly: true }))]
   if (outcome !== undefined && outcome !== 'completed') {
     const ending = STUDIO_TURN_OUTCOME_NOTES[outcome]
     if (!notes.some(note => note.text === ending.text)) notes.push({ ...ending, lyteboatOnly: true })
@@ -140,9 +146,9 @@ function isStudioJsonObject(value: JsonValue | undefined): value is { [key: stri
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** Whether a stored event is the original result of a call; a later, shortened copy comes after it in the log. */
-function isStudioToolResultOf(event: JsonValue, callId: string): boolean {
-  if (!isStudioJsonObject(event) || event['type'] !== 'tool/result' || !isStudioJsonObject(event['data'])) return false
+/** Whether a stored event is the result of a call at `seq`; some models number their calls anew every turn. */
+function isStudioToolResultOf(event: JsonValue, { callId, seq }: { callId: string; seq: number }): boolean {
+  if (!isStudioJsonObject(event) || Number(event['seq']) <= seq || event['type'] !== 'tool/result' || !isStudioJsonObject(event['data'])) return false
   const { message } = event['data']
   return isStudioJsonObject(message) && message['toolCallId'] === callId
 }
@@ -156,7 +162,8 @@ function isStudioToolResultOf(event: JsonValue, callId: string): boolean {
 export function studioSessionRowRecord(item: StudioSessionRowItem, events: readonly JsonValue[]): JsonValue {
   const own = events.find(event => isStudioJsonObject(event) && event['seq'] === item.seq) ?? null
   if (item.kind !== 'tool') return own
-  return { tool_call: own, tool_result: events.find(event => isStudioToolResultOf(event, item.callId)) ?? null }
+  // The first one: a later, shortened copy comes after it in the log.
+  return { tool_call: own, tool_result: events.find(event => isStudioToolResultOf(event, item)) ?? null }
 }
 
 /** A moment as the detail writes it, `2026-12-20 14:32:42` in the browser's time zone. */

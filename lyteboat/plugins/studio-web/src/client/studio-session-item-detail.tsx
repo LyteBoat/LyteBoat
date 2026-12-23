@@ -72,14 +72,21 @@ function studioSessionTraceFacts(traceId: string | undefined, template: string |
 }
 
 function StudioSessionUserDetail({ item, frame, traceTemplate }: { item: StudioSessionUserItem; frame: StudioSessionDetailFrame; traceTemplate: string | undefined }) {
+  const { agent, intake } = item.request ?? {}
   const facts: StudioSessionDetailFact[] = [
     ...frame.lead,
     ...item.imported ? [{ label: '来源', value: '外部历史' }] : [],
     ...studioSessionTraceFacts(item.request?.traceId, traceTemplate),
+    ...agent?.version === undefined ? [] : [{ label: '智能体版本', value: agent.version, mono: true, title: agent.digest }],
     frame.time,
   ]
   return (
     <StudioSessionDetailTable facts={facts}>
+      {intake !== undefined && (
+        <StudioSessionDetailLine label="准入" lyteboatOnly>
+          <span className="sdt-wrap">{intake.decision === 'pass' ? '放行' : '代答'}，由 {intake.by} 判定{intake.verdict !== undefined && `：${intake.verdict}`}</span>
+        </StudioSessionDetailLine>
+      )}
       {item.text !== '' && (
         <StudioSessionDetailBlock label="原文">
           <StudioSessionLongText>{item.text}</StudioSessionLongText>
@@ -226,7 +233,7 @@ function StudioSessionAuxDetail({ item, frame }: { item: StudioSessionAuxItem; f
 }
 
 /**
- * The detail of an opened row; a compaction marker has none.
+ * The detail of an opened row; a marker has none.
  * @param index - the row's place in the timeline.
  * @param traceTemplate - the configured trace link, when there is one.
  * @param onOpenRecord - opens the row's stored record.
@@ -243,6 +250,7 @@ export function StudioSessionRowDetail({ row: { item, step }, index, traceTempla
     case 'tool': return <StudioSessionToolDetail frame={frame} item={item} step={step} />
     case 'skill': return <StudioSessionDetailTable facts={[...frame.lead, { label: '技能', value: item.skill, mono: true, title: item.skill }, frame.time]}>{frame.raw}</StudioSessionDetailTable>
     case 'aux': return <StudioSessionAuxDetail frame={frame} item={item} />
-    case 'compaction': return null
+    case 'compaction':
+    case 'turn-end': return null
   }
 }

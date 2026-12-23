@@ -3,7 +3,7 @@
  * arrives, one line once it ended), then its text and business cards in the
  * order they streamed, then a line with the turn's skill, outcome, duration,
  * and the way to its session. An answer that failed shows why in place of its
- * text; its cards stay.
+ * text, or after it when an earlier session does not say why; its cards stay.
  * @module @lyteboat/studio-web/client/studio-chat-message-list
  */
 
@@ -102,8 +102,10 @@ function StudioChatAnswerView({ agentId, cardComponents, exchange: { answer, fac
     <article className={`dock-message dock-message-assistant ${failed ? 'dock-message-error' : ''}`}>
       {answer.steps.length > 0 && <StudioChatThinking steps={answer.steps} streaming={streaming} />}
       {answer.parts.map((part, index) => {
-        if (part.kind === 'card') return <StudioA2uiCard agentComponents={cardComponents} key={index} onQuery={onSend} payload={part.payload} />
-        return failed || part.text.trim() === '' ? null : <div className="dock-bubble dock-markdown" key={index}><StudioMarkdown text={part.text} /></div>
+        // Counted by kind: a text that moves into the thinking steps must not remount the cards after it.
+        const key = `${part.kind}:${String(answer.parts.slice(0, index).filter(({ kind }) => kind === part.kind).length)}`
+        if (part.kind === 'card') return <StudioA2uiCard agentComponents={cardComponents} key={key} onQuery={onSend} payload={part.payload} />
+        return answer.error !== undefined || part.text.trim() === '' ? null : <div className="dock-bubble dock-markdown" key={key}><StudioMarkdown text={part.text} /></div>
       })}
       {streaming && answer.parts.length === 0 && answer.steps.length === 0 && <div className="dock-bubble dock-markdown" />}
       {failed && <div className="dock-bubble dock-bubble-plain">{answer.error ?? '本次请求未完成。'}</div>}
@@ -113,7 +115,7 @@ function StudioChatAnswerView({ agentId, cardComponents, exchange: { answer, fac
 }
 
 /**
- * The scrolling list; it goes to its end whenever something new arrives.
+ * The scrolling list; it goes to its end whenever a question or more of an answer arrives.
  * @param questions - offered while there is no message.
  * @param onSend - sends a question, or a card's.
  */
@@ -125,10 +127,12 @@ export function StudioChatMessageList({ agentId, cardComponents, exchanges, ques
   onSend(text: string): void
 }) {
   const streamRef = useRef<HTMLDivElement>(null)
+  // Not `exchanges`: a finished turn's facts come later, and must not pull a reader back down.
+  const last = exchanges.at(-1)
   useEffect(() => {
     const stream = streamRef.current
     stream?.scrollTo({ top: stream.scrollHeight, behavior: 'smooth' })
-  }, [exchanges])
+  }, [last?.id, last?.answer])
 
   return (
     <div className="decision-dock-stream" ref={streamRef} role="log">

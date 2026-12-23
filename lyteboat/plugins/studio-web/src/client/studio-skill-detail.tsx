@@ -15,14 +15,14 @@ export type StudioSkillDetailTab = 'skill' | 'diagnostics'
 
 function StudioSkillFacts({ skill }: { skill: StudioSkillSummary }) {
   return (
-    <table className="sys-kv-table studio-skill-facts">
-      <tbody>
+    <div className="studio-skill-facts">
+      <table className="sys-kv-table"><tbody>
         <tr><td>谁能调用</td><td>{studioSkillInvokers(skill)}</td></tr>
         <tr><td>要求的工具</td><td>{skill.requiredTools.length === 0 ? '没有' : skill.requiredTools.join('、')}</td></tr>
         {skill.updatedAt !== undefined && <tr><td>更新时间</td><td>{studioSkillUpdatedText(skill.updatedAt)}</td></tr>}
         {skill.metadataProblem !== undefined && <tr className="studio-skill-metadata-problem"><td>元数据无效</td><td>{skill.metadataProblem}</td></tr>}
-      </tbody>
-    </table>
+      </tbody></table>
+    </div>
   )
 }
 

@@ -6,7 +6,7 @@
  * @module @lyteboat/studio-web/client/studio-session-list
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import type { StudioSessionMatch, StudioSessionMatchKind, StudioSessionSummary } from '@lyteboat/contracts/studio'
 import { StudioRailToggle } from './studio-collapsible-rail.tsx'
 import { ChevronRightIcon, SearchIcon } from './studio-icons.tsx'
@@ -17,7 +17,6 @@ import { summarizeStudioSessionText } from './studio-session-format.ts'
 import { studioSessionGroupsOf } from './studio-session-groups.ts'
 import { StudioSessionOwnerBadge } from './studio-session-owner.tsx'
 import type { StudioSessionPager } from './studio-session-pager.ts'
-import { toggledStudioSet } from './studio-toggled-set.ts'
 import './studio-lyteboat-session.css'
 
 const STUDIO_SESSION_MATCH_LABELS: Record<StudioSessionMatchKind, string> = { question: '问题', trace: 'trace', session: '会话' }
@@ -34,6 +33,9 @@ export interface StudioSessionListModel {
   search: StudioSessionPager<StudioSessionMatch>
   /** The sessions read so far that 「异常」 lets through. */
   visible: StudioSessionSummary[]
+  /** The owners whose rows are folded away. */
+  collapsedOwners: ReadonlySet<string>
+  toggleOwner(key: string): void
 }
 
 interface StudioSessionPicking {
@@ -95,20 +97,16 @@ function StudioSessionMatchRow({ match, selectedId, onSelect }: { match: StudioS
   )
 }
 
-function StudioSessionGroups({ sessions, selectedId, onSelect }: { sessions: StudioSessionSummary[] } & StudioSessionPicking) {
-  const [collapsedKeys, setCollapsedKeys] = useState<ReadonlySet<string>>(() => new Set())
-  const groups = useMemo(() => studioSessionGroupsOf(sessions), [sessions])
-
-  // Rows just read must not hide in a group collapsed before they came.
-  useEffect(() => setCollapsedKeys(new Set()), [sessions])
+function StudioSessionGroups({ model: { visible, collapsedOwners, toggleOwner }, selectedId, onSelect }: { model: StudioSessionListModel } & StudioSessionPicking) {
+  const groups = useMemo(() => studioSessionGroupsOf(visible), [visible])
 
   return groups.map(({ key, owner, sessions: items }, index) => {
-    const collapsed = collapsedKeys.has(key)
+    const collapsed = collapsedOwners.has(key)
     const groupId = `studio-session-group-${String(index)}`
     return (
       <div className="session-cluster" key={key}>
         <div className="session-cluster-head">
-          <button aria-controls={groupId} aria-expanded={!collapsed} className={`session-cluster-toggle ${collapsed ? 'collapsed' : ''}`} onClick={() => setCollapsedKeys(current => toggledStudioSet(current, key))} type="button">
+          <button aria-controls={groupId} aria-expanded={!collapsed} className={`session-cluster-toggle ${collapsed ? 'collapsed' : ''}`} onClick={() => toggleOwner(key)} type="button">
             <span className="session-group-title">
               <ChevronRightIcon className="session-group-chevron" />
               <span>{owner?.id ?? key}</span>
@@ -154,11 +152,12 @@ function StudioSessionMatches({ model: { search, searchText }, selectedId, onSel
   )
 }
 
-function StudioSessionRows({ model: { list, visible, filter, setFilter }, selectedId, onSelect }: { model: StudioSessionListModel } & StudioSessionPicking) {
+function StudioSessionRows({ model, selectedId, onSelect }: { model: StudioSessionListModel } & StudioSessionPicking) {
+  const { list, visible, filter, setFilter } = model
   return (
     <>
       {filter.groupByUser
-        ? <StudioSessionGroups onSelect={onSelect} selectedId={selectedId} sessions={visible} />
+        ? <StudioSessionGroups model={model} onSelect={onSelect} selectedId={selectedId} />
         : visible.map(session => <StudioSessionListRow key={session.sessionId} onSelect={onSelect} selectedId={selectedId} session={session} />)}
       {visible.length === 0 && !list.hasMore && (
         <div className="empty-surface session-empty-window">

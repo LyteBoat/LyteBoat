@@ -1,15 +1,17 @@
 /**
  * An agent's datasets, one row per case file under its `evals/`: the path, the
- * number of cases, and the pass rate of the agent's latest run over every
- * case. A file that does not load says why on its row. Files are edited in the
+ * number of cases, and the share of them that passed in the agent's latest run
+ * over every case. A file that does not load says why on its row. Files are edited in the
  * repository, so a row only opens its workbench.
  * @module @lyteboat/studio-web/client/studio-evals-dataset-list
  */
 
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import type { StudioEvalCaseFile, StudioEvalRun } from '@lyteboat/contracts/studio'
-import { studioEvalLatestFullRun, studioEvalPassRate } from './studio-evals-format.ts'
+import type { StudioEvalCaseFile, StudioEvalCaseResult, StudioEvalRun } from '@lyteboat/contracts/studio'
+import { studioApi } from './studio-api-client.ts'
+import { useStudioCall } from './studio-call-state.ts'
+import { studioEvalFilePassRate, studioEvalLatestFullRun } from './studio-evals-format.ts'
 import { useStudioEvalsPaging } from './studio-evals-paging.ts'
 import { StudioEvalsEmpty, StudioEvalsPagination, StudioEvalsScoreBar } from './studio-evals-primitives.tsx'
 import { SearchIcon } from './studio-icons.tsx'
@@ -20,9 +22,10 @@ function studioEvalDatasetPath(agentId: string, file: string): string {
   return `/evals/${agentId}/datasets/${encodeURIComponent(file)}`
 }
 
-function StudioEvalsDatasetRow({ file, latestRun, runsKnown, onOpen }: { file: StudioEvalCaseFile; latestRun: StudioEvalRun | undefined; runsKnown: boolean; onOpen(): void }) {
+/** @param results - the latest full run's cases, none when there is no such run; null until read. */
+function StudioEvalsDatasetRow({ file, results, onOpen }: { file: StudioEvalCaseFile; results: readonly StudioEvalCaseResult[] | null; onOpen(): void }) {
   const { error } = file
-  const never = runsKnown ? '从未' : '—'
+  const passRate = results === null ? null : studioEvalFilePassRate(file, results)
   return (
     <tr className="clickable" onClick={onOpen}>
       <td>
@@ -31,9 +34,9 @@ function StudioEvalsDatasetRow({ file, latestRun, runsKnown, onOpen }: { file: S
       </td>
       <td className="evals-mono-sm">{file.cases.length}</td>
       <td>
-        {latestRun === undefined || file.cases.length === 0
-          ? <span className="evals-muted">{never}</span>
-          : <StudioEvalsScoreBar value={studioEvalPassRate(latestRun) ?? 0} />}
+        {passRate === null
+          ? <span className="evals-muted">{results === null ? '—' : '从未'}</span>
+          : <StudioEvalsScoreBar value={passRate} />}
       </td>
     </tr>
   )
@@ -43,7 +46,10 @@ function StudioEvalsDatasetRow({ file, latestRun, runsKnown, onOpen }: { file: S
 export function StudioEvalsDatasetList({ agentId, caseFiles, runs }: { agentId: string; caseFiles: readonly StudioEvalCaseFile[]; runs: readonly StudioEvalRun[] | null }) {
   const navigate = useNavigate()
   const [filter, setFilter] = useState('')
-  const latestRun = useMemo(() => studioEvalLatestFullRun(runs ?? []), [runs])
+  const latestRunId = runs === null ? null : studioEvalLatestFullRun(runs)?.runId
+  const readResults = useCallback(async () => typeof latestRunId === 'string' ? (await studioApi.evalRun(latestRunId)).cases : [], [latestRunId])
+  const { answer } = useStudioCall(readResults)
+  const results = latestRunId === null ? null : answer
   const visible = useMemo(() => caseFiles.filter(file => studioTextMatches(filter, [file.file])), [caseFiles, filter])
   const { rows, footer, toFirstPage } = useStudioEvalsPaging(visible)
 
@@ -76,7 +82,7 @@ export function StudioEvalsDatasetList({ agentId, caseFiles, runs }: { agentId: 
             </thead>
             <tbody>
               {rows.map(file => (
-                <StudioEvalsDatasetRow file={file} key={file.file} latestRun={latestRun} onOpen={() => void navigate(studioEvalDatasetPath(agentId, file.file))} runsKnown={runs !== null} />
+                <StudioEvalsDatasetRow file={file} key={file.file} onOpen={() => void navigate(studioEvalDatasetPath(agentId, file.file))} results={results} />
               ))}
               {visible.length === 0 && <tr><td colSpan={3}><StudioEvalsEmpty title="没有匹配的数据集" /></td></tr>}
             </tbody>

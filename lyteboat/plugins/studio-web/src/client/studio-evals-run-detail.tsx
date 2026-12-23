@@ -12,7 +12,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import type { StudioEvalRun, StudioEvalRunDetail } from '@lyteboat/contracts/studio'
 import { studioApi, studioErrorMessage } from './studio-api-client.ts'
 import { canRunStudioEvals, useStudioAuth } from './studio-auth-context.tsx'
-import { useStudioReading } from './studio-call-state.ts'
+import { useStudioPolling, useStudioReading } from './studio-call-state.ts'
 import { downloadStudioFile } from './studio-code-body.tsx'
 import { useStudioAlert, useStudioConfirm } from './studio-confirm-dialog.tsx'
 import { useStudioEvalsAgent } from './studio-evals-agent-scope.tsx'
@@ -34,11 +34,7 @@ function useStudioEvalRunDetail(runId: string): { detail: StudioEvalRunDetail | 
   const sawRunning = useRef(false)
   const status = detail?.run.status
 
-  useEffect(() => {
-    if (status !== 'running') return undefined
-    const timer = window.setInterval(() => void reload(), STUDIO_EVAL_RUN_POLL_MS)
-    return () => window.clearInterval(timer)
-  }, [status, reload])
+  useStudioPolling(status === 'running', reload, STUDIO_EVAL_RUN_POLL_MS)
 
   useEffect(() => {
     if (status === 'running') sawRunning.current = true

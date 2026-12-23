@@ -73,6 +73,17 @@ export function studioEvalLatestFullRun(runs: readonly StudioEvalRun[]): StudioE
   return runs.find(run => run.caseIds === undefined && studioEvalRunWritten(run))
 }
 
+/**
+ * The share of a file's cases that passed in a run.
+ * @param results - the run's cases, of every file.
+ * @returns null when the run had none of the file's cases.
+ */
+export function studioEvalFilePassRate(file: StudioEvalCaseFile, results: readonly StudioEvalCaseResult[]): number | null {
+  const ids = new Set(file.cases.map(({ id }) => id))
+  const own = results.filter(result => ids.has(result.caseId))
+  return own.length === 0 ? null : own.filter(result => result.pass).length / own.length
+}
+
 /** How many of a case's turns passed. */
 export function studioEvalPassedTurns(result: StudioEvalCaseResult): number {
   return result.turns.filter(turn => turn.pass).length

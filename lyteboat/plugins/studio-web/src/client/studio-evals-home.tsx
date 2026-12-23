@@ -22,10 +22,11 @@ type StudioEvalsHomeTab = 'cases' | 'runs'
 const STUDIO_EVALS_TAB_PATHS: Readonly<Record<StudioEvalsHomeTab, string>> = { cases: 'datasets', runs: 'runs' }
 
 function StudioEvalsTabBar({ tab, onNewRun }: { tab: StudioEvalsHomeTab; onNewRun(): void }) {
-  const { agentId, caseFiles, runs, reloadCases, reloadRuns } = useStudioEvalsAgent()
+  const { agentId, caseFiles, casesError, runs, reloadCases, reloadRuns } = useStudioEvalsAgent()
   const { user } = useStudioAuth()
   const [refreshing, setRefreshing] = useState(false)
   const hasCases = caseFiles?.some(file => file.cases.length > 0) ?? false
+  const newRunHint = hasCases ? '新建一次评测运行' : caseFiles !== null ? '先写一个用例文件' : casesError === null ? '正在读取用例文件' : `用例文件读不到：${casesError}`
   const tabs: readonly { id: StudioEvalsHomeTab; label: string; count: number | undefined }[] = [
     { id: 'cases', label: '数据集', count: caseFiles?.length },
     { id: 'runs', label: '运行记录', count: runs?.length },
@@ -50,7 +51,7 @@ function StudioEvalsTabBar({ tab, onNewRun }: { tab: StudioEvalsHomeTab; onNewRu
       <div className="evals-subtab-actions">
         <button aria-label="刷新" className="btn btn-sm" disabled={refreshing} onClick={() => void refresh()} title="刷新" type="button"><RefreshIcon /></button>
         {canRunStudioEvals(user?.role) && tab === 'runs' && (
-          <button className="btn btn-sm btn-accent" disabled={!hasCases} onClick={onNewRun} title={hasCases ? '新建一次评测运行' : '先写一个用例文件'} type="button"><PlusIcon /> 新建运行</button>
+          <button className="btn btn-sm btn-accent" disabled={!hasCases} onClick={onNewRun} title={newRunHint} type="button"><PlusIcon /> 新建运行</button>
         )}
       </div>
     </div>

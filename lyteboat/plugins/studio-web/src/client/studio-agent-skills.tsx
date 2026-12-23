@@ -34,7 +34,7 @@ interface StudioSkillHotFix {
   sha256: string
 }
 
-const STUDIO_SKILL_CHANGED_SINCE_READ = '文件在你打开之后被改过，请重新加载后再改。'
+const STUDIO_SKILL_CHANGED_SINCE_READ = '文件打开之后被改过，没有保存。先复制改动，取消后再编辑，就是新的文件。'
 
 /** What a hot-fix of this skill starts from; null when it has no file to replace. */
 function studioHotFixSource(detail: StudioSkillDetail | null): StudioSkillHotFix | null {
@@ -66,7 +66,7 @@ function StudioSkillPane({ agent, skill, hotFix, setHotFix, setFeedback, onSaved
       setReport(await studioApi.diagnoseSkill(agent.id, name))
       setTab('diagnostics')
     } catch (error: unknown) {
-      setFeedback({ text: studioErrorMessage(error), failed: true })
+      setFeedback({ text: `技能 ${name} 诊断失败：${studioErrorMessage(error)}`, failed: true })
     } finally {
       setDiagnosing(false)
     }
@@ -82,12 +82,18 @@ function StudioSkillPane({ agent, skill, hotFix, setHotFix, setFeedback, onSaved
     try {
       const answer = await studioApi.updateSkill(agent.id, name, { file: draft }, sha256)
       detail.setAnswer(answer.skill)
+      // The checks were made on the file just replaced.
+      setReport(null)
+      setTab('skill')
       // Another skill may be open, or being edited, by the time the save is done.
       setHotFix(current => current?.name === name ? null : current)
       setFeedback({ text: `已保存技能 ${answer.skill.name}`, failed: false })
       onSaved(answer.skill)
     } catch (error: unknown) {
-      setFeedback({ text: studioErrorCode(error) === 'precondition_failed' ? STUDIO_SKILL_CHANGED_SINCE_READ : studioErrorMessage(error), failed: true })
+      const changed = studioErrorCode(error) === 'precondition_failed'
+      setFeedback({ text: `技能 ${name}：${changed ? STUDIO_SKILL_CHANGED_SINCE_READ : studioErrorMessage(error)}`, failed: true })
+      // The draft stays in the editor; the next edit starts from the file as it is now. Unread, it starts from the old one and is refused again.
+      if (changed) await studioApi.skill(agent.id, name).then(detail.setAnswer, () => undefined)
     } finally {
       setSaving(false)
     }

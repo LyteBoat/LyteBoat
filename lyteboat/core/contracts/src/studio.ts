@@ -140,7 +140,7 @@ export type StudioAgent = {
 }
 
 /**
- * Where an agent keeps the card components the Studio's test window draws
+ * Where an agent keeps the card components the Studio's chat dock draws
  * beside the default catalog, relative to its directory: a browser ES module
  * whose default export maps a component type to a function that draws it.
  */
@@ -237,7 +237,7 @@ export const studioSkillUpdateRequestSchema: z.ZodType<StudioSkillUpdateRequest>
 })
 
 /**
- * `POST agents/:id/chat` (editors): one message from the test window. The
+ * `POST agents/:id/chat` (editors): one message from the chat dock. The
  * answer is the turn as `/chat`'s enterprise event stream; the session is
  * owned by the editor's account as an operator.
  */
@@ -409,7 +409,10 @@ export type StudioFleetAgentTurns = {
   skills: StudioFleetSkillTurns[]
 }
 
-/** `GET dashboard/overview?from=&to=` (days, both included): every agent the catalog serves, the busiest first. */
+/** The longest range of days the fleet overview covers. */
+export const STUDIO_FLEET_OVERVIEW_MAX_DAYS = 366
+
+/** `GET dashboard/overview?from=&to=` (days, both included, at most {@link STUDIO_FLEET_OVERVIEW_MAX_DAYS}): every agent the catalog serves, the busiest first. */
 export type StudioFleetOverview = {
   fromDay: string
   toDay: string

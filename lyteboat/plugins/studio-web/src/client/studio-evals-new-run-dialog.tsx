@@ -24,7 +24,9 @@ export function StudioEvalsNewRunDialog({ agentId, runs, onClose, onStarted }: {
 }) {
   const recorded = useMemo(() => runs.filter(run => run.mode === 'real' && studioEvalRunWritten(run)), [runs])
   const [mode, setMode] = useState<StudioEvalRunRequest['mode']>('real')
-  const [from, setFrom] = useState(recorded[0]?.runId ?? '')
+  const [picked, setPicked] = useState('')
+  // The runs may be read, or finish, while the dialog is open.
+  const from = recorded.some(run => run.runId === picked) ? picked : recorded[0]?.runId ?? ''
   const [launching, setLaunching] = useState(false)
   const [refusal, setRefusal] = useState<string | null>(null)
 
@@ -63,7 +65,7 @@ export function StudioEvalsNewRunDialog({ agentId, runs, onClose, onStarted }: {
       {mode === 'replay' && (
         <div className="evals-field">
           <span className="evals-field-label">重放来源</span>
-          <select aria-label="重放来源" className="evals-select" disabled={recorded.length === 0} onChange={event => setFrom(event.target.value)} value={from}>
+          <select aria-label="重放来源" className="evals-select" disabled={recorded.length === 0} onChange={event => setPicked(event.target.value)} value={from}>
             {recorded.length === 0 && <option value="">没有可以重放的真实运行</option>}
             {recorded.map(run => (
               <option key={run.runId} value={run.runId}>{run.runId} · 通过 {run.cases.passed} / {run.cases.total ?? 0} · {formatStudioEvalAge(run.startedAt)}</option>

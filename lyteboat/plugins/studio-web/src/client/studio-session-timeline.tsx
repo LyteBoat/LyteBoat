@@ -1,8 +1,8 @@
 /**
  * A session's timeline: one line per row (who, what, whether it needs a look,
  * when), a rule where a new turn begins, and the row's detail under it once
- * opened. Skill activations, side model calls, and compaction markers are rows
- * only lyteboat has. A linked turn is scrolled to and marked.
+ * opened. Skill activations, side model calls, compaction markers, and the end
+ * of a turn that left nothing else are rows only lyteboat has. A linked turn is scrolled to and marked.
  * @module @lyteboat/studio-web/client/studio-session-timeline
  */
 
@@ -26,6 +26,12 @@ const STUDIO_SESSION_ROLE_LABELS: Record<StudioSessionRow['item']['kind'], strin
   skill: '技能',
   aux: '旁路',
   compaction: '压缩',
+  'turn-end': '结束',
+}
+
+/** Whether a row marks something about the session rather than show what was said or done. */
+function isStudioSessionMarker(kind: StudioSessionRow['item']['kind']): boolean {
+  return kind === 'compaction' || kind === 'turn-end'
 }
 
 /** Who a row is about, as its line and its raw record's caption say it. */
@@ -33,9 +39,9 @@ export function studioSessionRoleLabel({ item }: StudioSessionRow): string {
   return STUDIO_SESSION_ROLE_LABELS[item.kind]
 }
 
-/** Whether a row opens to a detail; a compaction marker says all it knows on its line. */
+/** Whether a row opens to a detail; a marker says all it knows on its line. */
 export function studioSessionRowOpens({ item }: StudioSessionRow): boolean {
-  return item.kind !== 'compaction'
+  return !isStudioSessionMarker(item.kind)
 }
 
 /** A row's line and, for its tooltip, the same in full. */
@@ -50,6 +56,7 @@ function studioSessionRowSummary({ item }: StudioSessionRow): { line: string; fu
       const line = `压缩了 ${String(item.replaced)} 条`
       return { line, full: line }
     }
+    case 'turn-end': return { line: '这一轮没有留下别的记录', full: '这一轮没有留下别的记录' }
   }
 }
 
@@ -60,7 +67,8 @@ function studioSessionDotClass({ item }: StudioSessionRow): string {
     case 'tool': return `tool${item.isError ? ' err' : ''}`
     case 'skill': return 'tool'
     case 'aux': return `tool${item.failure === undefined ? '' : ' err'}`
-    case 'compaction': return 'internal'
+    case 'compaction':
+    case 'turn-end': return 'internal'
   }
 }
 
@@ -80,7 +88,7 @@ function StudioSessionRowLine({ row, notes }: { row: StudioSessionRow; notes: re
     <>
       <span aria-hidden="true" className={`sd-dot ${studioSessionDotClass(row)}`} />
       <span className="sd-role">{studioSessionRoleLabel(row)}</span>
-      <span className={`sd-sum${mono ? ' mono' : ''}${item.kind === 'compaction' ? ' sd-sum-muted' : ''}`} title={full}>
+      <span className={`sd-sum${mono ? ' mono' : ''}${isStudioSessionMarker(item.kind) ? ' sd-sum-muted' : ''}`} title={full}>
         {(item.kind === 'user' || item.kind === 'assistant') && item.imported && <span className="sd-tag" title="来自外部历史，不是本会话里说的">外部历史</span>}
         {line}
       </span>
@@ -103,8 +111,8 @@ function StudioSessionTimelineRow({ row, index, open, linked, traceTemplate, onT
   const notes = studioSessionRowNotes(row)
   // The status cell is one note wide; a row with lyteboat's own notes gives it the room they need.
   const rowClass = `sd-row${notes.some(note => note.lyteboatOnly) || notes.length > 1 ? ' studio-session-noted-row' : ''}`
-  const extra = kind === 'skill' || kind === 'aux' || kind === 'compaction' ? ' studio-session-extra-row' : ''
-  const itemClass = `sd-item${kind === 'compaction' ? ' sd-group' : ''}${open ? ' open' : ''}${linked ? ' deep-linked' : ''}${extra}`
+  const extra = kind === 'skill' || kind === 'aux' || isStudioSessionMarker(kind) ? ' studio-session-extra-row' : ''
+  const itemClass = `sd-item${isStudioSessionMarker(kind) ? ' sd-group' : ''}${open ? ' open' : ''}${linked ? ' deep-linked' : ''}${extra}`
 
   if (!studioSessionRowOpens(row)) {
     return (

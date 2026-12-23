@@ -46,13 +46,13 @@ function StudioAgentContextBar({ agent }: { agent: StudioAgent }) {
 }
 
 function StudioAgentSectionView({ agent, section }: { agent: StudioAgent; section: StudioAgentSection['id'] }) {
-  const { key: locationKey } = useLocation()
+  const { key: locationKey, search } = useLocation()
   switch (section) {
     case 'overview': return <StudioTimeZoneGate><StudioAgentOverview agent={agent} key={agent.id} /></StudioTimeZoneGate>
     case 'skills': return <StudioAgentSkills agent={agent} key={agent.id} />
     case 'tools': return <StudioAgentTools agentId={agent.id} key={agent.id} />
-    // A link into the sessions carries its conditions in the URL, which the list reads as it mounts.
-    case 'sessions': return <StudioAgentSessions agentId={agent.id} key={JSON.stringify([agent.id, locationKey])} />
+    // A link into the sessions carries its conditions in the URL, which the list reads as it mounts; the tab's own link carries none and leaves the list as it is.
+    case 'sessions': return <StudioAgentSessions agentId={agent.id} key={JSON.stringify([agent.id, search === '' ? '' : locationKey])} />
   }
 }
 

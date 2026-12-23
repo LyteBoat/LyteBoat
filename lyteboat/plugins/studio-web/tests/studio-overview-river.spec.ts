@@ -47,6 +47,12 @@ describe('the river\'s rows', () => {
     expect(agent?.skills.at(-1)?.turnCount).toBe(4 + 3)
   })
 
+  test('count 其他 among the seven when some turns had no skill, and order equal counts by name', () => {
+    const [agent] = modelOf([fleetAgent('a', Object.fromEntries([6, 5, 4, 3, 2, 1, 0].map(index => [`skill-${String(index)}`, 1])), 2)]).agents
+
+    expect(agent?.skills.map(skill => [skill.label, skill.turnCount])).toEqual([...[0, 1, 2, 3, 4, 5].map(index => [`skill-${String(index)}`, 1]), ['其他', 3]])
+  })
+
   test('name three skills an agent when there are more than three agents', () => {
     const { agents } = modelOf(['a', 'b', 'c', 'd'].map(agentId => fleetAgent(agentId, eightSkills)))
 
@@ -87,6 +93,27 @@ describe('the river\'s layout', () => {
     })
 
     expect(outputs.every(({ top, room }) => top >= 52 + 256 && room >= 20)).toBe(true)
+  })
+
+  test('has the columns and heights of nano\'s drawing', () => {
+    const seven = Object.fromEntries(Array.from({ length: 7 }, (_, index) => [`skill-${String(index)}`, 1]))
+    const few = studioRiverLayout(modelOf(['a', 'b', 'c'].map(agentId => fleetAgent(agentId, seven))), 1440)
+    const crowded = studioRiverLayout(modelOf(['a', 'b', 'c', 'd'].map(agentId => fleetAgent(agentId, { track: 1000 }))), 1440)
+    const single = studioRiverLayout(modelOf([fleetAgent('a', { track: 5000 })]), 1440)
+
+    expect([few.columns, few.height, few.output.y]).toMatchInlineSnapshot(`
+      [
+        {
+          "agent": 170,
+          "output": 1130,
+          "skill": 440,
+        },
+        568,
+        345,
+      ]
+    `)
+    expect([crowded.agents.map(agent => agent.height), crowded.height]).toEqual([[120, 120, 120, 120], 632])
+    expect(single.height).toBe(416)
   })
 
   test('places an agent without turns, without a band', () => {

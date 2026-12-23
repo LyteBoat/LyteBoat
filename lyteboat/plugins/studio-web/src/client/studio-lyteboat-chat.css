@@ -1,8 +1,8 @@
 /* What only this Studio's dock has. Header: the history menu, left of the new-conversation key. */
-.studio-dock-history { position: relative; }
+/* Placed from the dock, not from its button, so the narrowest dock still shows all of it. */
 .studio-dock-history-menu {
-  top: calc(100% + 4px);
-  right: 0;
+  top: 44px;
+  right: 12px;
   width: 280px;
   max-height: 360px;
   overflow-y: auto;
@@ -128,6 +128,9 @@
   --warn-bg: var(--warn-soft);
   --danger: var(--err);
   --danger-bg: var(--err-soft);
+  --pri-line: var(--line-strong);
+  --alert: var(--warn-ink);
+  --chart-muted: var(--ink-subtle);
 }
 .studio-dock-card-framed {
   padding: 12px;

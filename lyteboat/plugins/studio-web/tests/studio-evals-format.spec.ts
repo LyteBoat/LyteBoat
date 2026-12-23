@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import type { StudioEvalCaseFile, StudioEvalRun } from '@lyteboat/contracts/studio'
 import {
-  formatStudioEvalAge, formatStudioEvalDuration, studioEvalLatestFullRun, studioEvalPassRate, studioEvalRunFiles, studioEvalRunProgress,
+  formatStudioEvalAge, formatStudioEvalDuration, studioEvalFilePassRate, studioEvalLatestFullRun, studioEvalPassRate, studioEvalRunFiles, studioEvalRunProgress,
 } from '../src/client/studio-evals-format.ts'
 
 const NOW = Date.UTC(2026, 0, 31, 12)
@@ -64,4 +64,11 @@ test('the latest full run skips trials and runs without results', () => {
   const full = evalRun({ runId: 'full' })
   expect(studioEvalLatestFullRun([evalRun({ status: 'running' }), evalRun({ caseIds: ['a1'] }), full])).toBe(full)
   expect(studioEvalLatestFullRun([evalRun({ status: 'stopped' })])).toBeUndefined()
+})
+
+test('a file has the pass rate of its own cases, and none when the run had none of them', () => {
+  const results = [['a1', false], ['a2', false], ['b1', true]].map(([caseId, pass]) => ({ caseId: String(caseId), pass: pass === true, turns: [] }))
+  expect(studioEvalFilePassRate(caseFile('evals/a.yml', 'a1', 'a2'), results)).toBe(0)
+  expect(studioEvalFilePassRate(caseFile('evals/b.yml', 'b1', 'b2'), results)).toBe(1)
+  expect(studioEvalFilePassRate(caseFile('evals/new.yml', 'c1'), results)).toBeNull()
 })

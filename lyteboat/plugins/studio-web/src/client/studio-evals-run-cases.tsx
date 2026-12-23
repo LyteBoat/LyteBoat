@@ -65,7 +65,7 @@ function StudioEvalsCaseResultRow({ result, open, onToggle }: { result: StudioEv
   const preview = message === '' ? '（未记录输入）' : message
   return (
     <>
-      <tr className={`clickable${open ? ' row-open' : ''}`} onClick={onToggle}>
+      <tr aria-expanded={open} className={`clickable${open ? ' row-open' : ''}`} onClick={onToggle}>
         <td style={{ textAlign: 'center' }}><span aria-hidden="true" className="evals-expand-arrow">{open ? '▼' : '▶'}</span></td>
         <td className="evals-tbl-cell-trunc"><span className="evals-mono-sm" title={result.caseId}>{result.caseId}</span></td>
         <td><StudioEvalsTurnBadge count={result.turns.length} /></td>

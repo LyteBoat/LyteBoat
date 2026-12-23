@@ -4,14 +4,14 @@
  * `dashboard/agents/:id/runs` (one agent's figures by day, or by hour for a
  * single day), and `dashboard/agents/:id/errored-sessions` (its sessions with
  * an errored turn). A range is two days of the Studio's calendar, both
- * included; an answer is reused for 30 seconds. Test-window turns are not in
+ * included; an answer is reused for 30 seconds. Chat-dock turns are not in
  * the metrics, so they count nowhere here.
  * @module @lyteboat/studio-api/studio-overview-routes
  */
 
 import type { AgentCatalogService } from '@lyteboat/agent-catalog'
 import type { AgentInspectorService } from '@lyteboat/agent-inspector'
-import { STUDIO_AGENT_RUN_MAX_DAYS, type StudioAgentRunOverview, type StudioErroredSessionsAnswer, type StudioFleetOverview } from '@lyteboat/contracts/studio'
+import { STUDIO_AGENT_RUN_MAX_DAYS, STUDIO_FLEET_OVERVIEW_MAX_DAYS, type StudioAgentRunOverview, type StudioErroredSessionsAnswer, type StudioFleetOverview } from '@lyteboat/contracts/studio'
 import type { SessionIndexService } from '@lyteboat/session-index'
 import type { TurnMetricsReaderService } from '@lyteboat/turn-metrics/reader'
 import { studioAgentRunOverview, studioErroredSessions, type StudioAgentRunInventory, type StudioAgentRunTurn } from './studio-agent-runs.ts'
@@ -37,7 +37,6 @@ interface StudioDayRange {
   toDay: string
 }
 
-const FLEET_OVERVIEW_MAX_DAYS = 366
 const ERRORED_SESSIONS_DEFAULT = 5
 const ERRORED_SESSIONS_MAX = 50
 /** dsh's tool that loads a skill; turn metrics leave its calls out, so it has no row. */
@@ -118,7 +117,7 @@ export function studioOverviewRoutes(services: StudioOverviewServices): StudioAp
     {
       method: 'GET', path: 'dashboard/overview', access: 'viewer',
       handle: (call) => {
-        const range = dayRangeOf(call.query, FLEET_OVERVIEW_MAX_DAYS)
+        const range = dayRangeOf(call.query, STUDIO_FLEET_OVERVIEW_MAX_DAYS)
         return fleet.get(`${range.fromDay} ${range.toDay}`, () => fleetOverview(services, range))
       },
     },

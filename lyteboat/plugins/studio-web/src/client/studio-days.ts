@@ -46,8 +46,9 @@ export function studioSpanDays({ fromDay, toDay }: StudioDayRange): number {
   return Math.round((studioDayStart(toDay) - studioDayStart(fromDay)) / DAY_MS) + 1
 }
 
-/** How a range is written: `2026-12-20`, or `12-15 – 12-21`. */
+/** How a range is written: `2026-12-20`, or `12-15 – 12-21`; with the years once it reaches the same day of another one. */
 export function studioDayRangeText({ fromDay, toDay }: StudioDayRange): string {
+  if (studioSpanDays({ fromDay, toDay }) > 365) return `${fromDay} – ${toDay}`
   return fromDay === toDay ? toDay : `${fromDay.slice(5)} – ${toDay.slice(5)}`
 }
 

@@ -1,8 +1,8 @@
 /**
  * How the Sessions pages say a session's facts: its owner (`user:alice`, or
- * `(anonymous)` when no request named one), a message cut to one line, a
- * duration in seconds, and a moment in local time, the way the original
- * Studio says them on its rows and timeline.
+ * `(anonymous)` when no request named one), a message cut to one line, and
+ * a duration in seconds, the way the original Studio says them on its rows and
+ * timeline.
  * @module @lyteboat/studio-web/client/studio-session-format
  */
 

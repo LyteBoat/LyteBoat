@@ -30,6 +30,8 @@ describe('day arithmetic', () => {
   test('a single day is written in full, a longer range without its year', () => {
     expect(studioDayRangeText({ fromDay: '2026-12-20', toDay: '2026-12-20' })).toBe('2026-12-20')
     expect(studioDayRangeText({ fromDay: '2026-12-15', toDay: '2026-12-21' })).toBe('12-15 – 12-21')
+    // A whole year ends on the day it began, so it names its years.
+    expect(studioDayRangeText({ fromDay: '2025-12-10', toDay: '2026-12-10' })).toBe('2025-12-10 – 2026-12-10')
   })
 })
 

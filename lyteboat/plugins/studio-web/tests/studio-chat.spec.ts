@@ -250,7 +250,7 @@ describe('A2UI bindings', () => {
 describe('A2UI colours', () => {
   it('studioA2uiInk and studioA2uiFill keep the written colour in the light theme and compute the dark one from it', () => {
     expect(studioA2uiInk('#1A1A1A')).toBe('light-dark(#1A1A1A, oklch(from #1A1A1A max(l, calc(1 - 0.4 * l)) c h))')
-    expect(studioA2uiFill('#FFF')).toBe('light-dark(#FFF, oklch(from #FFF min(l, calc(1.24 - l + 3 * c)) c h))')
+    expect(studioA2uiFill('#FFF')).toBe('light-dark(#FFF, oklch(from #FFF min(l, max(calc(1.24 - l), min(calc(1.24 - l + 3 * c), calc(2.1 - 2 * l)))) c h))')
   })
 
   it('studioA2uiFill leaves an absent colour, a token, and a gradient as they are', () => {

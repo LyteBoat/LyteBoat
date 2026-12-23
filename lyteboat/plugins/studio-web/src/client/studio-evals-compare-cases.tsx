@@ -111,8 +111,8 @@ function StudioEvalsCompareRow({ row, open, onToggle, read }: {
   const { label, pill } = STUDIO_EVAL_COMPARE_STATUS[row.status]
   return (
     <>
-      <tr className="clickable" onClick={onToggle} style={open ? { background: row.status === 'regressed' ? 'var(--err-soft)' : 'var(--surface-2)' } : undefined}>
-        <td style={{ textAlign: 'center' }}><span className="evals-expand-arrow">{open ? '▼' : '▶'}</span></td>
+      <tr aria-expanded={open} className="clickable" onClick={onToggle} style={open ? { background: row.status === 'regressed' ? 'var(--err-soft)' : 'var(--surface-2)' } : undefined}>
+        <td style={{ textAlign: 'center' }}><span aria-hidden="true" className="evals-expand-arrow">{open ? '▼' : '▶'}</span></td>
         <td className="evals-tbl-cell-trunc" style={{ whiteSpace: 'nowrap' }}><span className="evals-mono-sm" title={row.caseId}>{row.caseId}</span></td>
         <td><StudioEvalsTurnBadge count={row.turnCount} /></td>
         <td>
