@@ -1,4 +1,4 @@
-// The helper's own card component, which the Studio's test window draws.
+// The helper's own card component, which the Studio's chat dock draws.
 export default {
   Badge(props, card) {
     const badge = document.createElement('span')

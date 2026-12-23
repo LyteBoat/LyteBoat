@@ -90,7 +90,7 @@ lyteboat release --agents ./examples/agents --agent finance    # 按基线检查
 lyteboat inspect --agents ./examples/agents --agent finance    # 挂上 agent，打印它由什么组成：工具、技能与检查、用例文件
 lyteboat serve --release ./examples/agents/finance/agent.release.json   # 只服务发布过的那个 agent
 lyteboat studio account add admin --role admin < pw.txt        # Studio 工作台的第一个账户，口令从标准输入读
-lyteboat studio --agents ./examples/agents                     # Studio 工作台：查看 agent，在测试窗里试用
+lyteboat studio --agents ./examples/agents                     # Studio 工作台：查看 agent，在对话栏里试用
 ```
 
 ## 使用
@@ -105,7 +105,7 @@ lyteboat studio --agents ./examples/agents                     # Studio 工作�
 | `lyteboat eval [选项]` | 跑一个 agent 的评测用例并逐轮检查（profile `eval`）；`lyteboat eval compare <前> <后>` 比较两次运行 |
 | `lyteboat release [选项]` | 让一个 agent 过发布闸门，通过就写下它的发布锁 `<agent>/agent.release.json`（profile `eval`，同 `lyteboat eval release`）；`--agents`、`--agent` 必填；通过退出 0，被拒退出 1 并在 stderr 说明是哪一步 |
 | `lyteboat inspect [选项]` | 按业务模式的样子挂上一个 agent，打印它由什么组成：工具（怎样到达模型）、技能及每个技能的检查、评测用例文件（profile `inspect`）；不建 agent 实例，不调模型；挂上退出 0，挂不上退出 1 并说明原因 |
-| `lyteboat studio [选项]` | 启动 Studio 工作台（profile `studio`）：查看 agent；editor 可以在测试窗里和 agent 对话，会话归 editor 的账户（operator），和业务会话存在一起，看板不计入；用自己的账户与角色（admin、editor、viewer）或经授权网关登录；页面在 `/studio/`（登录、agent 雷达、Users、System，agent 工作台的概览、技能、工具、会话，看板，以及在独立窗口 `/studio/evals` 里的评测），API 在 `/api/studio`；`lyteboat studio account add \| set-password \| remove \| list` 管账户，口令从标准输入读；`lyteboat studio --help` |
+| `lyteboat studio [选项]` | 启动 Studio 工作台（profile `studio`）：查看 agent；editor 可以在对话栏里和 agent 对话，会话归 editor 的账户（operator），和业务会话存在一起，概览的数字不计入；用自己的账户与角色（admin、editor、viewer）或经授权网关登录；页面在 `/studio/`：首页是全部 agent 的概览，每个 agent 有概览、技能、工具、会话四个页签，评测在 `/studio/evals`，系统信息和用户角色在右侧抽屉里；API 在 `/api/studio`；`lyteboat studio account add \| set-password \| remove \| list` 管账户，口令从标准输入读；`lyteboat studio --help` |
 | `lyteboat config dump [选项]` | 打印组合后的插件树并退出；`--default` 只看 bundle 层 |
 
 八个命令都接受：
@@ -219,6 +219,7 @@ configDependencies:
 | [发行版](docs/02-distribution.md) | 发行版机制：内核与上游线、同步步骤、改动分类、晋升、各道闸门怎么跑、分支与通道、版本与钉法 |
 | [开发业务 agent](docs/03-agent-development.md) | 业务 agent 开发指南：从零写一个 agent 的目录、组合、技能、工具、策略、卡片、准入、测试与运行 |
 | [参考实现对齐分析](docs/04-reference-alignment.md) | 与参考实现的对齐分析和后续计划：参考实现的哪些能力要引入，怎样在保留 dsh 能力的前提下落到轻舟上 |
+| [Studio 界面规范](docs/05-studio-design.md) | Studio 页面的颜色、字样、间距、组件、抽屉和弹窗、文案，以及怎样同步 lyteboat-nano 的样式 |
 | [兼容性承诺](dsh-compat/COMPAT.md)、[闸门总表](dsh-compat/README.md) | 轻舟对 dsh 插件的承诺，以及证明它的 G1–G6 |
 | [CLAUDE.md](CLAUDE.md) | 在本仓库工作的约定：分层、提交、测试、写作；只管一部分代码的细则在 [`.claude/rules/`](.claude/rules)，打开对应文件时加载；上游同步流程是 [`dsh-sync`](.claude/skills/dsh-sync/SKILL.md) skill |
 | [CHANGELOG](CHANGELOG.md) | 轻舟提供的全部能力；轻舟没有发过版 |
@@ -249,9 +250,9 @@ dsh.upstream.json     所跟踪的 dsh 版本
 | `lyteboat/bundles/eval` | `@lyteboat/eval` | `lyteboat eval` 背后的 bundle：只声明选中的 agent，挂上 session-controller（不带 Web 界面）和 eval-runner，跑完按结果退出 |
 | `lyteboat/bundles/serve` | `@lyteboat/serve` | `lyteboat serve` 背后的服务 bundle：声明 `--agents` 里的全部 agent，挂上 dsh 的 session-controller（不带 Web 界面）、`/chat` 和轮次指标记录器 |
 | `lyteboat/bundles/inspect` | `@lyteboat/inspect` | `lyteboat inspect` 背后的 bundle：带业务底座，按 serve、eval 的样子挂上一个 agent（挂不上就报原因，退出码 1），用 agent-inspector 与评测记录读出它的工具（怎样到达模型）、技能及每个技能的检查、用例文件，打印成文字或一个 JSON 对象（`--result json`）；不建 agent 实例，不调模型 |
-| `lyteboat/bundles/studio` | `@lyteboat/studio` | `lyteboat studio` 背后的 bundle：带业务底座，agent 的工具和技能按 serve 的样子挂上；声明 `--agents` 里的全部 agent（目录变了就重载），挂上 agent-inspector、session-index、轮次指标读取器、评测记录、studio-auth、studio-api 与 studio-web；测试窗经 session-controller 和不开路由的 chat-api 跑会话，不提供 `/chat`、dsh 自己的 `/api` 和 `/api/remote.mux`；它起的评测运行是 `lyteboat eval` 子进程；`account` 子命令管账户 |
+| `lyteboat/bundles/studio` | `@lyteboat/studio` | `lyteboat studio` 背后的 bundle：带业务底座，agent 的工具和技能按 serve 的样子挂上；声明 `--agents` 里的全部 agent（目录变了就重载），挂上 agent-inspector、session-index、轮次指标读取器、评测记录、studio-auth、studio-api 与 studio-web；对话栏经 session-controller 和不开路由的 chat-api 跑会话，不提供 `/chat`、dsh 自己的 `/api` 和 `/api/remote.mux`；它起的评测运行是 `lyteboat eval` 子进程；`account` 子命令管账户 |
 | `lyteboat/plugins/distro` | `@lyteboat/distro` | `lyteboatDistro` 服务：内核来自哪个 dsh 版本、这次构建带了哪些内核扩展 |
-| `lyteboat/plugins/tool-policy` | `@lyteboat/tool-policy` | 工具可见性、状态增量；`./agent` 在 agent 的组合文件里声明策略，`inherited: visible \| hidden` 决定没有声明点名的继承工具是否可见；`visible(scope)` 回答一个新 agent 在某个常驻作用域下、激活之前看得到的工具 |
+| `lyteboat/plugins/tool-policy` | `@lyteboat/tool-policy` | 工具可见性、状态增量；`./agent` 在 agent 的组合文件里声明策略，`inherited: visible \| hidden` 决定没有声明点名的继承工具是否可见；`visible(scope)` 回答一个新 agent 在某个常驻作用域下、激活之前看得到的工具；`foldState(events)` 从一份存下的日志折出会话状态 |
 | `lyteboat/plugins/model-side-call` | `@lyteboat/model-side-call` | 旁路模型调用（技能路由、准入分类）：各自带超时，每次调用在会话里留一条 plugin record 审计记录；在 `maxTokens` 处截断的回答算失败；`reasoningEffort` 配置旁路调用请求的推理强度 |
 | `lyteboat/plugins/request-context` | `@lyteboat/request-context` | 请求上下文：一条人类消息所回应的请求（请求 id、发起者、上下文，准入回复时还有判定）记在它自己的 source 上；`lyteboatRequest` 投影保存会话的上下文和发起者 |
 | `lyteboat/plugins/turn-outcome` | `@lyteboat/turn-outcome` | 轮次结局：`lyteboatTurnOutcomes` 投影从会话日志折出每轮的请求、步数、模型请求、旁路调用、工具调用和结局；`turnOutcome` 服务按轮次或请求 id 读它、等一轮结束，也能折一份存下的日志；`/chat`、评测、轮次指标和会话索引都读它 |
@@ -260,18 +261,18 @@ dsh.upstream.json     所跟踪的 dsh 版本
 | `lyteboat/plugins/a2ui` | `@lyteboat/a2ui` | A2UI 模板引擎、`render_a2ui` 工具、`lyteboatCards` 投影；一个结果可带多张卡，按出卡模式（立即、延迟、延迟丢弃）和正文里的 `[[card:<区域>]]` 标记排进一轮（`liveTurn`，喂这一轮的事件）；`./agent` 在组合文件里挂上这个工具，agent 自己的工具用 `renderCard`、`cardsPresentationMeta`、`cardMarker` 出卡；默认组件目录不含业务词汇 |
 | `lyteboat/plugins/history-import` | `@lyteboat/history-import` | 外部对话历史的解析；`/chat` 带来的历史按 trace id 去重（`lyteboatTraceIds` 投影），缺的轮次各排成一个 turn，在 `lyteboat/intake` 上照录回答 |
 | `lyteboat/plugins/agent-inspector` | `@lyteboat/agent-inspector` | 查看一个 agent 由什么组成，不建 agent 实例、不写盘：从它的常驻作用域读出工具（怎样到达模型、哪些技能要求它）、技能与路由方式，以及每个技能的确定性检查；Studio 和 `lyteboat inspect` 用它 |
-| `lyteboat/plugins/session-index` | `@lyteboat/session-index` | 只读地列出、查找一个 agent 存下的会话（按它的工作目录，不拿写所有权），把一个会话折成时间线或原样读出；Studio 的会话页用它 |
-| `lyteboat/plugins/turn-metrics` | `@lyteboat/turn-metrics` | 轮次指标：记录器（serve 挂）每轮结束后按这轮的结局往 `$LYTEBOAT_HOME/run-metrics/<日期>.jsonl` 追加一行，并写正在运行的轮次的心跳，不进模型请求也不进会话日志；读取器（`./reader`）给 Studio 的看板用 |
+| `lyteboat/plugins/session-index` | `@lyteboat/session-index` | 只读地列出、查找一个 agent 存下的会话（按它的工作目录，不拿写所有权），可以只要有出错或被拦截的轮的会话；把一个会话折成时间线和工具累积的状态，或原样读出；一轮算不算出错、没跑完、被拦截，由它的 `turnStatusOf` 判定；Studio 的会话页和概览用它 |
+| `lyteboat/plugins/turn-metrics` | `@lyteboat/turn-metrics` | 轮次指标：记录器（serve 挂）每轮结束后按这轮的结局往 `$LYTEBOAT_HOME/run-metrics/<日期>.jsonl` 追加一行，并写正在运行的轮次的心跳，不进模型请求也不进会话日志；读取器（`./reader`）给 Studio 的概览用 |
 | `lyteboat/plugins/agent-catalog` | `@lyteboat/agent-catalog` | agent 目录：扫描 agent 根目录，把每个 agent 声明成 dsh preset（没有 `agent.cordis.yml` 的 agent 跑它的 `lib/agent.js`，名字取 `agentName`），给出它的工作目录，报告挂载失败的 agent；`reload()` 按根目录现在的内容重新声明，`watch` 时目录一变就自动重载 |
 | `lyteboat/plugins/agent-definition` | `@lyteboat/agent-definition` | 业务 agent 的唯一声明 `lyteboatAgentDef({…})`：身份、人设、技能目录、技能路由、工具策略、模型请求参数、工具、准入、`render_a2ui` 工具、事件监听；它就是 agent 目录里的那一行，挂载时逐项交给负责它的宿主服务 |
-| `lyteboat/plugins/chat-api` | `@lyteboat/chat-api` | `/chat`：业务调用方的入口。消息经 dsh 的 session-controller 进会话，请求（owner、trace id、上下文）记在人类消息上，请求带的外部历史先排进会话；回答是一个 JSON 或 enterprise 事件流，卡片放在正文标记处；共享密钥鉴权、会话归属、重复 `message_id` 检查、断连取消；agent 行可以登记帧装饰器给帧加字段；`routes: false` 时不开路由，只给 Studio 的测试窗答题 |
+| `lyteboat/plugins/chat-api` | `@lyteboat/chat-api` | `/chat`：业务调用方的入口。消息经 dsh 的 session-controller 进会话，请求（owner、trace id、上下文）记在人类消息上，请求带的外部历史先排进会话；回答是一个 JSON 或 enterprise 事件流，卡片放在正文标记处；共享密钥鉴权、会话归属、重复 `message_id` 检查、断连取消；agent 行可以登记帧装饰器给帧加字段；`routes: false` 时不开路由，只给 Studio 的对话栏答题 |
 | `lyteboat/plugins/eval-runner` | `@lyteboat/eval-runner` | 评测：读用例（YAML，严格校验），每个用例一个新会话、逐轮经 session-controller 提交，从会话日志读出每轮的表现并检查；real 模式录下会话，replay 模式不调模型、按录音回放；写出运行结果与报告，比较两次运行；`./records` 给 Studio 读磁盘上的运行与用例文件 |
 | `lyteboat/plugins/studio-auth` | `@lyteboat/studio-auth` | Studio 的登录：运维用命令建的账户（scrypt 口令）、admin/editor/viewer 角色授予（不能改自己的角色，至少留一个 admin）、签名令牌、网关模式（共享密钥头加用户 id 头）、登录限流（同一用户名与来源连续 5 次失败，锁 30 秒）；`./accounts` 给账户命令用 |
-| `lyteboat/plugins/studio-web` | `@lyteboat/studio-web` | Studio 的页面：按原 Studio 移植的 React 单页应用（`src/client`，数据从 `/api/studio` 取），有 agent 雷达、agent 工作台（概览、技能、工具、会话）、看板和评测窗口；右栏是测试窗：流式显示思考、工具调用、正文和 A2UI 卡片，默认 16 种以外的组件由 agent 的 `web/card-components.js` 画（没有就是灰色占位框，这个文件在 `/studio/agents/<id>/card-components.js` 免登录提供），每条回答下有技能、结局、用时和「看过程」，点开就是会话页里的那一轮；`pnpm run build` 用 Vite 构建到 `lib/web`，在 `/studio` 下以严格的 CSP 提供 |
-| `lyteboat/plugins/studio-api` | `@lyteboat/studio-api` | Studio 的 HTTP API，挂在宿主 web server 的 `/api/studio`：Host 允许名单、按角色检查、请求体按 contracts 的 schema 严格校验；供登录、用户与角色、系统信息、agent 雷达（带卡片组件模块的内容哈希）与工作台、会话、看板和评测（运行是 `lyteboat eval` 子进程）使用，admin 能热修已有技能的 SKILL.md；editor 经 `POST agents/:id/chat` 在测试窗里发消息，回答是 `/chat` 的 enterprise 事件流；每次改动和每条测试消息写进审计日志 |
+| `lyteboat/plugins/studio-web` | `@lyteboat/studio-web` | Studio 的页面：按 lyteboat-nano 的界面重做的 React 单页应用（`src/client`，数据从 `/api/studio` 取），顶栏有「概览」「轻舟」「评测」「山海图」四项。「概览」画出全部 agent 在所选日子里的轮次和技能，「轻舟」下每个 agent 有概览、技能、工具、会话，「评测」有数据集、用例、运行和对比，「山海图」还是占位页；系统信息和用户角色在右侧抽屉里；深色和浅色两套主题，默认深色，规则见 [Studio 界面规范](docs/05-studio-design.md)。agent 各页的右边是对话栏：流式显示思考、工具调用、正文和 A2UI 卡片，默认 16 种以外的组件由 agent 的 `web/card-components.js` 画（没有就是灰色占位框，这个文件在 `/studio/agents/<id>/card-components.js` 免登录提供），每条回答下有技能、结局、用时和「看过程」，点开就是会话页里的那一轮；`pnpm run build` 用 Vite 构建到 `lib/web`，在 `/studio` 下以严格的 CSP 提供 |
+| `lyteboat/plugins/studio-api` | `@lyteboat/studio-api` | Studio 的 HTTP API，挂在宿主 web server 的 `/api/studio`：Host 允许名单、按角色检查、请求体按 contracts 的 schema 严格校验；供登录、用户与角色、系统信息、agent 列表（带卡片组件模块的内容哈希）与工作台、会话、概览和评测（运行是 `lyteboat eval` 子进程）使用；概览的天按 `timeZone` 配置的时区算，默认 `Asia/Shanghai`，admin 能热修已有技能的 SKILL.md；editor 经 `POST agents/:id/chat` 在对话栏里发消息，回答是 `/chat` 的 enterprise 事件流；每次改动和每条测试消息写进审计日志 |
 | `lyteboat/core/contracts` | `@lyteboat/contracts` | 轻舟在 dsh 接缝上的声明：工具与技能元数据、内核的 `lyteboat/*` 事件（再导出）、日志节点、投影键、提示词顺序、`LyteboatDistro`，以及所声明 JSON 类型的 zod schema；`./studio` 是 Studio API 的请求与回答类型，`./cli` 是 `lyteboat inspect --result json` 输出的类型与 schema，以及模式 runner 的 id 表 |
 | `examples/agents/finance` | `@lyteboat/agent-finance` | 金融智能体：刻意做到最小的示例业务 agent，只用公开理财常识。资产总览、按「100 减年龄」的配置诊断（两张卡）、三个概念的投资者教育，三个路由技能；每轮第一步先准入（未授权出门槛卡、范围外拒识、投教与寒暄放行），客户由请求上下文指明 |
-| `lyteboat/test-support/testkit` | `@lyteboat/testkit` | 测试支撑：单元宿主（dsh 服务、内核的 agent loop）与 `MockAdapter`、进程内组合启动（评测、inspect 这类跑到退出，serve、Studio 这类边跑边测）、每个测试文件的临时 home 与工作区、会话日志读取与重开检查、JSON Lines 文件读取、脚本化模型、`/chat` 与 Studio 测试窗的测试客户端、启动器进程 |
+| `lyteboat/test-support/testkit` | `@lyteboat/testkit` | 测试支撑：单元宿主（dsh 服务、内核的 agent loop）与 `MockAdapter`、进程内组合启动（评测、inspect 这类跑到退出，serve、Studio 这类边跑边测）、每个测试文件的临时 home 与工作区、会话日志读取与重开检查、JSON Lines 文件读取、脚本化模型、`/chat` 与 Studio 对话栏的测试客户端、启动器进程 |
 
 ## 开发
 

@@ -2,13 +2,17 @@
  * @lyteboat/session-index — an agent's stored sessions, read for the Studio:
  * the sessions of the agent's working directory whose requests name no other
  * agent, newest first, a page at a time within a time window and optionally
- * of one owner (only end users' and operators' sessions are listed: an eval
- * run, owner kind `system`, is not, nor a session no request owns); a bounded
- * search (the 500 newest sessions of the window) by session id, human message,
- * or trace id; one session folded into its timeline; and one session as
- * stored. Everything is read through `sessionPersistence` with read handles,
- * which never take a session's write ownership, so it runs beside the serve
- * process that writes them. A session's fold is cached by its revision, and an
+ * of one owner, or with an errored or intercepted turn (the window then
+ * bounds when that turn started); a bounded search (the 500 newest sessions
+ * the same filters leave) by session id, human message, or trace id; one
+ * session folded into its timeline, with the state its tools accumulated;
+ * and one session as stored. Only end
+ * users' and operators' sessions are listed: an eval run, owner kind
+ * `system`, is not, nor a session no request owns. How a turn counts is one
+ * rule (`turnStatusOf`), which the figures drawn from turn metrics use too.
+ * Everything is read through `sessionPersistence` with read handles, which
+ * never take a session's write ownership, so it runs beside the serve process
+ * that writes them. A session's fold is cached by its revision, and an
  * agent's listing is reused for two seconds.
  * @module @lyteboat/session-index
  */
@@ -25,9 +29,14 @@ import type {
   StudioSessionRaw,
   StudioSessionsAnswer,
   StudioSessionSummary,
+  StudioSessionTurnStatus,
 } from '@lyteboat/contracts/studio'
+import type {} from '@lyteboat/tool-policy'
 import type {} from '@lyteboat/turn-outcome'
 import { foldSession, type SessionSearchFacts } from './session-fold.ts'
+import { sessionTurnStatusOf, type SessionTurn, type SessionTurnFacts, type SessionTurnStatus } from './session-turn-status.ts'
+
+export type { SessionTurnStatus } from './session-turn-status.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -37,11 +46,13 @@ declare module '@deepseek-ai/cordis' {
 
 /** Which sessions a listing or a search covers, and which page of them. */
 export interface SessionIndexQuery {
-  /** Only sessions updated at or after this time (epoch ms). */
+  /** Only sessions updated at or after this time (epoch ms); with `statuses`, sessions whose turn started then. */
   since?: number
-  /** Only sessions updated at or before this time (epoch ms). */
+  /** Only sessions updated at or before this time (epoch ms); with `statuses`, sessions whose turn started then. */
   until?: number
   owner?: LyteboatRequestOwner
+  /** Only sessions with a turn of every one of these statuses; none asked for: every session. */
+  statuses?: readonly StudioSessionTurnStatus[]
   limit: number
   offset: number
 }
@@ -55,6 +66,7 @@ const SESSION_MATCH_SNIPPET_CHARS = 200
 interface IndexedSession {
   summary: StudioSessionSummary
   search: SessionSearchFacts
+  turns: SessionTurn[]
 }
 
 /** One session as stored. */
@@ -64,11 +76,15 @@ interface StoredSession {
   events: readonly SessionEvent[]
 }
 
-function inWindow(summary: StudioSessionSummary, query: SessionIndexQuery): boolean {
-  if (query.since !== undefined && summary.updatedAt < query.since) return false
-  if (query.until !== undefined && summary.updatedAt > query.until) return false
-  const { owner } = query
-  return owner === undefined || (summary.owner?.kind === owner.kind && summary.owner.id === owner.id)
+function inWindow(time: number, { since, until }: SessionIndexQuery): boolean {
+  return (since === undefined || time >= since) && (until === undefined || time <= until)
+}
+
+function isCovered({ summary, turns }: IndexedSession, query: SessionIndexQuery): boolean {
+  const { owner, statuses = [] } = query
+  if (owner !== undefined && (summary.owner?.kind !== owner.kind || summary.owner.id !== owner.id)) return false
+  if (statuses.length === 0) return inWindow(summary.updatedAt, query)
+  return statuses.every(status => turns.some(turn => turn[status] && inWindow(turn.startedAt, query)))
 }
 
 function matchOf(session: IndexedSession, text: string): Pick<StudioSessionMatch, 'matchKind' | 'matchedSnippet'> | undefined {
@@ -84,7 +100,7 @@ function matchOf(session: IndexedSession, text: string): Pick<StudioSessionMatch
 
 /** Host service: an agent's stored sessions, read only. */
 export class SessionIndexService extends Service {
-  static inject = ['sessionPersistence', 'agentCatalog', 'turnOutcome']
+  static inject = ['sessionPersistence', 'agentCatalog', 'turnOutcome', 'toolPolicy']
 
   private readonly folds = new Map<string, { revision: SessionPersistenceRevision; session: IndexedSession }>()
   private readonly listings = new Map<string, { at: number; sessions: IndexedSession[] }>()
@@ -96,13 +112,13 @@ export class SessionIndexService extends Service {
   /**
    * A page of an agent's sessions, newest first.
    * @param agentId - an agent the catalog serves.
-   * @param query - the window, the owner, and the page.
+   * @param query - the window, the owner, the turn statuses, and the page.
    * @returns undefined for an unknown agent.
    */
   async list(agentId: string, query: SessionIndexQuery): Promise<StudioSessionsAnswer | undefined> {
     const sessions = await this.sessionsOf(agentId)
     if (sessions === undefined) return undefined
-    const shown = sessions.filter(session => inWindow(session.summary, query))
+    const shown = sessions.filter(session => isCovered(session, query))
     return {
       sessions: shown.slice(query.offset, query.offset + query.limit).map(session => session.summary),
       total: shown.length,
@@ -115,14 +131,14 @@ export class SessionIndexService extends Service {
    * (case-insensitively), among the newest {@link SESSION_FIND_CANDIDATES} of the window.
    * @param agentId - an agent the catalog serves.
    * @param text - what to look for.
-   * @param query - the window, the owner, and the page.
+   * @param query - the window, the owner, the turn statuses, and the page.
    * @returns undefined for an unknown agent.
    */
   async find(agentId: string, text: string, query: SessionIndexQuery): Promise<StudioSessionFindAnswer | undefined> {
     const sessions = await this.sessionsOf(agentId)
     if (sessions === undefined) return undefined
     const matches: StudioSessionMatch[] = []
-    for (const session of sessions.filter(candidate => inWindow(candidate.summary, query)).slice(0, SESSION_FIND_CANDIDATES)) {
+    for (const session of sessions.filter(candidate => isCovered(candidate, query)).slice(0, SESSION_FIND_CANDIDATES)) {
       const match = matchOf(session, text)
       if (match !== undefined) matches.push({ ...session.summary, ...match })
     }
@@ -139,7 +155,7 @@ export class SessionIndexService extends Service {
     const stored = await this.storedOf(agentId, sessionId)
     if (stored === undefined) return undefined
     const folded = this.fold(stored)
-    return this.belongs(folded, agentId) ? { summary: folded.summary, items: folded.items } : undefined
+    return this.belongs(folded, agentId) ? { summary: folded.summary, items: folded.items, state: this.stateOf(stored) } : undefined
   }
 
   /**
@@ -156,9 +172,27 @@ export class SessionIndexService extends Service {
     return { header: stored.header as unknown as JsonValue, inheritedEventCount: stored.inheritedEventCount, events: stored.events as unknown as JsonValue[] }
   }
 
+  /**
+   * How an ended turn counts for the Studio, by the rule the `statuses` filter uses.
+   * @param turn - its outcome kind and tool calls, as its metric line has them.
+   */
+  turnStatusOf(turn: SessionTurnFacts): SessionTurnStatus {
+    return sessionTurnStatusOf(turn)
+  }
+
   /** One stored session folded, its turns' outcomes as the turn outcome folds the same log. */
   private fold(stored: StoredSession): ReturnType<typeof foldSession> {
     return foldSession(stored.header, stored.inheritedEventCount, stored.events, this.ctx.turnOutcome.fold(stored.inheritedEventCount, stored.events))
+  }
+
+  /** The session's accumulated tool state; a log whose state cannot be folded is still shown, without one. */
+  private stateOf(stored: StoredSession): StudioSessionDetail['state'] {
+    try {
+      return this.ctx.toolPolicy.foldState(stored.events)
+    } catch (error: unknown) {
+      this.ctx.logger.warn(`lyteboat session index: no state for ${stored.header.id}: ${error instanceof Error ? error.message : String(error)}`)
+      return {}
+    }
   }
 
   /**
@@ -202,8 +236,8 @@ export class SessionIndexService extends Service {
     if (cached?.revision === snapshot.revision) return cached.session
     const stored = await this.read(snapshot.header.id)
     if (stored === undefined) return undefined
-    const { summary, search } = this.fold(stored)
-    const session = { summary, search }
+    const { summary, search, turns } = this.fold(stored)
+    const session = { summary, search, turns }
     this.folds.set(snapshot.header.id, { revision: snapshot.revision, session })
     return session
   }

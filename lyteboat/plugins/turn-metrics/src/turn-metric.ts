@@ -2,7 +2,7 @@
  * One turn's metric line, from the turn's outcome (`ctx.turnOutcome`) and the
  * skills the recorder saw active while the turn ran: the counts and timings as
  * the outcome folds them, the tool calls without dsh's `skill` tool (a skill
- * load is routing, not work the dashboard counts), and the outcome kind.
+ * load is routing, not work the overview counts), and the outcome kind.
  * @module @lyteboat/turn-metrics/turn-metric
  */
 

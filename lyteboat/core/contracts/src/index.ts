@@ -250,7 +250,7 @@ export const lyteboatIntakeVerdictSchema: z.ZodType<LyteboatIntakeVerdict> = z.o
 /**
  * Who a request comes from: `user`, an end user the caller names (`/chat`'s
  * `user_id`); `operator`, a person at a lyteboat surface (a Studio account
- * in the test window); `system`, lyteboat itself (an eval run). Only the
+ * in the chat dock); `system`, lyteboat itself (an eval run). Only the
  * owner who started a session can continue it: a `user` over `/chat`, an
  * `operator` in the Studio. Not dsh's `source.kind: 'user'`,
  * which says a human message came from the conversation's human side, whoever
@@ -609,7 +609,7 @@ export const lyteboatTurnOutcomesStateSchema: z.ZodType<LyteboatTurnOutcomesStat
   turns: z.array(lyteboatTurnOutcomeSchema),
 })
 
-/** The events of a `/chat` enterprise stream (AGUI envelopes); the Studio's test window reads the same stream. */
+/** The events of a `/chat` enterprise stream (AGUI envelopes); the Studio's chat dock reads the same stream. */
 export type ChatEnterpriseEvent =
   | 'run_started'
   | 'reasoning_start'
@@ -650,7 +650,7 @@ export interface ChatEnterpriseFrame {
  * One turn a service ran, as its turn-metrics recorder appends it to
  * `$LYTEBOAT_HOME/run-metrics/<YYYY-MM-DD>.jsonl` (the UTC day the turn
  * started), one line each, after the turn's `turn/end`. It carries counts and
- * timings, no message text: the Studio's dashboard reads it.
+ * timings, no message text: the Studio's overview reads it.
  */
 export type LyteboatTurnMetric = {
   agentId: string

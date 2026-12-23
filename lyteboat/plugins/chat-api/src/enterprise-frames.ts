@@ -16,7 +16,7 @@ export interface ChatFrameContext {
   agentId: string
   sessionId: string
   messageId: string
-  /** Who the request speaks for: an end user over `/chat`, a Studio account in the test window. */
+  /** Who the request speaks for: an end user over `/chat`, a Studio account in the chat dock. */
   owner: LyteboatRequestOwner
 }
 

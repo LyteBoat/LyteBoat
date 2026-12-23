@@ -1,0 +1,15 @@
+/* The skills and tools pages: what only this Studio shows there. */
+.studio-skill-routing {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 0 16px 8px var(--page-pad);
+  overflow: hidden;
+  color: var(--ink-subtle);
+  font-size: var(--fs-xs);
+  line-height: var(--lh-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Many required tools scroll here rather than push SKILL.md off the page. */
+.studio-skill-facts { flex-shrink: 0; max-height: 30vh; overflow: auto; }
+.sys-kv-table .studio-skill-metadata-problem > td:last-child { color: var(--err); }

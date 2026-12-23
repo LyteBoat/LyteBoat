@@ -72,7 +72,7 @@ const ACCOUNT_HINT = 'lyteboat studio account add <username> --role admin < pass
 function command(): Command {
   return new Command()
     .name('lyteboat studio')
-    .description('Serve the Studio workshop for the agents of the --agents directories: sign-in and roles, the agent radar, the System page; Studio inspects agents and never runs a session.')
+    .description('Serve the Studio workshop for the agents of the --agents directories: the overview of their turns, one agent at a time with its skills, tools, and sessions, a chat dock, evals, and the user roles.')
     .helpOption('-h, --help', 'show this help')
     .enablePositionalOptions()
     .option('--agents <dir>', 'a directory of agents to inspect (repeatable); a change under it reloads the agents', collect)

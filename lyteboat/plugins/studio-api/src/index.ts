@@ -10,8 +10,9 @@
  * included. Changes made through the API are appended to the Studio's audit
  * log. The API reads the agents from `agentCatalog` and `agentInspector`,
  * their sessions from `sessionIndex`, serve's run metrics from
- * `turnMetricsReader`, and the eval runs and case files from `evalRecords`.
- * The one session an editor makes is a test-window session: while `chatApi`
+ * `turnMetricsReader`, and the eval runs and case files from `evalRecords`. A
+ * day in a query or an answer is a calendar day of the configured `timeZone`.
+ * The one session an editor makes is a test chat: while `chatApi`
  * is mounted, `POST agents/:id/chat` answers through it under the editor's
  * account as an operator, and a Studio without it has no such route; dsh's
  * own `/api` (the client connection) answers 404 here, since the Studio's
@@ -39,10 +40,12 @@ import { studioAgentRoutes } from './studio-agent-routes.ts'
 import { StudioApiRouter } from './studio-api-router.ts'
 import { StudioAudit } from './studio-audit.ts'
 import { studioAuthRoutes } from './studio-auth-routes.ts'
+import { StudioCalendar } from './studio-calendar.ts'
 import { studioChatRoutes } from './studio-chat-routes.ts'
 import { studioDashboardRoutes } from './studio-dashboard-routes.ts'
 import { StudioEvalJobs } from './studio-eval-jobs.ts'
 import { studioEvalRoutes } from './studio-eval-routes.ts'
+import { studioOverviewRoutes } from './studio-overview-routes.ts'
 import { studioSessionRoutes } from './studio-session-routes.ts'
 import { studioSystemRoutes } from './studio-system-routes.ts'
 import { studioWorkspaceRoutes } from './studio-workspace-routes.ts'
@@ -61,6 +64,8 @@ export interface StudioApiConfig {
   lyteboatVersion?: string
   /** The tracing UI's URL for one trace, with `{trace_id}` where the id goes. */
   traceLinkTemplate?: string
+  /** The IANA time zone the overview's days are counted in; default `Asia/Shanghai`. */
+  timeZone?: string
   /** Environment variables the System page masks whatever their names; an eval process does not inherit them. */
   maskedEnv?: string[]
   maxBodyBytes?: number
@@ -68,7 +73,9 @@ export interface StudioApiConfig {
   lyteboatBin?: string
 }
 
-const STUDIO_API_CONFIG_KEYS = new Set(['dir', 'trustedHosts', 'agentRoots', 'lyteboatVersion', 'traceLinkTemplate', 'maskedEnv', 'maxBodyBytes', 'lyteboatBin'])
+const STUDIO_API_CONFIG_KEYS = new Set(['dir', 'trustedHosts', 'agentRoots', 'lyteboatVersion', 'traceLinkTemplate', 'timeZone', 'maskedEnv', 'maxBodyBytes', 'lyteboatBin'])
+
+const STUDIO_DEFAULT_TIME_ZONE = 'Asia/Shanghai'
 
 /** An eval process's environment: the Studio's own, without the secrets it masks, in the Studio's lyteboat home. */
 function studioEvalEnv(masked: readonly string[]): NodeJS.ProcessEnv {
@@ -86,6 +93,7 @@ export default class StudioApiRoutes {
     agentRoots: z.array(z.string()).default([]),
     lyteboatVersion: z.string(),
     traceLinkTemplate: z.string(),
+    timeZone: z.string().default(STUDIO_DEFAULT_TIME_ZONE),
     maskedEnv: z.array(z.string()).default([]),
     maxBodyBytes: z.natural().default(1024 * 1024),
     lyteboatBin: z.string(),
@@ -95,7 +103,7 @@ export default class StudioApiRoutes {
    * Register `/api/studio` on the web server.
    * @param ctx - plugin context carrying the web server, studioAuth, the agent catalog, inspector, and session index, the turn-metrics reader, the eval records, and the distro marker.
    * @param studioApiConfig - the validated config.
-   * @throws when a config key is unknown or the trace link template has no `{trace_id}`.
+   * @throws when a config key is unknown or the trace link template has no `{trace_id}`, or the time zone does not exist.
    */
   constructor(ctx: Context, studioApiConfig: StudioApiConfig) {
     // schemastery passes unknown keys through; a misspelt one must not be ignored.
@@ -104,6 +112,7 @@ export default class StudioApiRoutes {
     if (studioApiConfig.traceLinkTemplate !== undefined && !studioApiConfig.traceLinkTemplate.includes('{trace_id}')) {
       throw new Error('studio-api: traceLinkTemplate must hold {trace_id}, where a session\'s trace id goes')
     }
+    const calendar = new StudioCalendar(studioApiConfig.timeZone ?? STUDIO_DEFAULT_TIME_ZONE)
     const studioDir = studioApiConfig.dir ?? dshHomePath('studio')
     const audit = new StudioAudit(studioDir, message => ctx.logger.warn(message))
     const jobs = new StudioEvalJobs(studioDir, studioApiConfig.lyteboatBin === undefined ? undefined : {
@@ -125,11 +134,12 @@ export default class StudioApiRoutes {
         agentRoots: studioApiConfig.agentRoots ?? [],
         maskedEnv: studioApiConfig.maskedEnv ?? [],
         env: process.env,
-      }), studioApiConfig.traceLinkTemplate),
+      }), { traceLinkTemplate: studioApiConfig.traceLinkTemplate, timeZone: calendar.timeZone }),
       ...studioAgentRoutes(ctx.agentCatalog, audit),
       ...studioWorkspaceRoutes({ catalog: ctx.agentCatalog, inspector: ctx.agentInspector, audit }),
       ...studioSessionRoutes(ctx.sessionIndex),
-      ...studioDashboardRoutes({ catalog: ctx.agentCatalog, inspector: ctx.agentInspector, sessions: ctx.sessionIndex, metrics: ctx.turnMetricsReader, evals: ctx.evalRecords }),
+      ...studioDashboardRoutes({ catalog: ctx.agentCatalog, metrics: ctx.turnMetricsReader }),
+      ...studioOverviewRoutes({ catalog: ctx.agentCatalog, inspector: ctx.agentInspector, sessions: ctx.sessionIndex, metrics: ctx.turnMetricsReader, calendar }),
       ...studioEvalRoutes({ catalog: ctx.agentCatalog, records: ctx.evalRecords, jobs, audit }),
     ])
     ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: STUDIO_API_PREFIX, handler: (request, response) => router.handle(request, response) }), 'studio-api: /api/studio')

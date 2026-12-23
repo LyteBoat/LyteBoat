@@ -71,9 +71,10 @@ export class SessionLogBuilder {
     return this.push({ type: 'user/message', data: createUserMessage({ content: text(`<skill_content name="${name}">body</skill_content>`), source: { kind: 'skill-invocation', name, form: 'instructions' } }), surfaceOp: 'append' })
   }
 
-  assistant(value: string, options: { byAdmission?: boolean; reasoning?: string } = {}): this {
+  /** `calls` are the tool calls the answer makes; dsh reads back a stored `tool/call` only after the answer that made it. */
+  assistant(value: string, options: { byAdmission?: boolean; reasoning?: string; calls?: readonly { id: string; name: string; arguments: string }[] } = {}): this {
     const provider = options.byAdmission === true ? LYTEBOAT_ASSISTANT_PROVIDER : 'mock'
-    const content: ContentBlock[] = [...options.reasoning === undefined ? [] : [{ type: 'reasoning' as const, text: options.reasoning }], ...text(value)]
+    const content: ContentBlock[] = [...options.reasoning === undefined ? [] : [{ type: 'reasoning' as const, text: options.reasoning }], ...text(value), ...(options.calls ?? []).map(call => ({ ...call, type: 'tool-call' as const, id: ToolCallId(call.id) }))]
     const message = createAssistantMessage({ content, source: { provider, model: 'm1' } })
     const stream = options.byAdmission === true ? [] : [{ type: 'text-chunks' as const, time0: this.time - 1, index: 0, dt: [0], texts: [value] }]
     return this.push({

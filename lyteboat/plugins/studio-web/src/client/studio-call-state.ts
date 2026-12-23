@@ -30,6 +30,29 @@ interface StudioReading<T> {
 }
 
 /**
+ * Read again while something runs. The next reading waits for the last one, so
+ * a server slower than the wait still gets its answers shown.
+ * @param active - whether to go on.
+ * @param reload - the reading, memoized.
+ * @param waitMs - the wait after each reading.
+ */
+export function useStudioPolling(active: boolean, reload: () => Promise<void>, waitMs: number): void {
+  useEffect(() => {
+    if (!active) return undefined
+    let timer = 0
+    let stopped = false
+    const wait = (): void => {
+      timer = window.setTimeout(() => void reload().finally(() => { if (!stopped) wait() }), waitMs)
+    }
+    wait()
+    return () => {
+      stopped = true
+      window.clearTimeout(timer)
+    }
+  }, [active, reload, waitMs])
+}
+
+/**
  * @param call - the call, memoized (`useCallback`) on what it asks for; a new function runs it again.
  * @returns its state.
  */

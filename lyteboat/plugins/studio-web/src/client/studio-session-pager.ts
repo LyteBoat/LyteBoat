@@ -30,7 +30,11 @@ export interface StudioSessionPager<T> {
   loadMore(): void
 }
 
+type StudioSessionPageReader<T> = ((offset: number) => Promise<StudioSessionPage<T>>) | null
+
 interface StudioSessionPagerState<T> {
+  /** The reader the rest came from. */
+  reader: StudioSessionPageReader<T>
   sessions: T[]
   offset: number
   hasMore: boolean
@@ -39,36 +43,40 @@ interface StudioSessionPagerState<T> {
   error: string | null
 }
 
-function studioSessionPagerIdle<T>(loading: boolean): StudioSessionPagerState<T> {
-  return { sessions: [], offset: 0, hasMore: false, loading, loadingMore: false, error: null }
+/** Before a reader's first page: `kept` rows stay in sight until it arrives. */
+function studioSessionPagerStart<T>(reader: StudioSessionPageReader<T>, kept: T[] = []): StudioSessionPagerState<T> {
+  return { reader, sessions: kept, offset: 0, hasMore: false, loading: reader !== null, loadingMore: false, error: null }
 }
 
 /**
  * @param readPage - reads the page at an offset, memoized on what it asks for; null reads nothing (no search text).
+ * @param options - `keepWhileReading`: a new reader's first page replaces the last one's rows as it arrives, not as it is asked for.
  * @returns the pages so far.
  */
-export function useStudioSessionPager<T extends { sessionId: string }>(readPage: ((offset: number) => Promise<StudioSessionPage<T>>) | null): StudioSessionPager<T> {
-  const [state, setState] = useState<StudioSessionPagerState<T>>(() => studioSessionPagerIdle(readPage !== null))
+export function useStudioSessionPager<T extends { sessionId: string }>(readPage: StudioSessionPageReader<T>, { keepWhileReading = false }: { keepWhileReading?: boolean } = {}): StudioSessionPager<T> {
+  const [latest, setState] = useState<StudioSessionPagerState<T>>(() => studioSessionPagerStart(readPage))
   const generation = useRef(0)
   const reading = useRef(false)
+  // A changed reader takes effect in the render that brings it, so no render shows the last one's rows as the new one's.
+  const state = latest.reader === readPage ? latest : studioSessionPagerStart(readPage, keepWhileReading && readPage !== null ? latest.sessions : [])
 
   useEffect(() => {
     generation.current += 1
     const current = generation.current
     reading.current = false
-    setState(studioSessionPagerIdle(readPage !== null))
-    if (readPage === null) return
+    setState(previous => previous.reader === readPage ? previous : studioSessionPagerStart(readPage, keepWhileReading && readPage !== null ? previous.sessions : []))
+    if (readPage === null) return undefined
     const run = async (): Promise<void> => {
       try {
         const page = await readPage(0)
-        if (generation.current === current) setState({ sessions: page.sessions, offset: page.sessions.length, hasMore: page.hasMore, loading: false, loadingMore: false, error: null })
+        if (generation.current === current) setState({ reader: readPage, sessions: page.sessions, offset: page.sessions.length, hasMore: page.hasMore, loading: false, loadingMore: false, error: null })
       } catch (error: unknown) {
-        if (generation.current === current) setState({ ...studioSessionPagerIdle<T>(false), error: studioErrorMessage(error) })
+        if (generation.current === current) setState({ ...studioSessionPagerStart(readPage), loading: false, error: studioErrorMessage(error) })
       }
     }
     void run()
     return () => { generation.current += 1 }
-  }, [readPage])
+  }, [readPage, keepWhileReading])
 
   const { offset, hasMore, loading, error } = state
   const loadMore = useCallback(() => {

@@ -87,7 +87,7 @@ function sendBuiltFile(request: IncomingMessage, response: ServerResponse, file:
   else createReadStream(file).pipe(response)
 }
 
-// The pages import it from here (studio-chat-panel); one fixed name, so no path of the agent's reaches the disk.
+// The pages import it from here (studio-agent-card-components); one fixed name, so no path of the agent's reaches the disk.
 const AGENT_CARD_COMPONENTS_PATH = /^\/agents\/([^/]+)\/card-components\.js$/u
 
 /** The card components module of the agent a path names, when the path names one and the agent has it. */

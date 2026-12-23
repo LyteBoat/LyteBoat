@@ -46,7 +46,7 @@ export class ChatApiError extends Error {
   }
 }
 
-/** One message to answer, as `/chat` reads it or the Studio's test window sends it. */
+/** One message to answer, as `/chat` reads it or the Studio's chat dock sends it. */
 export interface ChatRequest {
   agentId: string
   /** Who the request speaks for: `/chat` names an end user (`user_id`); the Studio names its signed-in account as an operator. */

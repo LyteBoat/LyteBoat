@@ -12,7 +12,7 @@
 # studio-auth signs people in (Studio's own accounts, or an authorizing
 # gateway), studio-api answers /api/studio on it, and studio-web serves the
 # pages at /studio. An eval run the Studio starts is a `lyteboat eval`
-# process of the launcher's bin. The test window answers through dsh's
+# process of the launcher's bin. The chat dock answers through dsh's
 # session controller (workspace, connection, and file upload are its host
 # services) and chat-api without its routes: studio-api's chat route runs each
 # turn under the editor's account as an operator, into the store serve writes.
@@ -68,7 +68,7 @@
         host: !!js ctx.lyteboatStudioStartup.host
         port: !!js ctx.lyteboatStudioStartup.port
 
-    # The test window's turns; Studio serves none of chat-api's routes.
+    # The chat dock's turns; Studio serves none of chat-api's routes.
     - id: chat-api
       name: '@lyteboat/chat-api'
       config:

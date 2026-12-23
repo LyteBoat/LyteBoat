@@ -1,66 +1,61 @@
 /**
- * The Sessions list rail, laid out as the original Studio's: the heading with
- * its toggles (仅看异常, 仅看拦截, 按用户分组) and the count, the search box,
- * the time window, and the rows, newest first, scrolled in 50 at a time. A row
- * shows the session's latest question, its badges (errors, slow calls,
- * rejected and aborted turns, a turn still open, imported history), its
- * message count, and when it was last updated. While a search runs, the rows
- * are its matches with where each matched; grouped, the rows sit under their
- * owners. The section keeps the rail's state, so collapsing the rail loses
- * nothing.
+ * The Sessions list: its heading, the search box and filter, and the rows,
+ * newest first, read a page at a time as the list scrolls. While a search is
+ * in force the rows are its matches, each with where it matched; grouped, they
+ * sit under their owners.
  * @module @lyteboat/studio-web/client/studio-session-list
  */
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import type { StudioSessionMatch, StudioSessionMatchKind, StudioSessionSummary } from '@lyteboat/contracts/studio'
 import { StudioRailToggle } from './studio-collapsible-rail.tsx'
-import { ChevronRightIcon } from './studio-icons.tsx'
+import { ChevronRightIcon, SearchIcon } from './studio-icons.tsx'
 import { formatStudioRelativeTime } from './studio-relative-time.ts'
-import { StudioSearchBox } from './studio-search-box.tsx'
-import { formatStudioSessionTime, studioSessionOwnerLabel, summarizeStudioSessionText } from './studio-session-format.ts'
+import { activeStudioSessionFilterCount, defaultStudioSessionListFilter, type StudioSessionListFilter } from './studio-session-filter-conditions.ts'
+import { StudioSessionFilterButton, StudioSessionFilterTags } from './studio-session-filter-controls.tsx'
+import { summarizeStudioSessionText } from './studio-session-format.ts'
+import { studioSessionGroupsOf } from './studio-session-groups.ts'
+import { StudioSessionOwnerBadge } from './studio-session-owner.tsx'
 import type { StudioSessionPager } from './studio-session-pager.ts'
-import { StudioSessionWindowPanel, type StudioSessionWindowState } from './studio-session-window.tsx'
-import { StudioSwitch } from './studio-switch.tsx'
-import { toggledStudioSet } from './studio-toggled-set.ts'
+import './studio-lyteboat-session.css'
 
-/** The longest search text the server takes. */
-const STUDIO_SESSION_SEARCH_MAX = 200
-const STUDIO_SESSION_MATCH_LABEL: Record<StudioSessionMatchKind, string> = { question: 'QUESTION', trace: 'TRACE', session: 'SESSION' }
+const STUDIO_SESSION_MATCH_LABELS: Record<StudioSessionMatchKind, string> = { question: '问题', trace: 'trace', session: '会话' }
 
-/** One of the heading's toggles. */
-interface StudioSessionToggle {
-  on: boolean
-  set(on: boolean): void
-}
-
-/** What the rail shows and what its controls change; the section holds it. */
-export interface StudioSessionRailModel {
-  sessionWindow: StudioSessionWindowState
+/** What the list shows and what its controls change; the section keeps it, so a collapsed list loses nothing. */
+export interface StudioSessionListModel {
+  filter: StudioSessionListFilter
+  setFilter(next: StudioSessionListFilter): void
   query: string
   setQuery(query: string): void
-  /** The search text in force (debounced); empty while the list shows. */
+  /** The search in force, a moment behind `query`; empty while the list shows. */
   searchText: string
-  anomalyOnly: StudioSessionToggle
-  interceptedOnly: StudioSessionToggle
-  groupByOwner: StudioSessionToggle
   list: StudioSessionPager<StudioSessionSummary>
   search: StudioSessionPager<StudioSessionMatch>
-  /** The listed sessions the toggles let through. */
+  /** The sessions read so far that 「异常」 lets through. */
   visible: StudioSessionSummary[]
+  /** The owners whose rows are folded away. */
+  collapsedOwners: ReadonlySet<string>
+  toggleOwner(key: string): void
 }
 
-/** The badges of a session with something to flag; nothing when it has none. */
-export function StudioSessionBadges({ session }: { session: StudioSessionSummary }) {
-  const { errorCount, slowCount, rejectedCount, abortedCount, openTurn, seeded } = session
-  if (errorCount + slowCount + rejectedCount + abortedCount === 0 && !openTurn && !seeded) return null
+interface StudioSessionPicking {
+  selectedId: string | undefined
+  onSelect(session: StudioSessionSummary): void
+}
+
+function StudioSessionBadges({ session }: { session: StudioSessionSummary }) {
+  const { errorCount, slowCount, openTurn, seeded, owner } = session
+  const interceptedCount = session.rejectedCount + session.abortedCount
+  const fromUser = owner === undefined || owner.kind === 'user'
+  if (errorCount + slowCount + interceptedCount === 0 && !openTurn && !seeded && fromUser) return null
   return (
     <span className="session-row-badges">
-      {errorCount > 0 && <span className="session-badge badge-err" title="失败的工具调用与出错的轮次">{errorCount} err</span>}
-      {slowCount > 0 && <span className="session-badge badge-slow" title="10 秒及以上的模型回答与工具调用">{slowCount} slow</span>}
-      {rejectedCount > 0 && <span className="session-badge badge-abort" title="准入代答、未进模型的轮次">{rejectedCount} reject</span>}
-      {abortedCount > 0 && <span className="session-badge badge-cancel" title="被取消的轮次">{abortedCount} abort</span>}
-      {openTurn && <span className="session-badge badge-open" title="最后一轮没有结束：仍在执行，或进程已退出">进行中</span>}
-      {seeded && <span className="session-badge badge-imported" title="会话以导入的历史开头；导入部分不计入各项计数">imported</span>}
+      {errorCount > 0 && <span className="session-badge badge-err">{errorCount} 错误</span>}
+      {slowCount > 0 && <span className="session-badge badge-slow">{slowCount} 偏慢</span>}
+      {interceptedCount > 0 && <span className="session-badge badge-abort">{interceptedCount} 拦截</span>}
+      {openTurn && <span className="session-badge studio-session-badge" title="最后一轮没有结束：还在执行，或进程已经退出">进行中</span>}
+      {seeded && <span className="session-badge studio-session-badge" title="会话以导入的历史开头，导入的部分不计数">导入</span>}
+      <StudioSessionOwnerBadge owner={owner} />
     </span>
   )
 }
@@ -69,185 +64,137 @@ function StudioSessionRowMeta({ session }: { session: StudioSessionSummary }) {
   return (
     <span className="session-row-meta">
       <StudioSessionBadges session={session} />
-      <span className="session-row-count" title="消息数">{session.messageCount}</span>
-      <span className="session-row-time" title={`updated ${formatStudioSessionTime(session.updatedAt)}`}>{formatStudioRelativeTime(session.updatedAt)}</span>
+      <span className="session-row-count">{session.messageCount} 条</span>
+      <span className="session-row-time">{formatStudioRelativeTime(session.updatedAt)}</span>
     </span>
   )
 }
 
-/** A session's row: its title and meta, and under the title a search match's `sub` line. */
-function StudioSessionRow({ session, title, sub, active, onSelect }: { session: StudioSessionSummary; title: string; sub?: ReactNode; active: boolean; onSelect(sessionId: string): void }) {
+function StudioSessionListRow({ session, selectedId, onSelect }: { session: StudioSessionSummary } & StudioSessionPicking) {
+  const title = session.lastUserMessage ?? session.firstMessage ?? (session.messageCount === 0 ? '空会话' : session.sessionId.slice(0, 14))
   return (
-    <button aria-label={`Session ${title}`} className={`session-row${sub === undefined ? '' : ' session-row-search'} ${active ? 'active' : ''}`} onClick={() => onSelect(session.sessionId)} onFocus={() => onSelect(session.sessionId)} type="button">
+    <button aria-label={`会话 ${title}`} className={`session-row ${selectedId === session.sessionId ? 'active' : ''}`} onClick={() => onSelect(session)} type="button">
       <span className="session-row-main">
         <span className="session-row-title" title={title}>{title}</span>
-        {sub}
       </span>
       <StudioSessionRowMeta session={session} />
     </button>
   )
 }
 
-/** A listed session's title: its latest question, else its first, else its id's head. */
-function studioSessionRowTitle(session: StudioSessionSummary): string {
-  return session.lastUserMessage ?? session.firstMessage ?? session.sessionId.slice(0, 14)
-}
-
-/** Where a search matched: its kind, and the matched text cut to one line. */
-function StudioSessionMatchSub({ match }: { match: StudioSessionMatch }) {
+function StudioSessionMatchRow({ match, selectedId, onSelect }: { match: StudioSessionMatch } & StudioSessionPicking) {
   return (
-    <span className="session-row-sub">
-      <span className={`session-badge match-${match.matchKind}`}>{STUDIO_SESSION_MATCH_LABEL[match.matchKind]}</span>
-      {match.matchedSnippet !== '' && <span className="session-row-snippet" title={match.matchedSnippet}>{summarizeStudioSessionText(match.matchedSnippet, 60)}</span>}
-    </span>
+    <button aria-label={`会话 ${match.firstMessage ?? match.sessionId}`} className={`session-row session-row-search ${selectedId === match.sessionId ? 'active' : ''}`} onClick={() => onSelect(match)} type="button">
+      <span className="session-row-main">
+        <span className="session-row-title">{match.firstMessage ?? match.sessionId.slice(0, 14)}</span>
+        <span className="session-row-sub">
+          <span className={`session-badge match-${match.matchKind}`}>{STUDIO_SESSION_MATCH_LABELS[match.matchKind]}</span>
+          {match.matchedSnippet !== '' && <span className="session-row-snippet">{summarizeStudioSessionText(match.matchedSnippet, 60)}</span>}
+        </span>
+      </span>
+      <StudioSessionRowMeta session={match} />
+    </button>
   )
 }
 
-function StudioSessionOwnerGroup({ owner, index, sessions, collapsed, onToggle, selectedId, onSelect }: {
-  owner: string
-  index: number
-  sessions: StudioSessionSummary[]
-  collapsed: boolean
-  onToggle(owner: string): void
-  selectedId: string | undefined
-  onSelect(sessionId: string): void
-}) {
-  const groupId = `session-owner-group-${String(index)}`
-  return (
-    <div className="session-cluster">
-      <div className="session-cluster-head">
-        <button aria-controls={groupId} aria-expanded={!collapsed} className={`session-cluster-toggle ${collapsed ? 'collapsed' : ''}`} onClick={() => onToggle(owner)} type="button">
-          <span className="session-group-title">
-            <ChevronRightIcon className="session-group-chevron" />
-            <span>{owner}</span>
-          </span>
-          <span>{sessions.length}</span>
-        </button>
+function StudioSessionGroups({ model: { visible, collapsedOwners, toggleOwner }, selectedId, onSelect }: { model: StudioSessionListModel } & StudioSessionPicking) {
+  const groups = useMemo(() => studioSessionGroupsOf(visible), [visible])
+
+  return groups.map(({ key, owner, sessions: items }, index) => {
+    const collapsed = collapsedOwners.has(key)
+    const groupId = `studio-session-group-${String(index)}`
+    return (
+      <div className="session-cluster" key={key}>
+        <div className="session-cluster-head">
+          <button aria-controls={groupId} aria-expanded={!collapsed} className={`session-cluster-toggle ${collapsed ? 'collapsed' : ''}`} onClick={() => toggleOwner(key)} type="button">
+            <span className="session-group-title">
+              <ChevronRightIcon className="session-group-chevron" />
+              <span>{owner?.id ?? key}</span>
+              <StudioSessionOwnerBadge owner={owner} />
+            </span>
+            <span>{items.length}</span>
+          </button>
+        </div>
+        <div className={`session-cluster-items ${collapsed ? 'collapsed' : ''}`} id={groupId}>
+          {items.map(session => <StudioSessionListRow key={session.sessionId} onSelect={onSelect} selectedId={selectedId} session={session} />)}
+        </div>
       </div>
-      <div className={`session-cluster-items ${collapsed ? 'collapsed' : ''}`} id={groupId}>
-        {sessions.map(session => <StudioSessionRow active={session.sessionId === selectedId} key={session.sessionId} onSelect={onSelect} session={session} title={studioSessionRowTitle(session)} />)}
-      </div>
-    </div>
-  )
+    )
+  })
 }
 
-function StudioSessionOwnerGroups({ sessions, selectedId, onSelect }: { sessions: StudioSessionSummary[]; selectedId: string | undefined; onSelect(sessionId: string): void }) {
-  const [collapsedOwners, setCollapsedOwners] = useState<ReadonlySet<string>>(() => new Set())
-  const groups = useMemo(() => {
-    const byOwner = new Map<string, StudioSessionSummary[]>()
-    for (const session of sessions) {
-      const owner = studioSessionOwnerLabel(session.owner)
-      const group = byOwner.get(owner)
-      if (group === undefined) byOwner.set(owner, [session])
-      else group.push(session)
-    }
-    return [...byOwner.entries()]
-  }, [sessions])
-  const toggle = (owner: string): void => { setCollapsedOwners(current => toggledStudioSet(current, owner)) }
-  return (
-    <>
-      {groups.map(([owner, items], index) => (
-        <StudioSessionOwnerGroup collapsed={collapsedOwners.has(owner)} index={index} key={owner} onSelect={onSelect} onToggle={toggle} owner={owner} selectedId={selectedId} sessions={items} />
-      ))}
-    </>
-  )
-}
-
-/** The row at the list's end that asks for the next page once it scrolls into view. */
-function StudioSessionSentinel({ loadMore, loadingMore }: { loadMore(): void; loadingMore: boolean }) {
-  const sentinel = useRef<HTMLDivElement | null>(null)
+/** The end of the list, which asks for the next page once it scrolls into view. */
+function StudioSessionSentinel<T>({ pager: { hasMore, loading, loadingMore, loadMore } }: { pager: StudioSessionPager<T> }) {
+  const sentinel = useRef<HTMLDivElement>(null)
   // Re-armed with every new `loadMore`: a fresh observer reports at once, so a page too short to scroll still reads the next.
   useEffect(() => {
     const node = sentinel.current
-    if (node === null) return
-    const observer = new IntersectionObserver(entries => {
+    if (node === null) return undefined
+    const observer = new IntersectionObserver((entries) => {
       if (entries.some(entry => entry.isIntersecting)) loadMore()
     }, { root: null, threshold: 0.1 })
     observer.observe(node)
     return () => observer.disconnect()
-  }, [loadMore])
-  return <div aria-hidden="true" className="session-list-sentinel" ref={sentinel}>{loadingMore ? 'Loading more…' : ''}</div>
+  }, [loadMore, hasMore])
+  if (!hasMore) return null
+  return <div aria-hidden="true" className="session-list-sentinel" ref={sentinel}>{loading || loadingMore ? '载入中…' : ''}</div>
 }
 
-function StudioSessionPagerTail<T>({ pager }: { pager: StudioSessionPager<T> }) {
-  if (pager.error !== null) return <div className="empty-surface">{pager.error}</div>
-  return pager.hasMore ? <StudioSessionSentinel loadMore={pager.loadMore} loadingMore={pager.loadingMore} /> : null
-}
-
-function StudioSessionSearchRows({ model, selectedId, onSelect }: { model: StudioSessionRailModel; selectedId: string | undefined; onSelect(sessionId: string): void }) {
-  const { search } = model
+function StudioSessionMatches({ model: { search, searchText }, selectedId, onSelect }: { model: StudioSessionListModel } & StudioSessionPicking) {
+  const searching = search.loading || search.loadingMore
   return (
     <>
-      {search.sessions.map(match => <StudioSessionRow active={match.sessionId === selectedId} key={match.sessionId} onSelect={onSelect} session={match} sub={<StudioSessionMatchSub match={match} />} title={match.firstMessage ?? match.sessionId.slice(0, 14)} />)}
-      {search.loading && <div className="empty-surface">Searching…</div>}
-      {!search.loading && search.error === null && search.sessions.length === 0 && <div className="empty-surface">No sessions match “{model.searchText}”.</div>}
-      <StudioSessionPagerTail pager={search} />
+      {search.sessions.map(match => <StudioSessionMatchRow key={match.sessionId} match={match} onSelect={onSelect} selectedId={selectedId} />)}
+      {searching && <div className="empty-surface">搜索中…</div>}
+      {!searching && search.sessions.length === 0 && <div className="empty-surface">没有匹配「{searchText}」的会话</div>}
+      <StudioSessionSentinel pager={search} />
     </>
   )
 }
 
-function StudioSessionListRows({ model, selectedId, onSelect }: { model: StudioSessionRailModel; selectedId: string | undefined; onSelect(sessionId: string): void }) {
-  const { list, visible } = model
-  const settled = !list.loading && list.error === null && !list.hasMore && visible.length === 0
+function StudioSessionRows({ model, selectedId, onSelect }: { model: StudioSessionListModel } & StudioSessionPicking) {
+  const { list, visible, filter, setFilter } = model
   return (
     <>
-      {model.groupByOwner.on
-        ? <StudioSessionOwnerGroups onSelect={onSelect} selectedId={selectedId} sessions={visible} />
-        : visible.map(session => <StudioSessionRow active={session.sessionId === selectedId} key={session.sessionId} onSelect={onSelect} session={session} title={studioSessionRowTitle(session)} />)}
-      {list.loading && <div className="empty-surface">Loading sessions...</div>}
-      {settled && list.sessions.length > 0 && <div className="empty-surface">没有符合筛选条件的会话。</div>}
-      {settled && list.sessions.length === 0 && (
+      {filter.groupByUser
+        ? <StudioSessionGroups model={model} onSelect={onSelect} selectedId={selectedId} />
+        : visible.map(session => <StudioSessionListRow key={session.sessionId} onSelect={onSelect} selectedId={selectedId} session={session} />)}
+      {visible.length === 0 && !list.hasMore && (
         <div className="empty-surface session-empty-window">
-          <p>所选时间区间内没有会话更新。</p>
-          <button className="action-button" onClick={model.sessionWindow.showRecent} type="button">查看最近 2 小时</button>
+          <p>没有符合筛选条件的会话</p>
+          {activeStudioSessionFilterCount(filter) > 0 && <button className="action-button" onClick={() => setFilter(defaultStudioSessionListFilter())} type="button">清除筛选</button>}
         </div>
       )}
-      <StudioSessionPagerTail pager={list} />
+      <StudioSessionSentinel pager={list} />
     </>
   )
 }
 
-function StudioSessionHeadingToggle({ label, ariaLabel, toggle, disabled }: { label: string; ariaLabel: string; toggle: StudioSessionToggle; disabled: boolean }) {
+/** The list beside the detail. */
+export function StudioSessionList({ model, selectedId, onSelect, onCollapse }: { model: StudioSessionListModel; onCollapse(): void } & StudioSessionPicking) {
+  const { filter, setFilter, query, setQuery, searchText, search, visible } = model
+  const searching = searchText !== ''
   return (
-    <span className="session-heading-toggle">
-      <span>{label}</span>
-      <StudioSwitch checked={toggle.on} disabled={disabled} label={ariaLabel} onChange={toggle.set} />
-    </span>
-  )
-}
-
-/** How many rows the rail shows: the toggles' survivors, or the matches so far (`+` while more follow). */
-function studioSessionRailCount(model: StudioSessionRailModel): string {
-  if (model.searchText === '') return String(model.visible.length)
-  return `${String(model.search.sessions.length)}${model.search.hasMore ? '+' : ''} matches`
-}
-
-/** The expanded rail. */
-export function StudioSessionRail({ model, selectedId, onSelect, onCollapse }: {
-  model: StudioSessionRailModel
-  selectedId: string | undefined
-  onSelect(sessionId: string): void
-  onCollapse(): void
-}) {
-  const searching = model.searchText !== ''
-  return (
-    <div className="workspace-surface split-list session-nav-panel">
+    <div className="workspace-surface split-list">
       <div className="surface-heading">
-        <span>Sessions</span>
+        <span>会话</span>
         <span className="surface-heading-trail">
-          <StudioSessionHeadingToggle ariaLabel="仅看异常" disabled={searching} label="仅看异常" toggle={model.anomalyOnly} />
-          <StudioSessionHeadingToggle ariaLabel="仅看拦截" disabled={searching} label="仅看拦截" toggle={model.interceptedOnly} />
-          <StudioSessionHeadingToggle ariaLabel="按用户分组" disabled={searching} label="按用户" toggle={model.groupByOwner} />
-          <span>{studioSessionRailCount(model)}</span>
-          <StudioRailToggle label="Collapse sessions" onToggle={onCollapse} />
+          <span>{searching ? `匹配 ${String(search.sessions.length)}${search.hasMore ? '+' : ''}` : String(visible.length)}</span>
+          <StudioRailToggle label="收起会话列表" onToggle={onCollapse} />
         </span>
       </div>
-      <StudioSearchBox label="Search sessions" maxLength={STUDIO_SESSION_SEARCH_MAX} onChange={model.setQuery} placeholder="Search questions, session IDs, trace IDs" value={model.query} />
-      <StudioSessionWindowPanel state={model.sessionWindow} />
-      <div aria-label="Sessions" className="session-nav-list" role="list">
+      <div className="filter-bar session-search-row">
+        <label className="search">
+          <SearchIcon />
+          <input aria-label="搜索会话" onChange={event => setQuery(event.target.value)} placeholder="搜索问题、会话 ID、trace ID" value={query} />
+        </label>
+        <StudioSessionFilterButton disabled={searching} onApply={setFilter} value={filter} />
+      </div>
+      <StudioSessionFilterTags disabled={searching} onChange={setFilter} value={filter} />
+      <div aria-label="会话列表" className="session-nav-list" role="list">
         {searching
-          ? <StudioSessionSearchRows model={model} onSelect={onSelect} selectedId={selectedId} />
-          : <StudioSessionListRows model={model} onSelect={onSelect} selectedId={selectedId} />}
+          ? <StudioSessionMatches model={model} onSelect={onSelect} selectedId={selectedId} />
+          : <StudioSessionRows model={model} onSelect={onSelect} selectedId={selectedId} />}
       </div>
     </div>
   )

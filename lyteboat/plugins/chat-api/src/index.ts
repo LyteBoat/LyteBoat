@@ -16,7 +16,7 @@
  * `auth: none` serves only a loopback listener; any other listener needs
  * `shared-secret`, a bearer token resolved from `credentialRef` per request.
  * `routes: false` registers none of the three endpoints: the service still
- * answers through `answer()`, which the Studio's test window calls with its
+ * answers through `answer()`, which the Studio's chat dock calls with its
  * own sign-in and its account as the session's owner.
  * @module @lyteboat/chat-api
  */

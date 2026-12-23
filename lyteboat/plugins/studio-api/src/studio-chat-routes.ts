@@ -1,5 +1,5 @@
 /**
- * The test window's endpoint: `POST agents/:id/chat` sends one message to an
+ * The chat dock's endpoint: `POST agents/:id/chat` sends one message to an
  * agent and answers with the turn as `/chat`'s enterprise event stream. An
  * editor's session is owned by `operator:<their account>`, so they continue
  * only the sessions they opened, and no end user continues one of theirs. The
