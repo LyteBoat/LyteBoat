@@ -198,7 +198,7 @@ describe('lyteboat studio (in process)', () => {
 
     expect(page.status).toBe(200)
     expect(page.headers.get('content-security-policy')).toContain('script-src \'self\'')
-    expect(await page.text()).toContain('<title>轻舟 Studio</title>')
+    expect(await page.text()).toContain('<title>Lyteboat Studio</title>')
     expect(root.headers.get('location')).toBe('/studio/')
   })
 
