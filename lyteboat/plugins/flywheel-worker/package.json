@@ -34,8 +34,22 @@
     "@deepseek-ai/cordis": "catalog:cordis"
   },
   "devDependencies": {
+    "@lyteboat/datasource-sql": "workspace:*",
+    "@lyteboat/distro": "workspace:*",
+    "@lyteboat/model-side-call": "workspace:*",
+    "@lyteboat/skill-router": "workspace:*",
     "@lyteboat/testkit": "workspace:*",
-    "@deepseek-ai/cordis": "catalog:cordis"
+    "@lyteboat/tool-policy": "workspace:*",
+    "@lyteboat/turn-outcome": "workspace:*",
+    "@deepseek-ai/cordis": "catalog:cordis",
+    "@deepseek-ai/cordis-plugin-loader": "catalog:cordis",
+    "@deepseek-ai/dsh-agent": "workspace:*",
+    "@deepseek-ai/dsh-agent-default-model": "catalog:dsh",
+    "@deepseek-ai/dsh-agent-preset-registry": "catalog:dsh",
+    "@deepseek-ai/dsh-llm": "workspace:*",
+    "@deepseek-ai/dsh-session": "workspace:*",
+    "@deepseek-ai/dsh-session-persistence-jsonl": "workspace:*",
+    "@deepseek-ai/dsh-skill": "workspace:*"
   },
   "publishConfig": {
     "access": "public"

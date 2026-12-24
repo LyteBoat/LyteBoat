@@ -3,8 +3,9 @@
  * an agent's sessions by working directory, newest first, paged, windowed,
  * by owner, and by turn status, without eval runs, sessions no request owns, or sessions
  * another agent's requests name;
- * the bounded search; one session's timeline and its stored form; and a
- * listing that follows a session written after it.
+ * the bounded search; one session's timeline and its stored form; a
+ * listing that follows a session written after it; and what a judge reads of
+ * one ended turn.
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -15,7 +16,7 @@ import AgentDefaultModelConfig from '@deepseek-ai/dsh-agent-default-model'
 import AgentPresetRegistry from '@deepseek-ai/dsh-agent-preset-registry'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import AgentCatalogService from '@lyteboat/agent-catalog'
-import type { JsonValue, LyteboatRequest } from '@lyteboat/contracts'
+import type { JsonValue, LyteboatRequest, LyteboatResultCard } from '@lyteboat/contracts'
 import LyteboatDistroService from '@lyteboat/distro'
 import SessionIndexService, { type SessionIndexQuery } from '@lyteboat/session-index'
 import { MockAdapter, createLyteboatUnitHost } from '@lyteboat/testkit'
@@ -240,5 +241,197 @@ describe('the session index', () => {
 
     expect(reused?.total).toBe(3)
     expect(fresh?.sessions.map(session => session.sessionId)).toEqual(['s-later', 's-new', 's-mid', 's-old'])
+  })
+})
+
+/** A card whose payload shows `label` over `amount`. */
+function cardOf(area: string, label: string, amount: string): LyteboatResultCard {
+  return {
+    surfaceId: `${area}-sess-1-abc123`, area, emission: 'immediate',
+    payload: {
+      event: 'beginRendering', version: '1.0.0', surfaceId: `${area}-sess-1-abc123`, rootComponentId: 'root',
+      components: [
+        { id: 'root', component: { Column: { gap: 16, children: { explicitList: ['label', 'amount'] } } } },
+        { id: 'label', component: { Text: { text: { literalString: label }, fontSize: '14px' } } },
+        { id: 'amount', component: { Text: { text: { literalString: amount }, color: '#000000' } } },
+      ],
+    },
+  }
+}
+
+/** One turn: a question, a tool call that renders a card, and the answer. */
+function turnWithCard(log: SessionLogBuilder, question: string, callId: string, answer: string): SessionLogBuilder {
+  return log.turnStart().stepStart().user(question, asked(alice))
+    .assistant('', { calls: [{ id: callId, name: 'lookup', arguments: '{}' }] }).toolCall(callId, 'lookup', '{}')
+    .toolResult(callId, 'ok', { meta: { lyteboat: { cards: [cardOf('summary', 'Total', '293,828.93')] } } })
+    .stepStart().assistant(answer).turnEnd()
+}
+
+/** Imported history (turn 1), then three turns of the user's own (turns 2 to 4), the second with a card. */
+function fourTurns(log: SessionLogBuilder): SessionLogBuilder {
+  const history = log.turnStart().stepStart().imported('上次的问题').assistant('上次的回答', { byAdmission: true }).turnEnd()
+  const first = history.turnStart().stepStart().user('第一问', asked(alice)).assistant('第一答').turnEnd()
+  return turnWithCard(first, '第二问', 'c2', '第二答').turnStart().stepStart().user('第三问', asked(alice)).assistant('第三答').turnEnd()
+}
+
+const noneAround = { prior: 0, nextQuestion: false }
+
+describe('the session index\'s turn material', () => {
+  it('lists a completed turn\'s items in log order, with the arguments parsed, the result whole, and the card\'s text', async () => {
+    const index = await indexFixture()
+    const wholeResult = 'row '.repeat(20_000)
+    await index.write('s-card', index.workdir('alpha'), log => log
+      .turnStart().stepStart().user('看看资产', asked(alice, { traceId: 'trace-7' })).skill('overview')
+      .assistant('', { calls: [{ id: 'c1', name: 'lookup', arguments: '{"range":"all"}' }, { id: 'c2', name: 'lookup', arguments: 'not json' }] })
+      .toolCall('c1', 'lookup', '{"range":"all"}').toolCall('c2', 'lookup', 'not json')
+      .toolResult('c1', wholeResult, { meta: { lyteboat: { cards: [cardOf('summary', 'Total', '293,828.93')], stateDelta: { 'assets.total': 5 } } } })
+      .toolResult('c2', 'arguments are not JSON', { isError: true })
+      .stepStart().assistant('总资产如上').turnEnd())
+
+    const material = await index.ctx.sessionIndex.turnMaterial({ agentId: 'alpha', sessionId: 's-card', turn: 1 }, noneAround)
+
+    expect(material?.items).toEqual([
+      { kind: 'user', seq: 2, text: '看看资产' },
+      { kind: 'skill', seq: 3, skill: 'overview' },
+      { kind: 'tool', seq: 5, callId: 'c1', name: 'lookup', arguments: { range: 'all' }, result: wholeResult, isError: false },
+      { kind: 'tool', seq: 6, callId: 'c2', name: 'lookup', arguments: 'not json', result: 'arguments are not JSON', isError: true },
+      { kind: 'card', seq: 7, callId: 'c1', area: 'summary', text: 'Total\n293,828.93' },
+      { kind: 'assistant', seq: 11, text: '总资产如上', byAdmission: false },
+    ])
+    expect(material).toMatchObject({
+      agentId: 'alpha', sessionId: 's-card', turn: 1, turnIndex: 1, owner: alice, traceId: 'trace-7', startedAt: 1_000, endedAt: 1_013,
+      outcome: 'completed', activeSkill: 'overview', question: '看看资产', answer: '总资产如上', contextKeys: [], prior: [],
+    })
+    expect(material).not.toHaveProperty('error')
+    expect(material).not.toHaveProperty('intake')
+  })
+
+  it('reads a turn the admission answered as rejected, with the verdict and the reply\'s card on the human message', async () => {
+    const index = await indexFixture()
+    const verdict = { by: 'scope-check', decision: 'reply' as const, verdict: 'out_of_scope', text: '帮不了', cards: [cardOf('notice', 'Out of scope', 'Ask about your assets')] }
+    await index.write('s-refused', index.workdir('alpha'), log => log.turnStart().stepStart().user('买股票', asked(alice, { intake: verdict })).assistant('帮不了', { byAdmission: true }).turnEnd())
+    const raw = await index.ctx.sessionIndex.raw('alpha', 's-refused')
+    const humanMessage = raw?.events[2] as { data: { id: string } } | undefined
+
+    const material = await index.ctx.sessionIndex.turnMaterial({ agentId: 'alpha', sessionId: 's-refused', turn: 1 }, noneAround)
+
+    expect(material).toMatchObject({ outcome: 'rejected', intake: { by: 'scope-check', decision: 'reply', verdict: 'out_of_scope' }, answer: '帮不了' })
+    expect(material?.intake).not.toHaveProperty('cards')
+    expect(humanMessage?.data.id).toEqual(expect.any(String))
+    expect(material?.items).toEqual([
+      { kind: 'user', seq: 2, text: '买股票' },
+      { kind: 'card', seq: 2, callId: humanMessage?.data.id, area: 'notice', text: 'Out of scope\nAsk about your assets' },
+      { kind: 'assistant', seq: 3, text: '帮不了', byAdmission: true },
+    ])
+  })
+
+  it('reads an errored turn with its error, the failed call\'s error code, and an empty answer', async () => {
+    const index = await indexFixture()
+    await index.write('s-errored', index.workdir('alpha'), log => log
+      .turnStart().stepStart().user('查一下', asked(alice))
+      .assistant('', { calls: [{ id: 'c1', name: 'lookup', arguments: '{}' }] }).toolCall('c1', 'lookup', '{}')
+      .toolResult('c1', 'boom', { isError: true, errorCode: 'UPSTREAM_DOWN' }).turnEnd('error'))
+    await index.write('s-fine', index.workdir('alpha'), log => log.turnStart().stepStart().user('问题', asked(alice)).assistant('答').turnEnd('max-tokens'))
+
+    const errored = await index.ctx.sessionIndex.turnMaterial({ agentId: 'alpha', sessionId: 's-errored', turn: 1 }, noneAround)
+    const limited = await index.ctx.sessionIndex.turnMaterial({ agentId: 'alpha', sessionId: 's-fine', turn: 1 }, noneAround)
+
+    expect(errored).toMatchObject({ outcome: 'errored', error: { code: 'UNKNOWN', message: 'the model failed' }, answer: '' })
+    expect(errored?.items).toEqual([
+      { kind: 'user', seq: 2, text: '查一下' },
+      { kind: 'tool', seq: 4, callId: 'c1', name: 'lookup', arguments: {}, result: 'boom', isError: true, errorCode: 'UPSTREAM_DOWN' },
+    ])
+    expect(limited?.outcome).toBe('stopped_by_limit')
+    expect(limited).not.toHaveProperty('error')
+  })
+
+  it('gives the exchanges before the turn oldest first, imported history included, and counts the turn among those that are not imported', async () => {
+    const index = await indexFixture()
+    await index.write('s-four', index.workdir('alpha'), fourTurns)
+    const turn = (number: number, prior: number): ReturnType<SessionIndexService['turnMaterial']> => index.ctx.sessionIndex.turnMaterial({ agentId: 'alpha', sessionId: 's-four', turn: number }, { prior, nextQuestion: false })
+
+    const lastWithTwo = await turn(4, 2)
+    const lastWithAll = await turn(4, 9)
+    const firstOwn = await turn(2, 2)
+
+    expect(lastWithTwo?.prior).toEqual([{ turn: 2, question: '第一问', answer: '第一答' }, { turn: 3, question: '第二问', answer: '第二答\nTotal\n293,828.93' }])
+    expect(lastWithAll?.prior.map(exchange => exchange.turn)).toEqual([1, 2, 3])
+    expect(lastWithAll?.prior[0]).toEqual({ turn: 1, question: '上次的问题', answer: '上次的回答' })
+    expect(lastWithTwo?.turnIndex).toBe(3)
+    expect(firstOwn).toMatchObject({ turnIndex: 1, prior: [{ turn: 1, question: '上次的问题', answer: '上次的回答' }] })
+    expect((await turn(4, 0))?.prior).toEqual([])
+  })
+
+  it('gives the next turn\'s question only when it is asked for and the session has one', async () => {
+    const index = await indexFixture()
+    await index.write('s-four', index.workdir('alpha'), fourTurns)
+    const turn = (number: number, nextQuestion: boolean): ReturnType<SessionIndexService['turnMaterial']> => index.ctx.sessionIndex.turnMaterial({ agentId: 'alpha', sessionId: 's-four', turn: number }, { prior: 0, nextQuestion })
+
+    const present = await turn(2, true)
+    const absent = await turn(4, true)
+    const notAsked = await turn(2, false)
+
+    expect(present?.nextQuestion).toBe('第二问')
+    expect(absent).toBeDefined()
+    expect(absent).not.toHaveProperty('nextQuestion')
+    expect(notAsked).not.toHaveProperty('nextQuestion')
+  })
+
+  it('follows the active skill across turns: a skill a tool call loaded becomes active at its result, and stays for a later turn', async () => {
+    const index = await indexFixture()
+    await index.write('s-skills', index.workdir('alpha'), log => log
+      .turnStart().stepStart().user('做个规划', asked(alice)).skill('overview')
+      .assistant('', { calls: [{ id: 's1', name: 'skill', arguments: '{"name":"plan"}' }, { id: 's2', name: 'skill', arguments: '{"name":"missing"}' }] })
+      .toolCall('s1', 'skill', '{"name":"plan"}').toolCall('s2', 'skill', '{"name":"missing"}')
+      .toolResult('s1', 'the plan skill').toolResult('s2', 'no such skill', { isError: true })
+      .stepStart().assistant('好的').turnEnd()
+      .turnStart().stepStart().user('继续', asked(alice)).skill('plan').assistant('继续规划').turnEnd())
+
+    const first = await index.ctx.sessionIndex.turnMaterial({ agentId: 'alpha', sessionId: 's-skills', turn: 1 }, noneAround)
+    const second = await index.ctx.sessionIndex.turnMaterial({ agentId: 'alpha', sessionId: 's-skills', turn: 2 }, noneAround)
+
+    expect(first?.items.flatMap(item => item.kind === 'skill' ? [[item.seq, item.skill]] : [])).toEqual([[3, 'overview'], [7, 'plan']])
+    expect(first?.activeSkill).toBe('plan')
+    expect(second?.items.map(item => item.kind)).toEqual(['user', 'assistant'])
+    expect(second?.activeSkill).toBe('plan')
+  })
+
+  it('throws for a session whose stored log cannot be read, which the timeline only skips', async () => {
+    const index = await indexFixture()
+    // dsh refuses to read back a step that closed over a tool call with no result.
+    await index.write('s-corrupt', index.workdir('alpha'), log => log
+      .turnStart().stepStart().user('查一下', asked(alice)).assistant('', { calls: [{ id: 'c1', name: 'lookup', arguments: '{}' }] }).toolCall('c1', 'lookup', '{}').turnEnd())
+
+    const reading = index.ctx.sessionIndex.turnMaterial({ agentId: 'alpha', sessionId: 's-corrupt', turn: 1 }, noneAround)
+
+    await expect(reading).rejects.toThrow(/s-corrupt/u)
+    expect(await index.ctx.sessionIndex.detail('alpha', 's-corrupt')).toBeUndefined()
+  })
+
+  it('names the request context\'s keys, sorted, and none of its values', async () => {
+    const index = await indexFixture()
+    await index.write('s-context', index.workdir('alpha'), log => log.turnStart().stepStart().user('看看资产', asked(alice, { context: { customer: 'c-90210', channel: { name: 'app-store' } } })).assistant('答').turnEnd())
+
+    const material = await index.ctx.sessionIndex.turnMaterial({ agentId: 'alpha', sessionId: 's-context', turn: 1 }, noneAround)
+
+    expect(material?.contextKeys).toEqual(['channel', 'customer'])
+    expect(JSON.stringify(material)).not.toMatch(/c-90210|app-store/u)
+  })
+
+  it('answers undefined for a turn the session does not have, a turn still running, imported history, and a session that is not the agent\'s', async () => {
+    const index = await indexFixture()
+    await threeSessions(index)
+    await index.write('s-four', index.workdir('alpha'), fourTurns)
+    await index.write('s-running', index.workdir('alpha'), log => log.turnStart().stepStart().user('第一问', asked(alice)).assistant('第一答').turnEnd().turnStart().stepStart().user('还在跑', asked(alice)))
+    const material = (agentId: string, sessionId: string, turn: number): ReturnType<SessionIndexService['turnMaterial']> => index.ctx.sessionIndex.turnMaterial({ agentId, sessionId, turn }, { prior: 2, nextQuestion: true })
+
+    expect(await material('alpha', 's-four', 5)).toBeUndefined()
+    expect(await material('alpha', 's-four', 1)).toBeUndefined()
+    expect(await material('alpha', 's-running', 2)).toBeUndefined()
+    expect(await material('alpha', 's-running', 1)).toMatchObject({ answer: '第一答', nextQuestion: '还在跑' })
+    for (const [agentId, sessionId] of [['alpha', 's-beta'], ['alpha', 's-eval'], ['alpha', 's-beta-named'], ['alpha', 'nope'], ['nobody', 's-old']] as const) {
+      expect(await material(agentId, sessionId, 1)).toBeUndefined()
+    }
+    expect(await material('beta', 's-beta', 1)).toMatchObject({ question: 'beta question', outcome: 'completed' })
   })
 })

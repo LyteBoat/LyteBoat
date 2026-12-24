@@ -28,7 +28,7 @@ export interface SessionTurnStatus {
 export type SessionTurn = SessionTurnStatus & { startedAt: number }
 
 /** dsh's tool that loads a skill. */
-const SKILL_LOAD_TOOL = 'skill'
+export const SKILL_LOAD_TOOL = 'skill'
 
 const STATUS_OF_OUTCOME: Readonly<Record<LyteboatTurnOutcomeKind, { unfinished: boolean; intercepted: boolean }>> = {
   completed: { unfinished: false, intercepted: false },

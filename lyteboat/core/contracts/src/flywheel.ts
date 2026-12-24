@@ -4,8 +4,8 @@
  * returns (its evaluation), an agent's capabilities and its diagnosis file,
  * and the zod schemas of the JSON among them. The rubric is one for automatic
  * scoring and deep review: each dimension is a whole score 0 to
- * {@link FLYWHEEL_MAX_SCORE}, the verdict comes from the dimensions alone, and
- * the weighted total only orders turns. Types, constants, and schemas; no
+ * {@link FLYWHEEL_MAX_SCORE}, the verdict comes from the boundary call and the
+ * dimensions, and the weighted total only orders turns. Types, constants, and schemas; no
  * other runtime behavior.
  * @module @lyteboat/contracts/flywheel
  */
@@ -51,7 +51,13 @@ export const FLYWHEEL_DIMENSION_WEIGHTS: Readonly<Record<FlywheelDimension, numb
 /** The rubric's version, stamped on every evaluation; a change to the constants above or to how a verdict is derived bumps it. */
 export const FLYWHEEL_RUBRIC_VERSION = '1'
 
-/** A turn's verdict: `bad` on a floor breach, `uncertain` when nothing was judged, `fair` under the good line, else `good`. */
+/**
+ * A turn's verdict. The boundary call decides first: a request wrongly turned
+ * away or wrongly answered is `bad`, one rightly turned away is `good`. Then
+ * the dimensions: `bad` on a floor breach, `uncertain` when nothing was
+ * judged, `fair` under the good line or when a shortfall was attributed, else
+ * `good`.
+ */
 export const FLYWHEEL_VERDICTS = ['good', 'fair', 'bad', 'uncertain'] as const
 
 /** One of {@link FLYWHEEL_VERDICTS}. */

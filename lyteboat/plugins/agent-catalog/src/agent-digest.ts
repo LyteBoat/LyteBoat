@@ -1,8 +1,9 @@
 /**
  * An agent directory's digest: what makes the agent run, as one value. Every
  * regular file of the directory counts except, at the top level, `tests/`,
- * `evals/`, and `agent.release.json`, and, at any depth, `node_modules/`,
- * entries whose name starts with a dot, and `*.tsbuildinfo`. Each file is
+ * `evals/`, `agent.release.json`, and `diagnosis.yml`, and, at any depth,
+ * `node_modules/`, entries whose name starts with a dot, and `*.tsbuildinfo`.
+ * Each file is
  * named by its POSIX path relative to the directory; the paths are sorted by
  * their UTF-8 bytes; the digest is the sha256 of the lines
  * `<path> NUL <sha256 of the content> LF`, as `sha256:<hex>`. A text file's
@@ -19,9 +20,14 @@ import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { LYTEBOAT_AGENT_RELEASE_FILE } from '@lyteboat/contracts'
+import { FLYWHEEL_AGENT_PROFILE_FILE } from '@lyteboat/contracts/flywheel'
 
-/** Top-level entries the digest leaves out: the agent's tests, its eval runs and baseline, and its release lock. */
-const TOP_LEVEL_EXCLUDED = new Set(['tests', 'evals', LYTEBOAT_AGENT_RELEASE_FILE])
+/**
+ * Top-level entries the digest leaves out: the agent's tests, its eval runs
+ * and baseline, its release lock, and what it tells a judge about its scope,
+ * which changes how its turns are scored, not what the agent is.
+ */
+const TOP_LEVEL_EXCLUDED = new Set(['tests', 'evals', LYTEBOAT_AGENT_RELEASE_FILE, FLYWHEEL_AGENT_PROFILE_FILE])
 
 /** An agent directory's digest and the per-file content hashes it is made of. */
 export interface AgentDigest {

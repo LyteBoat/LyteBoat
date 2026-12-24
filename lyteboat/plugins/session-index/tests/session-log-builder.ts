@@ -88,10 +88,12 @@ export class SessionLogBuilder {
     return this.push({ type: 'tool/call', data: { turn: this.turn, step: this.step, callId: ToolCallId(callId), name, arguments: args } })
   }
 
-  toolResult(callId: string, value: string, options: { isError?: boolean; meta?: JsonValue; replaces?: [number, number] } = {}): this {
+  /** `errorCode` is the failure identity dsh records beside a failed result. */
+  toolResult(callId: string, value: string, options: { isError?: boolean; errorCode?: string; meta?: JsonValue; replaces?: [number, number] } = {}): this {
     const message = createToolResultMessage({ callId: ToolCallId(callId), content: text(value), isError: options.isError === true })
     const surfaceOp = options.replaces === undefined ? 'append' as const : { op: 'replace' as const, startSeq: SessionSeq(options.replaces[0]), endSeq: SessionSeq(options.replaces[1]) }
-    return this.push({ type: 'tool/result', data: { turn: this.turn, step: this.step, message, ...options.meta === undefined ? {} : { meta: options.meta } }, surfaceOp })
+    const error = options.errorCode === undefined ? {} : { error: { name: 'ToolError', code: options.errorCode } }
+    return this.push({ type: 'tool/result', data: { turn: this.turn, step: this.step, message, ...error, ...options.meta === undefined ? {} : { meta: options.meta } }, surfaceOp })
   }
 
   /** A compaction summary replacing the surface nodes `from`..`to`. */

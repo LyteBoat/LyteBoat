@@ -1,0 +1,5 @@
+name: Depot
+version: "0.1.0"
+model:
+  provider: judge
+  model: judge-declared
