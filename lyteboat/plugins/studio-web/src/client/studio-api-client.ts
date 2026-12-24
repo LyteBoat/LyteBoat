@@ -7,14 +7,13 @@
  */
 
 import type {
+  StudioAgentRunOverview,
   StudioAgentsAnswer,
   StudioAuthConfigAnswer,
   StudioChatRequest,
-  StudioDashboardHealth,
-  StudioDashboardRunning,
-  StudioDashboardSummary,
   StudioErrorAnswer,
   StudioErrorCode,
+  StudioErroredSessionsAnswer,
   StudioEvalCasesAnswer,
   StudioEvalCompareAnswer,
   StudioEvalRun,
@@ -22,6 +21,8 @@ import type {
   StudioEvalRunDetail,
   StudioEvalRunRequest,
   StudioEvalRunsAnswer,
+  StudioFleetEvalSummary,
+  StudioFleetOverview,
   StudioGrant,
   StudioGrantRequest,
   StudioLoginAnswer,
@@ -31,6 +32,7 @@ import type {
   StudioSessionDetail,
   StudioSessionFindAnswer,
   StudioSessionRaw,
+  StudioSessionTurnStatus,
   StudioSessionsAnswer,
   StudioSkillDetail,
   StudioSkillDiagnosticsAnswer,
@@ -38,10 +40,12 @@ import type {
   StudioSkillUpdateAnswer,
   StudioSkillUpdateRequest,
   StudioSystemAnswer,
+  StudioTimeZoneAnswer,
   StudioToolsAnswer,
   StudioTraceLinkAnswer,
   StudioUsersAnswer,
 } from '@lyteboat/contracts/studio'
+import type { StudioDayRange } from './studio-days.ts'
 
 /** A call the Studio refused, or one that did not reach it. */
 class StudioApiCallError extends Error {
@@ -132,8 +136,12 @@ function usersQueryString(query: StudioUsersQuery): string {
   return params.toString()
 }
 
-/** A page of an agent's sessions: the window on `updatedAt` (epoch ms), one owner (`user:alice`), and the page. */
+/**
+ * A page of an agent's sessions: the window on `updatedAt` (epoch ms), one owner (`user:alice`), and the page. With
+ * `status`, only sessions that have such a turn, and the window is on when that turn started.
+ */
 type StudioSessionsQuery = {
+  status?: readonly StudioSessionTurnStatus[]
   since?: number
   until?: number
   owner?: string
@@ -141,35 +149,34 @@ type StudioSessionsQuery = {
   offset?: number
 }
 
-/** A page of a search of an agent's sessions: the text (1 to 200 characters), the window, and the page. */
+/** A page of a search of an agent's sessions: the text (1 to 200 characters), and the conditions of {@link StudioSessionsQuery}. */
 type StudioSessionsFindQuery = {
   q: string
+  status?: readonly StudioSessionTurnStatus[]
   since?: number
   until?: number
   limit?: number
   offset?: number
 }
 
-/** A health window of the Dashboard (epoch ms): one agent or all, the bucket in minutes (else the server picks one), and the window to compare with. */
-export type StudioDashboardHealthQuery = {
-  from: number
-  to: number
-  agent?: string
-  bucket?: number
-  compareFrom?: number
-  compareTo?: number
-}
-
-function studioQueryString(query: { [key: string]: string | number | undefined }): string {
+function studioQueryString(query: { [key: string]: string | number | readonly string[] | undefined }): string {
   const params = new URLSearchParams()
   for (const [key, value] of Object.entries(query)) {
-    if (value !== undefined) params.set(key, String(value))
+    if (value !== undefined && String(value) !== '') params.set(key, String(value))
   }
   return params.toString()
 }
 
 function studioAgentPath(agentId: string): string {
   return `agents/${encodeURIComponent(agentId)}`
+}
+
+function studioDashboardAgentPath(agentId: string): string {
+  return `dashboard/${studioAgentPath(agentId)}`
+}
+
+function studioDaysQuery({ fromDay, toDay }: StudioDayRange, limit?: number): string {
+  return studioQueryString({ from: fromDay, to: toDay, limit })
 }
 
 function studioSkillPath(agentId: string, name: string): string {
@@ -196,6 +203,8 @@ export const studioApi = {
   revoke: (userId: string) => studioCall<StudioGrant>('DELETE', `users/${encodeURIComponent(userId)}`),
   system: () => studioCall<StudioSystemAnswer>('GET', 'system/properties'),
   traceLink: () => studioCall<StudioTraceLinkAnswer>('GET', 'config/trace-link'),
+  /** The zone the Studio's days are counted in. */
+  timeZone: () => studioCall<StudioTimeZoneAnswer>('GET', 'config/time-zone'),
   skills: (agentId: string) => studioCall<StudioSkillsAnswer>('GET', `${studioAgentPath(agentId)}/skills`),
   skill: (agentId: string, name: string) => studioCall<StudioSkillDetail>('GET', studioSkillPath(agentId, name)),
   /** A hot-fix (admins), refused with `precondition_failed` when the file is no longer the one `sha256` names. */
@@ -211,13 +220,16 @@ export const studioApi = {
   /** Named apart from `session`, which reads the sign-in. */
   sessionDetail: (agentId: string, sessionId: string) => studioCall<StudioSessionDetail>('GET', studioSessionPath(agentId, sessionId)),
   sessionRaw: (agentId: string, sessionId: string) => studioCall<StudioSessionRaw>('GET', `${studioSessionPath(agentId, sessionId)}/raw`),
-  /** Refused (`invalid_request`) for a window that ends before it starts or makes more than 500 buckets; `not_found` for an unknown agent. */
-  dashboardHealth: (query: StudioDashboardHealthQuery) => studioCall<StudioDashboardHealth>('GET', `dashboard/health?${studioQueryString(query)}`),
-  dashboardSummary: () => studioCall<StudioDashboardSummary>('GET', 'dashboard/summary'),
-  dashboardRunning: () => studioCall<StudioDashboardRunning>('GET', 'dashboard/running'),
-  /** Editors and admins: one test-window message; the stream is the turn's enterprise frames. */
+  /** Days (`YYYY-MM-DD`), both ends included; `invalid_request` for a malformed, reversed, or too long range, as the two below. */
+  fleetOverview: (range: StudioDayRange) => studioCall<StudioFleetOverview>('GET', `dashboard/overview?${studioDaysQuery(range)}`),
+  agentRuns: (agentId: string, range: StudioDayRange) => studioCall<StudioAgentRunOverview>('GET', `${studioDashboardAgentPath(agentId)}/runs?${studioDaysQuery(range)}`),
+  /** The latest error first; the server picks how many when `limit` is absent. */
+  erroredSessions: (agentId: string, range: StudioDayRange, limit?: number) =>
+    studioCall<StudioErroredSessionsAnswer>('GET', `${studioDashboardAgentPath(agentId)}/errored-sessions?${studioDaysQuery(range, limit)}`),
+  /** Editors and admins: one message from the dock; the stream is the turn's enterprise frames. */
   chat: (agentId: string, request: StudioChatRequest, signal: AbortSignal) => studioStream(`${studioAgentPath(agentId)}/chat`, request, signal),
   evalCases: (agentId: string) => studioCall<StudioEvalCasesAnswer>('GET', `${studioAgentPath(agentId)}/evals/cases`),
+  fleetEvalSummary: () => studioCall<StudioFleetEvalSummary>('GET', 'evals/fleet-summary'),
   /** Newest first. */
   evalRuns: (agentId: string) => studioCall<StudioEvalRunsAnswer>('GET', `evals/runs?${studioQueryString({ agent: agentId })}`),
   /** `cases` stays empty until the run is written. */

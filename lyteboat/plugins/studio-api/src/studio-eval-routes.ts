@@ -1,7 +1,8 @@
 /**
  * The Evals endpoints. Any signed-in role reads: an agent's case files
  * (`agents/:id/evals/cases`), the runs (`evals/runs`, of one agent when
- * asked, newest first), one run with its cases, and two runs compared
+ * asked, newest first), the cases every agent has with the latest completed
+ * run (`evals/fleet-summary`), one run with its cases, and two runs compared
  * (`evals/compare`). An editor or admin starts a run (`POST evals/runs`, a
  * `lyteboat eval` process; a replay plays back a real run of the same
  * agent, the cases it recorded unless asked for some of them), stops one,
@@ -11,11 +12,11 @@
 
 import { relative, sep } from 'node:path'
 import type { AgentCatalogService } from '@lyteboat/agent-catalog'
-import { studioEvalRunRequestSchema, type StudioEvalCasesAnswer, type StudioEvalRun, type StudioEvalRunDeleted, type StudioEvalRunDetail, type StudioEvalRunRequest, type StudioEvalRunsAnswer } from '@lyteboat/contracts/studio'
+import { studioEvalRunRequestSchema, type StudioEvalCasesAnswer, type StudioEvalRun, type StudioEvalRunDeleted, type StudioEvalRunDetail, type StudioEvalRunRequest, type StudioEvalRunsAnswer, type StudioFleetEvalSummary } from '@lyteboat/contracts/studio'
 import type { EvalRecordsService, EvalTurnResult } from '@lyteboat/eval-runner/records'
 import type { StudioAudit } from './studio-audit.ts'
 import { studioCallerOf, studioRequestOf } from './studio-auth-routes.ts'
-import { StudioApiError, type StudioApiCall, type StudioApiRoute } from './studio-api-router.ts'
+import { StudioApiError, studioCatalogSettled, type StudioApiCall, type StudioApiRoute } from './studio-api-router.ts'
 import type { StudioEvalJobRequest, StudioEvalJobs } from './studio-eval-jobs.ts'
 import { studioEvalCasesOf, studioEvalCompareOf, studioEvalRunOf } from './studio-eval-runs.ts'
 import { settledAgentOf } from './studio-workspace-routes.ts'
@@ -54,6 +55,22 @@ async function casesAnswer(services: StudioEvalServices, agentId: string): Promi
       ...file.error === undefined ? {} : { error: file.error },
     })),
   }
+}
+
+async function fleetSummary({ catalog, records }: StudioEvalServices): Promise<StudioFleetEvalSummary> {
+  await studioCatalogSettled(catalog.whenReady())
+  const served = catalog.list()
+  const agents = served.map(({ id, dir }) => ({
+    agentId: id,
+    // A file with an error stops `lyteboat eval`, so none of its cases can run.
+    caseCount: records.cases(dir).reduce((count, file) => count + (file.error === undefined ? file.cases.length : 0), 0),
+  }))
+  const latest = records.runs()
+    .flatMap(({ runId, record }) => record !== undefined && served.some(({ id }) => id === record.agent.id) ? [{ runId, record, startedAt: Date.parse(record.startedAt) }] : [])
+    .sort((a, b) => b.startedAt - a.startedAt || (a.runId < b.runId ? 1 : -1))[0]
+  if (latest === undefined) return { agents }
+  const { runId, record } = latest
+  return { agents, latestRun: { runId, agentId: record.agent.id, passedCases: record.cases.filter(evalCase => evalCase.pass).length, totalCases: record.cases.length } }
 }
 
 /** A run request checked against the agent, its cases, and the run a replay plays back. */
@@ -140,6 +157,7 @@ export function studioEvalRoutes(services: StudioEvalServices): StudioApiRoute[]
     },
     { method: 'POST', path: 'evals/runs/:runId/stop', access: 'editor', handle: call => stopRun(services, call) },
     { method: 'DELETE', path: 'evals/runs/:runId', access: 'editor', handle: call => deleteRun(services, call) },
+    { method: 'GET', path: 'evals/fleet-summary', access: 'viewer', handle: () => fleetSummary(services) },
     { method: 'GET', path: 'evals/compare', access: 'viewer', handle: call => compare(services, call.query) },
   ]
 }

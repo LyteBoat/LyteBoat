@@ -233,6 +233,8 @@ describe('state', () => {
     const result = events.find((event): event is SessionEvent<'tool/result'> => event.type === 'tool/result')!
     expect(result.data.meta).toEqual({ card: 'own', lyteboat: { stateDelta: { 'portfolio.total': 5 } } })
     expect(ctx.toolPolicy.sessionState(agent.session)).toEqual({ portfolio: { total: 5 } })
+    // A reader of the stored log, which holds no live session, folds the same state.
+    expect(ctx.toolPolicy.foldState(events)).toEqual(ctx.toolPolicy.sessionState(agent.session))
     expect(ctx.sessionProjections.snapshot(agent.session).values['lyteboatState']).toEqual({ portfolio: { total: 5 } })
     // The second request carries the runtime context with the state; the first had none.
     expect(JSON.stringify(adapter.requests[0]!.messages)).not.toContain('Session state')

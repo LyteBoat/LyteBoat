@@ -1,10 +1,9 @@
 /**
- * What the pages under `/evals/:agentId` share, as the original Studio's
- * Evals agent scope: the agent's case files and its runs (newest first), read
- * when the agent is opened, each reloadable on its own, with the error of its
- * last reading. The pages stay mounted while a reading runs, so a dialog or a
- * navigation is never cut off by a refresh; a reading that answers after a
- * newer one is dropped. Each agent mounts its own scope.
+ * What the pages under `/evals/:agentId` share: the agent's case files and its
+ * runs (newest first), read when the agent is opened, each reloadable on its
+ * own, with the error of its last reading. The pages stay mounted while a
+ * reading runs, so a dialog or a navigation is never cut off by a refresh.
+ * Each agent mounts its own scope.
  * @module @lyteboat/studio-web/client/studio-evals-agent-scope
  */
 

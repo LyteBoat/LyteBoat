@@ -1,5 +1,5 @@
 /**
- * The agent radar's endpoints: `agents` lists what the catalog serves once
+ * The agent list's endpoints: `agents` lists what the catalog serves once
  * it has settled; `agents/reload` (admins) re-reads the agent roots, audited.
  * @module @lyteboat/studio-api/studio-agent-routes
  */

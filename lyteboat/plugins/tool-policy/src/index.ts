@@ -26,7 +26,7 @@
 
 import { Context, Service } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import type { Session } from '@deepseek-ai/dsh-session'
+import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import { NamedEntries, ScopedLayers, scopeOf, scopeParentOf } from '@deepseek-ai/dsh-scope'
 import type { ScopeKey, ScopeLayer } from '@deepseek-ai/dsh-scope'
 import { RUN_CODE_NAME } from '@deepseek-ai/dsh-tools'
@@ -35,7 +35,7 @@ import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import { LYTEBOAT_STATE_CONTEXT_ORDER } from '@lyteboat/contracts'
 import type { LyteboatInheritedToolVisibility, LyteboatStateValue, LyteboatToolMeta, JsonValue } from '@lyteboat/contracts'
-import { lyteboatStateProjectionDefinition, isJsonObject, mergeStateDelta, renderLyteboatState } from './state.ts'
+import { foldLyteboatState, lyteboatStateProjectionDefinition, isJsonObject, mergeStateDelta, renderLyteboatState } from './state.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -131,6 +131,16 @@ export class ToolPolicyService extends Service {
 
   async [Service.init](): Promise<void> {
     this.stateHandle = await this.ctx.sessionProjections.register(lyteboatStateProjectionDefinition)
+  }
+
+  /**
+   * The state of a stored log, for a reader that holds no live session.
+   * @param events - the log's events from seq 0.
+   * @returns the state folded as the `lyteboatState` projection folds a live one.
+   * @throws when a result's `meta.lyteboat` fails its schema.
+   */
+  foldState(events: readonly SessionEvent[]): LyteboatStateValue {
+    return foldLyteboatState(events)
   }
 
   /**

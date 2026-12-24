@@ -1,8 +1,8 @@
 /**
  * How the Sessions pages say a session's facts: its owner (`user:alice`, or
- * `(anonymous)` when no request named one), a message cut to one line, a
- * duration in seconds, and a moment in local time, the way the original
- * Studio says them on its rows and timeline.
+ * `(anonymous)` when no request named one), a message cut to one line, and
+ * a duration in seconds, the way the original Studio says them on its rows and
+ * timeline.
  * @module @lyteboat/studio-web/client/studio-session-format
  */
 
@@ -29,14 +29,4 @@ export function summarizeStudioSessionText(value: string, max = 96): string {
 /** `1.2s`. */
 export function formatStudioSessionSeconds(ms: number): string {
   return `${(ms / 1000).toFixed(1)}s`
-}
-
-/** A moment in the browser's locale and time zone. */
-export function formatStudioSessionTime(epochMs: number): string {
-  return new Date(epochMs).toLocaleString()
-}
-
-/** A turn number as the timeline's gutter shows it: `01`. */
-export function formatStudioSessionTurn(turn: number): string {
-  return String(turn).padStart(2, '0')
 }

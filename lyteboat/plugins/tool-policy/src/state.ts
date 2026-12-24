@@ -10,6 +10,7 @@
  * @module @lyteboat/tool-policy/state
  */
 
+import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
 import { lyteboatResultMetaSchema, lyteboatStateValueSchema } from '@lyteboat/contracts'
 import type { JsonValue, LyteboatStateDelta, LyteboatStateValue } from '@lyteboat/contracts'
@@ -95,6 +96,13 @@ export const lyteboatStateProjectionDefinition = {
   wire: { viewSchema: lyteboatStateValueSchema, view: (state: LyteboatStateValue) => state },
   stateVersion: 1,
 } satisfies ProjectionDefinition<'lyteboatState', LyteboatStateValue>
+
+/** The state a stored log holds, folded as the projection folds a live one. */
+export function foldLyteboatState(events: readonly SessionEvent[]): LyteboatStateValue {
+  let state = lyteboatStateProjectionDefinition.init()
+  for (const event of events) state = lyteboatStateProjectionDefinition.apply(state, event)
+  return state
+}
 
 /** The model-facing rendering of the current state; empty when there is none. */
 export function renderLyteboatState(state: LyteboatStateValue): string {

@@ -2,7 +2,7 @@
   "name": "@lyteboat/studio-api",
   "version": "0.1.1",
   "license": "MIT",
-  "description": "lyteboat Studio's HTTP API under /api/studio on the host web server: the Host allowlist and security headers, sign-in, role checks, users, the system page, and the agent radar, with an audit log of every change",
+  "description": "lyteboat Studio's HTTP API under /api/studio on the host web server: the Host allowlist and security headers, sign-in, role checks, users, the system page, the agents with their skills, tools, and sessions, the overviews drawn from serve's turn metrics, and the eval runs, with an audit log of every change",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/lyteboat/lyteboat.git",
@@ -56,6 +56,7 @@
     "@deepseek-ai/dsh-session": "workspace:*",
     "@deepseek-ai/dsh-session-persistence-jsonl": "workspace:*",
     "@deepseek-ai/dsh-skill": "workspace:*",
+    "@deepseek-ai/dsh-tool-testkit": "catalog:dsh",
     "@types/js-yaml": "catalog:"
   },
   "publishConfig": {

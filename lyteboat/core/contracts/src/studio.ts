@@ -140,7 +140,7 @@ export type StudioAgent = {
 }
 
 /**
- * Where an agent keeps the card components the Studio's test window draws
+ * Where an agent keeps the card components the Studio's chat dock draws
  * beside the default catalog, relative to its directory: a browser ES module
  * whose default export maps a component type to a function that draws it.
  */
@@ -237,7 +237,7 @@ export const studioSkillUpdateRequestSchema: z.ZodType<StudioSkillUpdateRequest>
 })
 
 /**
- * `POST agents/:id/chat` (editors): one message from the test window. The
+ * `POST agents/:id/chat` (editors): one message from the chat dock. The
  * answer is the turn as `/chat`'s enterprise event stream; the session is
  * owned by the editor's account as an operator.
  */
@@ -279,7 +279,7 @@ export type StudioSkillDiagnosticsAnswer = {
  * leave out imported history: `errorCount`, tool results that failed and
  * turns that ended `errored`; `rejectedCount`, turns the admission answered;
  * `abortedCount`, turns cancelled; `slowCount`, model answers and tool calls
- * that took 10 seconds or more.
+ * that took {@link STUDIO_SLOW_CALL_MS} or more.
  */
 export type StudioSessionSummary = {
   sessionId: string
@@ -366,6 +366,8 @@ export type StudioTimelineItem =
 export type StudioSessionDetail = {
   summary: StudioSessionSummary
   items: StudioTimelineItem[]
+  /** The state the session's tools have accumulated; empty when they left none, or when the stored log's state does not fold. */
+  state: { [key: string]: JsonValue }
 }
 
 /** `GET agents/:id/sessions/:sid/raw`: the stored header and events, as stored. */
@@ -373,73 +375,6 @@ export type StudioSessionRaw = {
   header: JsonValue
   inheritedEventCount: number
   events: JsonValue[]
-}
-
-/**
- * The health of a set of turns, as the Dashboard's performance view shows it:
- * requests (turns), how they ended, first-content and total durations
- * (nearest-rank percentiles), steps, tool calls, skills, and users (distinct
- * owners; the peak is how many had a turn running at once).
- */
-export type StudioHealthAggregate = {
-  requestCount: number
-  /** Completed or tool-stopped turns over all. */
-  completionRate: number
-  /** Errored turns, contention left out. */
-  technicalFailureCount: number
-  /** Turns stopped by the output limit. */
-  incompleteCount: number
-  /** Aborted turns and turns the admission answered. */
-  controlledExitCount: number
-  /** Turns refused because their session was busy. */
-  contentionCount: number
-  firstContentP50Ms: number | null
-  firstContentP95Ms: number | null
-  durationP50Ms: number | null
-  durationP95Ms: number | null
-  averageDurationMs: number | null
-  /** Steps per turn (the original Studio's turns per run). */
-  averageTurns: number
-  turnsP95: number | null
-  averageTurnDurationMs: number | null
-  toolCallCount: number
-  toolErrorCount: number
-  averageToolDurationMs: number | null
-  skillTriggerCount: number
-  activeUsers: number
-  peakConcurrentUsers: number
-}
-
-/** One time bucket of a health window. */
-export type StudioHealthSeriesPoint = StudioHealthAggregate & {
-  bucketIndex: number
-  /** The bucket's start (epoch ms). */
-  startedAt: number
-}
-
-/** A tool by calls, with its mean duration. */
-export type StudioToolRanking = { name: string; count: number; averageDurationMs: number | null }
-
-/** A skill by the turns it was active in, with their mean steps. */
-export type StudioSkillRanking = { skillId: string; count: number; averageTurns: number }
-
-/** The health of a time window: its summary, its buckets, and the top six tools and skills. */
-export type StudioHealthWindow = {
-  startedAt: number
-  endedAt: number
-  bucketMinutes: number
-  summary: StudioHealthAggregate
-  series: StudioHealthSeriesPoint[]
-  toolRankings: StudioToolRanking[]
-  skillRankings: StudioSkillRanking[]
-}
-
-/** `GET dashboard/health?from=&to=[&agent=][&bucket=][&compareFrom=&compareTo=]`. */
-export type StudioDashboardHealth = {
-  agentIds: string[]
-  current: StudioHealthWindow
-  /** The window to compare with, bucketed alike; overlay by bucket index. */
-  comparison?: StudioHealthWindow
 }
 
 /** One agent's turns running now. */
@@ -451,40 +386,129 @@ export type StudioDashboardRunning = {
   agents: StudioRunningAgent[]
 }
 
-/** A month's cumulative count. */
-export type StudioTrendPoint = { label: string; shortLabel: string; value: number }
-
-/** One bar of a distribution. */
-export type StudioDistributionItem = { label: string; value: number; hint?: string }
-
-/** One figure of a section. */
-export type StudioInsightStat = { label: string; value: string; hint?: string }
-
-/** One entry of the activity feed. */
-export type StudioActivityItem = {
-  time: number
-  kind: 'skill' | 'session' | 'eval'
-  agentId: string
-  agentLabel: string
-  text: string
-  status: 'ok' | 'warn'
+/** `GET config/time-zone`: the IANA time zone the Studio's days are counted in; a day in a query or a page is a calendar day there. */
+export type StudioTimeZoneAnswer = {
+  timeZone: string
 }
 
-/** `GET dashboard/summary`: the Dashboard's static view. */
-export type StudioDashboardSummary = {
-  totalAgents: number
-  /** Distinct owners of the end users' sessions. */
-  totalUsers: number
-  totalSkills: number
-  /** Tools that reach the model, always or once activated. */
-  totalTools: number
-  totalSessions: number
-  /** Six months, cumulative: users by their first session, skills by their files, sessions by their last update. */
-  trends: { users: StudioTrendPoint[]; skills: StudioTrendPoint[]; sessions: StudioTrendPoint[] }
-  skills: { stats: StudioInsightStat[]; agents: StudioDistributionItem[]; requiredTools: StudioDistributionItem[] }
-  sessions: { stats: StudioInsightStat[]; agents: StudioDistributionItem[]; messageBands: StudioDistributionItem[] }
-  activity: StudioActivityItem[]
-  generatedAt: number
+/** The tool that failed most often in the turns one skill handled. */
+export type StudioFleetToolErrors = { toolName: string; callCount: number; errorCount: number }
+
+/** The turns one skill handled: the skill active when each turn ended, null when none was. */
+export type StudioFleetSkillTurns = {
+  skillId: string | null
+  turnCount: number
+  /** Absent when no tool failed often enough to be named, and for the turns without a skill. */
+  toolErrors?: StudioFleetToolErrors
+}
+
+/** One agent's turns by skill, the busiest skill first. */
+export type StudioFleetAgentTurns = {
+  agentId: string
+  turnCount: number
+  skills: StudioFleetSkillTurns[]
+}
+
+/** The longest range of days the fleet overview covers. */
+export const STUDIO_FLEET_OVERVIEW_MAX_DAYS = 366
+
+/** `GET dashboard/overview?from=&to=` (days, both included, at most {@link STUDIO_FLEET_OVERVIEW_MAX_DAYS}): every agent the catalog serves, the busiest first. */
+export type StudioFleetOverview = {
+  fromDay: string
+  toDay: string
+  agents: StudioFleetAgentTurns[]
+}
+
+/**
+ * The counts of a set of an agent's turns. A turn is *errored* when it ended
+ * `errored` or `stopped_by_limit` (these are *unfinished*) or a tool failed in
+ * it, and *intercepted* when the admission answered it (`rejected`) or it was
+ * cancelled (`aborted`); `completed` and `tool_stopped` are neither unfinished nor intercepted.
+ */
+export type StudioAgentRunFigures = {
+  turnCount: number
+  erroredCount: number
+  unfinishedCount: number
+  interceptedCount: number
+  /** Nearest-rank percentiles; null when no turn has the figure. A turn without content has no first content. */
+  durationP95Ms: number | null
+  firstContentP95Ms: number | null
+  /** Distinct sessions, and those with an errored turn. */
+  sessionCount: number
+  erroredSessionCount: number
+}
+
+/** One day of the range, or one hour when the range is a single day; the end is not included. */
+export type StudioAgentRunBucket = StudioAgentRunFigures & { startedAt: number; endedAt: number }
+
+/** The turns one skill handled, per bucket; `skillId` is null for the turns without one. */
+export type StudioAgentRunSkill = {
+  skillId: string | null
+  /** False for a skill the agent no longer has. */
+  exists: boolean
+  turnCounts: number[]
+  erroredCounts: number[]
+  durationP95Ms: number | null
+}
+
+/** The calls of one tool, per bucket. */
+export type StudioAgentRunTool = {
+  name: string
+  /** False for a tool the agent no longer reaches. */
+  exists: boolean
+  callCounts: number[]
+  errorCounts: number[]
+  averageDurationMs: number | null
+}
+
+/** `GET dashboard/agents/:id/runs?from=&to=` (days, both included, at most {@link STUDIO_AGENT_RUN_MAX_DAYS}). */
+export type StudioAgentRunOverview = {
+  bucketUnit: 'day' | 'hour'
+  buckets: StudioAgentRunBucket[]
+  /** Over the whole range; `userCount` counts distinct owners. */
+  totals: StudioAgentRunFigures & { userCount: number }
+  /** Empty for an agent without skills. */
+  skills: StudioAgentRunSkill[]
+  tools: StudioAgentRunTool[]
+}
+
+/** The longest range of days an agent's overview covers. */
+export const STUDIO_AGENT_RUN_MAX_DAYS = 30
+
+/** A session with an errored turn in the range, described by its latest one. */
+export type StudioErroredSession = {
+  sessionId: string
+  owner?: LyteboatRequestOwner
+  /** The session's first human message, cut to 80 characters; absent when the session is gone. */
+  question?: string
+  erroredAt: number
+  /** The turn did not finish; else a tool failed in it. */
+  unfinished: boolean
+  failedTool?: string
+}
+
+/** `GET dashboard/agents/:id/errored-sessions?from=&to=[&limit=5]`: the latest error first. */
+export type StudioErroredSessionsAnswer = {
+  sessions: StudioErroredSession[]
+}
+
+/** A model answer or a tool call this long or longer counts as slow, in a session's `slowCount` and on its timeline. */
+export const STUDIO_SLOW_CALL_MS = 10_000
+
+/** What a session's turn can be filtered by; the words mean what {@link StudioAgentRunFigures} says. */
+export const STUDIO_SESSION_TURN_STATUSES = ['errored', 'intercepted'] as const
+
+/**
+ * A turn status in `GET agents/:id/sessions?status=errored,intercepted` (and
+ * `sessions/find`): only sessions with such a turn, with every one when both
+ * are asked for; `since` and `until` then bound when the turn started.
+ */
+export type StudioSessionTurnStatus = typeof STUDIO_SESSION_TURN_STATUSES[number]
+
+/** `GET evals/fleet-summary`: the cases each agent's files hold, and the latest completed run of any agent. */
+export type StudioFleetEvalSummary = {
+  agents: { agentId: string; caseCount: number }[]
+  latestRun?: { runId: string; agentId: string; passedCases: number; totalCases: number }
 }
 
 /** What one eval turn must show, as the agent's case file says it; an absent check is not made. */

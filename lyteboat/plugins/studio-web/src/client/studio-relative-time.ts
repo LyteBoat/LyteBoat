@@ -1,21 +1,18 @@
 /**
- * How long ago a moment was, said the way the original Studio says it on its
- * cards and chips: just now, then minutes, hours, or days; the Dashboard's
- * activity feed says the age without the `ago`.
+ * How long ago a moment was: 刚刚, then minutes, hours, or days. Only a list
+ * ordered by age says it this way; elsewhere a moment is written in full.
  * @module @lyteboat/studio-web/client/studio-relative-time
  */
 
 /**
  * @param epochMs - the moment, in milliseconds since the epoch.
- * @param options - `ago: false` leaves the `ago` out (`12m`), as the Dashboard's activity feed does.
- * @returns `just now`, `12m ago`, `3h ago`, or `2d ago`.
+ * @returns `刚刚`, `12 分钟前`, `3 小时前`, or `2 天前`.
  */
-export function formatStudioRelativeTime(epochMs: number, { ago = true }: { ago?: boolean } = {}): string {
+export function formatStudioRelativeTime(epochMs: number): string {
   const minutes = Math.floor((Date.now() - epochMs) / 60_000)
-  if (minutes < 1) return 'just now'
-  const suffix = ago ? ' ago' : ''
-  if (minutes < 60) return `${String(minutes)}m${suffix}`
+  if (minutes < 1) return '刚刚'
+  if (minutes < 60) return `${String(minutes)} 分钟前`
   const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${String(hours)}h${suffix}`
-  return `${String(Math.floor(hours / 24))}d${suffix}`
+  if (hours < 24) return `${String(hours)} 小时前`
+  return `${String(Math.floor(hours / 24))} 天前`
 }

@@ -1,26 +1,27 @@
 /**
- * The test window's model, without React: the enterprise event stream read
- * from its SSE text and folded into one answer (its thinking steps, then its
- * text and cards in the order they streamed, then how the turn ended); an
- * answer's text cut into the blocks the window draws (the reference
- * implementation's restricted markdown: `##` and `###` headings, `-` lists,
- * pipe tables, `**bold**` and `` `code` ``, everything else plain text); a
- * turn's facts from its session timeline; and what the window offers before
- * the first message: the request contexts of the agent's eval cases, a prompt
- * per skill, and the cases' first messages.
+ * The dock's model, without React: the enterprise event stream read from its
+ * SSE text and folded into one answer (its thinking steps, its text and cards
+ * in the order they streamed, how the turn ended); the same answer read back
+ * from a stored session's timeline; a turn's facts; and what the dock offers
+ * from the agent's eval cases: request contexts and opening questions. Text
+ * written before a tool call is work on the way to the answer: once text comes
+ * after the call, the earlier text moves into the thinking steps as 「中间输出」.
+ * Cards never move.
  * @module @lyteboat/studio-web/client/studio-chat-messages
  */
 
 import type { ChatEnterpriseFrame, JsonValue, LyteboatTurnOutcomeKind } from '@lyteboat/contracts'
-import type { StudioEvalCaseFile, StudioSkillSummary, StudioTimelineItem } from '@lyteboat/contracts/studio'
+import type { StudioEvalCaseFile, StudioTimelineItem } from '@lyteboat/contracts/studio'
 
-/** One step of the thinking card: model reasoning, or a tool the model called. */
-export type StudioChatStep =
-  | { kind: 'thinking'; text: string }
-  | { kind: 'tool'; name: string; args: string }
+/** One step of the thinking card: model reasoning (no label), a tool the model called with its arguments, or earlier text. */
+export interface StudioChatStep {
+  kind: 'thinking' | 'tool' | 'text'
+  label: string
+  detail: string
+}
 
 /** One piece of an answer, in stream order. */
-export type StudioChatPart =
+type StudioChatPart =
   | { kind: 'text'; text: string }
   | { kind: 'card'; payload: JsonValue }
 
@@ -28,16 +29,21 @@ export type StudioChatPart =
 export interface StudioChatAnswer {
   steps: StudioChatStep[]
   parts: StudioChatPart[]
-  state: 'running' | 'finished' | 'failed'
+  /** A tool was called since the last text, so the next text starts the answer anew. */
+  toolCalled: boolean
+  state: 'running' | 'finished' | 'failed' | 'stopped'
   outcome?: LyteboatTurnOutcomeKind
-  /** The `run_error` message. */
+  /** Why it failed: the `run_error` message, or what broke the stream. */
   error?: string
   sessionId?: string
   turn?: number
 }
 
+/** The label of text written before a tool call. */
+const STUDIO_CHAT_PRIOR_TEXT_LABEL = '中间输出'
+
 /** An answer before its first frame. */
-export const STUDIO_CHAT_ANSWER_START: StudioChatAnswer = { steps: [], parts: [], state: 'running' }
+export const STUDIO_CHAT_ANSWER_START: StudioChatAnswer = { steps: [], parts: [], toolCalled: false, state: 'running' }
 
 function jsonText(value: JsonValue | undefined): string {
   if (value === undefined) return ''
@@ -48,28 +54,43 @@ function isJsonObject(value: JsonValue | undefined): value is { [key: string]: J
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function foldReasoning(steps: StudioChatStep[], uiData: JsonValue): StudioChatStep[] {
-  if (!isJsonObject(uiData)) return steps
-  const think = typeof uiData['think'] === 'string' ? uiData['think'] : ''
-  const contents = Array.isArray(uiData['content']) ? uiData['content'] : []
-  let next = steps
-  for (const content of contents) {
-    const last = next.at(-1)
-    if (think === 'thinking') {
-      next = last?.kind === 'thinking'
-        ? [...next.slice(0, -1), { kind: 'thinking', text: last.text + jsonText(content) }]
-        : [...next, { kind: 'thinking', text: jsonText(content) }]
-    } else if (think !== '') {
-      next = [...next, { kind: 'tool', name: think, args: jsonText(content) }]
-    }
-  }
-  return next
+function foldThinking(steps: StudioChatStep[], delta: string): StudioChatStep[] {
+  const last = steps.at(-1)
+  return last?.kind === 'thinking'
+    ? [...steps.slice(0, -1), { ...last, detail: last.detail + delta }]
+    : [...steps, { kind: 'thinking', label: '', detail: delta }]
 }
 
-function foldText(parts: StudioChatPart[], delta: string): StudioChatPart[] {
-  const last = parts.at(-1)
-  if (last?.kind === 'text') return [...parts.slice(0, -1), { kind: 'text', text: last.text + delta }]
-  return delta === '' ? parts : [...parts, { kind: 'text', text: delta }]
+function foldToolCall(answer: StudioChatAnswer, name: string, args: string): StudioChatAnswer {
+  return { ...answer, steps: [...answer.steps, { kind: 'tool', label: name, detail: args }], toolCalled: true }
+}
+
+function foldReasoning(answer: StudioChatAnswer, uiData: JsonValue): StudioChatAnswer {
+  if (!isJsonObject(uiData)) return answer
+  const think = typeof uiData['think'] === 'string' ? uiData['think'] : ''
+  const contents = Array.isArray(uiData['content']) ? uiData['content'] : []
+  if (think === '') return answer
+  return contents.reduce<StudioChatAnswer>((folded, content) => think === 'thinking'
+    ? { ...folded, steps: foldThinking(folded.steps, jsonText(content)) }
+    : foldToolCall(folded, think, jsonText(content)), answer)
+}
+
+function foldText(answer: StudioChatAnswer, delta: string): StudioChatAnswer {
+  if (delta === '') return answer
+  const priorText = answer.parts.flatMap(part => part.kind === 'text' ? [part.text] : []).join('\n\n')
+  if (answer.toolCalled && priorText.trim() !== '') {
+    return {
+      ...answer,
+      steps: [...answer.steps, { kind: 'text', label: STUDIO_CHAT_PRIOR_TEXT_LABEL, detail: priorText }],
+      parts: [...answer.parts.filter(part => part.kind === 'card'), { kind: 'text', text: delta }],
+      toolCalled: false,
+    }
+  }
+  const last = answer.parts.at(-1)
+  const parts: StudioChatPart[] = last?.kind === 'text'
+    ? [...answer.parts.slice(0, -1), { kind: 'text', text: last.text + delta }]
+    : [...answer.parts, { kind: 'text', text: delta }]
+  return { ...answer, parts, toolCalled: false }
 }
 
 /**
@@ -83,10 +104,10 @@ export function foldStudioChatFrame(answer: StudioChatAnswer, frame: ChatEnterpr
   const known = { ...answer, sessionId: data.conversation_id, turn: data.turn }
   switch (frame.event) {
     case 'reasoning_message_content':
-      return { ...known, steps: foldReasoning(answer.steps, data.ui_data) }
+      return foldReasoning(known, data.ui_data)
     case 'text_message_content':
       if (data.ui_protocol === 'A2UI') return { ...known, parts: [...answer.parts, { kind: 'card', payload: data.ui_data }] }
-      return { ...known, parts: foldText(answer.parts, jsonText(data.ui_data)) }
+      return foldText(known, jsonText(data.ui_data))
     case 'run_finished': {
       const outcome = data.extra?.['run_outcome']
       return { ...known, state: 'finished', ...typeof outcome === 'string' ? { outcome: outcome as LyteboatTurnOutcomeKind } : {} }
@@ -122,103 +143,6 @@ export function splitStudioChatStream(buffer: string): { frames: ChatEnterpriseF
   return { frames, rest }
 }
 
-/** A run of inline text: plain, bold, or code. */
-export type StudioChatInline = { kind: 'plain' | 'bold' | 'code'; text: string }
-
-/** One block of an answer's text. */
-type StudioChatTextBlock =
-  | { kind: 'paragraph'; inlines: StudioChatInline[] }
-  | { kind: 'section'; inlines: StudioChatInline[] }
-  | { kind: 'fact'; inlines: StudioChatInline[] }
-  | { kind: 'list'; items: StudioChatInline[][] }
-  | { kind: 'table'; alignments: ('left' | 'center' | 'right')[]; header: StudioChatInline[][]; rows: StudioChatInline[][][] }
-
-/**
- * The inline runs of one line: `**bold**` and `` `code` ``.
- * @param line - one line of answer text.
- */
-function studioChatInlines(line: string): StudioChatInline[] {
-  const inlines: StudioChatInline[] = []
-  const pattern = /\*\*(.+?)\*\*|`([^`]+)`/gu
-  let at = 0
-  for (const match of line.matchAll(pattern)) {
-    if (match.index > at) inlines.push({ kind: 'plain', text: line.slice(at, match.index) })
-    inlines.push(match[1] === undefined ? { kind: 'code', text: match[2] ?? '' } : { kind: 'bold', text: match[1] })
-    at = match.index + match[0].length
-  }
-  if (at < line.length) inlines.push({ kind: 'plain', text: line.slice(at) })
-  return inlines
-}
-
-function tableCells(line: string): string[] {
-  let value = line.trim()
-  if (value.startsWith('|')) value = value.slice(1)
-  const cells: string[] = []
-  let cell = ''
-  for (let index = 0; index < value.length; index++) {
-    const char = value[index]
-    const next = value[index + 1]
-    if (char === '\\' && (next === '|' || next === '\\')) {
-      cell += next
-      index++
-    } else if (char === '|') {
-      cells.push(cell.trim())
-      cell = ''
-    } else {
-      cell += char
-    }
-  }
-  if (cell !== '' || !value.endsWith('|')) cells.push(cell.trim())
-  return cells
-}
-
-function isTableStart(line: string, separatorLine: string | undefined): boolean {
-  if (!line.includes('|') || separatorLine === undefined) return false
-  const separators = tableCells(separatorLine)
-  return separators.length > 0 && separators.length === tableCells(line).length && separators.every(cell => /^:?-+:?$/u.test(cell))
-}
-
-function tableAlignment(separator: string): 'left' | 'center' | 'right' {
-  if (separator.startsWith(':')) return separator.endsWith(':') ? 'center' : 'left'
-  return separator.endsWith(':') ? 'right' : 'left'
-}
-
-/**
- * An answer's text as the blocks the window draws, ported from the reference
- * implementation's advisory text renderer (`static/a2ui-renderer.js`).
- * @param text - the answer text.
- */
-export function studioChatTextBlocks(text: string): StudioChatTextBlock[] {
-  const lines = text.replace(/\r\n?/gu, '\n').split('\n')
-  const blocks: StudioChatTextBlock[] = []
-  for (let index = 0; index < lines.length; index++) {
-    const line = lines[index] ?? ''
-    if (isTableStart(line, lines[index + 1])) {
-      const header = tableCells(line)
-      const alignments = tableCells(lines[index + 1] ?? '').map(tableAlignment)
-      const rows: StudioChatInline[][][] = []
-      index++
-      while (index + 1 < lines.length && (lines[index + 1] ?? '').trim() !== '' && (lines[index + 1] ?? '').includes('|') && !/^\s*#/u.test(lines[index + 1] ?? '')) {
-        const cells = tableCells(lines[++index] ?? '')
-        rows.push(header.map((_cell, column) => studioChatInlines(cells[column] ?? '')))
-      }
-      blocks.push({ kind: 'table', alignments, header: header.map(studioChatInlines), rows })
-      continue
-    }
-    const fact = /^###\s+(.+)$/u.exec(line)
-    const section = /^##\s+(.+)$/u.exec(line)
-    const bullet = /^[-*]\s+(.+)$/u.exec(line)
-    const last = blocks.at(-1)
-    if (fact?.[1] !== undefined) blocks.push({ kind: 'fact', inlines: studioChatInlines(fact[1]) })
-    else if (section?.[1] !== undefined) blocks.push({ kind: 'section', inlines: studioChatInlines(section[1]) })
-    else if (bullet?.[1] !== undefined) {
-      if (last?.kind === 'list' && (lines[index - 1] ?? '').trim() !== '') last.items.push(studioChatInlines(bullet[1]))
-      else blocks.push({ kind: 'list', items: [studioChatInlines(bullet[1])] })
-    } else if (line.trim() !== '') blocks.push({ kind: 'paragraph', inlines: studioChatInlines(line) })
-  }
-  return blocks
-}
-
 /** What the line under an answer says about its turn, read from the session. */
 export interface StudioChatTurnFacts {
   /** The skill active last in the turn; absent when none was. */
@@ -251,7 +175,56 @@ export function studioChatTurnFacts(items: readonly StudioTimelineItem[], turn: 
   return facts
 }
 
-/** A request context the window offers, named for its picker. */
+/** One exchange of a conversation: the message, and the agent's answer. */
+export interface StudioChatExchange {
+  id: string
+  question: string
+  answer: StudioChatAnswer
+  /** Read from the session once the turn ended. */
+  facts?: StudioChatTurnFacts
+}
+
+/** Where the model placed a card, in the text as it wrote it (`@lyteboat/a2ui`, `turn-parts`). */
+const STUDIO_CHAT_CARD_MARKER = /\[\[card:([^\]]{1,64})\]\]/gu
+
+function foldTimelineItem(answer: StudioChatAnswer, item: StudioTimelineItem): StudioChatAnswer {
+  switch (item.kind) {
+    case 'assistant': {
+      const thought = item.reasoning === undefined ? answer : { ...answer, steps: foldThinking(answer.steps, item.reasoning) }
+      // An answer of its own, so a paragraph of its own when it follows another.
+      const joins = !thought.toolCalled && thought.parts.at(-1)?.kind === 'text' && item.text !== ''
+      const text = item.text.replace(STUDIO_CHAT_CARD_MARKER, '`卡片：$1`')
+      return foldText(thought, joins ? `\n\n${text}` : text)
+    }
+    case 'tool':
+      return foldToolCall(answer, item.name, jsonText(item.arguments))
+    case 'turn-end':
+      return { ...answer, outcome: item.outcome, state: item.outcome === 'errored' ? 'failed' : item.outcome === 'aborted' ? 'stopped' : 'finished' }
+    default:
+      return answer
+  }
+}
+
+/**
+ * A stored session as the conversation it was, one exchange per turn. The
+ * timeline names a turn's cards but does not carry them, so a card's name
+ * stands where the model placed it.
+ * @param sessionId - the session.
+ * @param items - its timeline.
+ */
+export function studioChatExchangesOf(sessionId: string, items: readonly StudioTimelineItem[]): StudioChatExchange[] {
+  const exchanges = new Map<number, StudioChatExchange>()
+  for (const item of items) {
+    const exchange = exchanges.get(item.turn)
+    if (exchange !== undefined) exchange.answer = foldTimelineItem(exchange.answer, item)
+    else if (item.kind === 'user') {
+      exchanges.set(item.turn, { id: `${sessionId}:${String(item.turn)}`, question: item.text, answer: { ...STUDIO_CHAT_ANSWER_START, state: 'finished', sessionId, turn: item.turn } })
+    }
+  }
+  return [...exchanges].map(([turn, exchange]) => ({ ...exchange, facts: studioChatTurnFacts(items, turn) }))
+}
+
+/** A request context the dock offers, named for its picker. */
 export interface StudioChatProfile {
   label: string
   context: { [key: string]: JsonValue }
@@ -277,58 +250,51 @@ export function studioChatProfiles(files: readonly StudioEvalCaseFile[]): Studio
   return [...profiles.values()]
 }
 
-/** One cell of the welcome grid: a skill, and the message that tries it. */
-export interface StudioChatSkillPrompt {
-  skill: string
-  /** The first case message that expects this skill; absent when no case does. */
-  message?: string
-}
-
-/** What the window offers before the first message. */
-export interface StudioChatWelcome {
-  skills: StudioChatSkillPrompt[]
-  /** The first messages of the first three cases. */
-  questions: string[]
-  /** The first messages of the cases after those, at most six. */
-  pills: string[]
-}
+/** The most opening questions an empty conversation shows. */
+const STUDIO_CHAT_QUESTION_LIMIT = 6
 
 /**
- * The welcome prompts from an agent's skills and eval cases.
- * @param skills - the agent's skills, in its order.
+ * The questions an empty conversation offers: the distinct first messages of
+ * the agent's eval cases, those that try a skill no earlier one tries first.
  * @param files - the agent's case files.
  */
-export function studioChatWelcome(skills: readonly StudioSkillSummary[], files: readonly StudioEvalCaseFile[]): StudioChatWelcome {
-  const cases = files.flatMap(file => file.cases)
-  const turns = cases.flatMap(evalCase => evalCase.turns)
-  const firstMessages = [...new Set(cases.flatMap(evalCase => evalCase.turns[0]?.message ?? []))]
-  return {
-    skills: skills.map((skill) => {
-      const message = turns.find(turn => turn.expect.skill === skill.name)?.message
-      return message === undefined ? { skill: skill.name } : { skill: skill.name, message }
-    }),
-    questions: firstMessages.slice(0, 3),
-    pills: firstMessages.slice(3, 9),
+export function studioChatQuestions(files: readonly StudioEvalCaseFile[]): string[] {
+  const skills = new Set<string>()
+  const tryingSkills: string[] = []
+  const others: string[] = []
+  for (const turn of files.flatMap(file => file.cases).flatMap(evalCase => evalCase.turns.slice(0, 1))) {
+    const { skill } = turn.expect
+    if (typeof skill === 'string' && !skills.has(skill)) {
+      skills.add(skill)
+      tryingSkills.push(turn.message)
+    } else others.push(turn.message)
   }
+  return [...new Set([...tryingSkills, ...others])].slice(0, STUDIO_CHAT_QUESTION_LIMIT)
 }
 
-/** The panel's width bounds and its default share of the viewport. */
-const STUDIO_CHAT_PANEL_MIN_WIDTH = 320
-const STUDIO_CHAT_PANEL_MAX_WIDTH = 440
-const STUDIO_CHAT_PANEL_VIEWPORT_SHARE = 0.25
-/** Below this viewport width the radar (232), the workspace's least (720), and the panel's least (320) do not fit side by side. */
-const STUDIO_CHAT_PANEL_OVERLAY_BELOW = 1272
+/** The request context the editor picked: a profile's index, none, or one typed as JSON; undefined before any pick. */
+export type StudioChatContextChoice = number | 'none' | 'typed' | undefined
 
 /**
- * The panel's width and whether it covers the workspace instead of sitting
- * beside it.
- * @param viewportWidth - the window's inner width.
- * @param draggedWidth - the width the editor dragged it to, if any.
+ * The context a message goes out with.
+ * @param choice - the pick; the first profile, when there is one, before any.
+ * @param typed - the JSON typed by hand; blank sends none.
+ * @param profiles - the offered contexts.
+ * @returns the context, absent for none, or why the typed one cannot be sent.
  */
-export function studioChatPanelLayout(viewportWidth: number, draggedWidth: number | undefined): { width: number; overlay: boolean } {
-  const wanted = draggedWidth ?? Math.round(viewportWidth * STUDIO_CHAT_PANEL_VIEWPORT_SHARE)
-  return {
-    width: Math.min(STUDIO_CHAT_PANEL_MAX_WIDTH, Math.max(STUDIO_CHAT_PANEL_MIN_WIDTH, wanted)),
-    overlay: viewportWidth < STUDIO_CHAT_PANEL_OVERLAY_BELOW,
+export function studioChatContextOf(choice: StudioChatContextChoice, typed: string, profiles: readonly StudioChatProfile[]): { context?: { [key: string]: JsonValue }; error?: string } {
+  if (choice === 'none') return {}
+  if (choice !== 'typed') {
+    const context = profiles[choice ?? 0]?.context
+    return context === undefined ? {} : { context }
   }
+  if (typed.trim() === '') return {}
+  let value: JsonValue
+  try {
+    value = JSON.parse(typed) as JsonValue
+  } catch {
+    // Not JSON: the parser's own message names a column, which says little about an input this short.
+    return { error: '请求上下文不是合法的 JSON' }
+  }
+  return isJsonObject(value) ? { context: value } : { error: '请求上下文要是一个 JSON 对象' }
 }

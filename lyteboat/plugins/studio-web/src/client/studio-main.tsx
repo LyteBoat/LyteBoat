@@ -1,9 +1,19 @@
 /**
- * The pages' entry: the router under `/studio`, the auth state, and the
- * confirmation modal around the route table, rendered into `#root`.
+ * The pages' entry: the fonts and stylesheets, then the router under
+ * `/studio`, the auth state, and the dialogs around the route table, rendered
+ * into `#root`. The four files under `nano/` are the interface's design system,
+ * kept byte for byte (tests/studio-styles.spec.ts); their order here is the
+ * cascade's. A stylesheet of lyteboat's own (`studio-lyteboat-*.css`) is
+ * imported by the module that uses its classes.
  * @module @lyteboat/studio-web/client/studio-main
  */
 
+import '@fontsource-variable/inter/wght.css'
+import '@fontsource-variable/jetbrains-mono/wght.css'
+import './nano/index.css'
+import './nano/overview.css'
+import './nano/agentOverview.css'
+import './nano/evals.css'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'

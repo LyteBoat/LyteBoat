@@ -1,6 +1,6 @@
 /**
  * Who may continue a session: only the owner who started it. Over `/chat`
- * that is the end user; in the Studio's test window, the account that opened
+ * that is the end user; in the Studio's chat dock, the account that opened
  * it. A session owned by anyone else, by lyteboat itself (an eval run), or by
  * nobody is not theirs to continue.
  * @module @lyteboat/chat-api/chat-session-owner

@@ -1,0 +1,58 @@
+/* 轻舟概览在概览主页的画法上多出来的几样。 */
+
+.run-water { fill: var(--accent); fill-opacity: 0.26; }
+.run-water-errored { fill: var(--road-stop); fill-opacity: 0.62; }
+.run-future { stroke-dasharray: 3 6; }
+.overview-voyage .overview-drawing .overview-value.run-errored { fill: var(--road-stop); }
+.overview-link.run-bucket:hover .overview-hit { fill: var(--ink); fill-opacity: 0.05; }
+.overview-link.run-bucket:focus-visible .overview-hit { fill: var(--ink); fill-opacity: 0.05; stroke: var(--accent); }
+.run-river-note { display: grid; place-items: center; height: 100%; color: var(--ink-muted); }
+
+.run-body { padding-bottom: 24px; }
+.run-sections .run-latest { fill: var(--surface-2); fill-opacity: 0.6; }
+.run-sections .run-row { fill: transparent; }
+.overview-link:is(:hover, :focus-visible) .run-row { fill: var(--row-hover); }
+.run-row-line { stroke: var(--line); }
+.run-bar { fill-opacity: 0.7; }
+.run-dot { fill: var(--ink-muted); }
+.run-dot-errored { fill: var(--err); }
+.run-line { fill: none; stroke: var(--accent); stroke-width: 1.6; }
+.run-line-point { fill: var(--accent); }
+.run-sections .run-heading { font-size: var(--fs-base); font-weight: 600; }
+.run-sections .run-heading-link { font-size: var(--fs-sm); fill: var(--accent); }
+.run-sections .run-tool { font-family: var(--mono); font-size: var(--fs-sm); }
+.run-sections .run-errored { fill: var(--err); }
+.overview-link:is(:hover, :focus-visible) .run-tool { fill: var(--accent); }
+
+.run-errors { padding: 0 24px; }
+.run-errors-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 208px 160px 88px;
+  align-items: center;
+  gap: 16px;
+  height: 32px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  font-size: var(--fs-base);
+  line-height: 20px;
+}
+a.run-errors-row:hover { background: var(--row-hover); text-decoration: none; }
+a.run-errors-row:hover .run-errors-question { color: var(--accent); }
+.run-errors-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-errors-head { height: 36px; font-size: var(--fs-xs); line-height: var(--lh-xs); color: var(--ink-subtle); }
+.run-errors-row > :last-child { text-align: right; }
+.run-errors-cause { color: var(--err); }
+.run-errors-cause code { font-family: var(--mono); font-size: var(--fs-sm); line-height: var(--lh-sm); }
+.run-errors-user { font-family: var(--mono); font-size: var(--fs-sm); line-height: var(--lh-sm); color: var(--ink-muted); }
+.run-errors-time { font-size: var(--fs-sm); line-height: var(--lh-sm); font-variant-numeric: tabular-nums; color: var(--ink-muted); }
+
+.run-note { padding: 12px 24px; color: var(--ink-muted); }
+.run-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 48px 24px;
+  color: var(--ink-muted);
+}
+.run-empty p { margin: 0; }
