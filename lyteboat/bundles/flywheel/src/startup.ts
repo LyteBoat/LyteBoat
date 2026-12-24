@@ -31,6 +31,8 @@ export interface LyteboatFlywheelStartupValues {
   agentRoots: string[]
   /** The model every judging is made with, in place of each agent's declared one. */
   model?: FlywheelJudgeModel
+  /** Whether this process creates the database and migrates its tables: the scoring process, and a `score` that stores. */
+  migrate: boolean
   result: 'text' | 'json'
 }
 
@@ -73,17 +75,17 @@ function valuesOf(program: Command, options: SharedOptions, command: LyteboatFly
     command,
     agentRoots: agentRootsOf(program, options, agentsRequired),
     ...model === undefined ? {} : { model },
+    migrate: command.kind === 'run' || (command.kind === 'score' && command.save),
     // program.error() exits, but TypeScript cannot narrow through it.
     result: options.result === 'json' ? 'json' : 'text',
   }
 }
 
-function command(provide: (values: LyteboatFlywheelStartupValues) => void): Command {
+function flywheelProgram(provide: (values: LyteboatFlywheelStartupValues) => void): Command {
   const program = new Command()
     .name('lyteboat flywheel')
     .description('Score the turns the agents answered: find ended turns, judge each with a model within the agent\'s token budget, and keep the scores in the database the Studio reads.')
     .helpOption('-h, --help', 'show this help')
-    .enablePositionalOptions()
     .option('--agents <dir>', 'a directory of agents (repeatable, at least one)', collect)
     .option('--model <provider/model>', 'judge with this model in place of each agent\'s declared one')
     .option('--result <format>', 'text, or json (one object on stdout)', 'text')
@@ -125,6 +127,6 @@ export default class LyteboatFlywheelStartup {
    * @param ctx - plugin context carrying the command line.
    */
   constructor(ctx: Context) {
-    parseCmdline(ctx, command(values => { ctx.provide(LYTEBOAT_FLYWHEEL_STARTUP_SERVICE, values) }))
+    parseCmdline(ctx, flywheelProgram(values => { ctx.provide(LYTEBOAT_FLYWHEEL_STARTUP_SERVICE, values) }))
   }
 }

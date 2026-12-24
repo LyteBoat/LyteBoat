@@ -35,8 +35,11 @@ import { LYTEBOAT_MODE_RUNNER_IDS } from '@lyteboat/contracts/cli'
 /** The diagnostic prefix dsh-app-boot puts on its errors; the launcher's own. */
 const BIN_NAME = 'lyteboat'
 
-/** The profile directory name compositions boot from, under their own home. */
-const PROFILE = 'composition'
+/**
+ * The profile a composition boots under: one per bundle list, since a profile
+ * keeps the bundles it was first initialized with and two modes may share a home.
+ */
+const profileNameOf = (bundles: readonly string[]): string => `composition-${bundles.at(-1)?.split('/').at(-1) ?? 'empty'}`
 
 /**
  * The workspace root manifest. Bare row names resolve from here, where every
@@ -181,9 +184,10 @@ function readiness(): { service: AppReady; commit(): void } {
 }
 
 function composedPatches(home: string, options: CompositionOptions): { root: string; patches: PatchOptions[] } {
-  const dir = resolveProfileDir(PROFILE, home)
+  const profileName = profileNameOf(options.bundles)
+  const dir = resolveProfileDir(profileName, home)
   initProfile(dir, options.bundles)
-  const profile = loadProfile(BIN_NAME, PROFILE, WORKSPACE_ANCHOR, home)
+  const profile = loadProfile(BIN_NAME, profileName, WORKSPACE_ANCHOR, home)
   // A skipped bundle the test asked for would let the test pass without the composition under test.
   const requested = profile.skippedBundles.filter(skipped => options.bundles.includes(skipped.packageName))
   reportSkippedBundles(BIN_NAME, { skippedBundles: profile.skippedBundles.filter(skipped => !requested.includes(skipped)) })

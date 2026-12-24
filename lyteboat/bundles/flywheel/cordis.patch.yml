@@ -1,11 +1,68 @@
 # The @lyteboat/flywheel bundle patch: lyteboat's scoring process over dsh-base
 # and @lyteboat/base. The startup row parses `lyteboat flywheel` into the
-# `lyteboatFlywheelStartup` service. The rows are filled in with the plugins
-# they mount.
+# `lyteboatFlywheelStartup` service. The agent catalog declares every agent of
+# the roots and reloads them when a root changes; one that fails is logged and
+# the rest are scored. The agent inspector reads an agent's skills from its
+# standing scope; the session index reads the sessions serve writes, with read
+# handles only, and the turn-metrics reader the metrics serve's recorder
+# writes. The SQL datasource opens the database; the flywheel store's three
+# rows hold its tables, and only the scoring process (and a `score --save`)
+# creates and migrates them. The judge scores a turn with a model, and the
+# worker finds ended turns, queues and runs the scoring jobs, and purges, once
+# the last row starts it; a command leaves it idle. No agent instance is created
+# and no session is written. The last row reports what is scored, or answers
+# the command and exits.
 
 - insert:
     - id: lyteboat-flywheel-startup
       name: '@lyteboat/flywheel/startup'
+
+    - id: agent-catalog
+      name: '@lyteboat/agent-catalog'
+      inject: [lyteboatFlywheelStartup]
+      config:
+        roots: !!js ctx.lyteboatFlywheelStartup.agentRoots
+        strict: false
+        watch: true
+
+    # The scoring process runs no session, so nothing runs under a default agent.
+    - id: agent-preset-registry
+      name: '@deepseek-ai/dsh-agent-preset-registry'
+      config:
+        default: none
+
+    - id: agent-inspector
+      name: '@lyteboat/agent-inspector'
+
+    - id: session-index
+      name: '@lyteboat/session-index'
+
+    - id: turn-metrics-reader
+      name: '@lyteboat/turn-metrics/reader'
+
+    - id: datasource-sql
+      name: '@lyteboat/datasource-sql'
+
+    - id: flywheel-store
+      name: '@lyteboat/flywheel-store'
+      inject: [lyteboatFlywheelStartup]
+      config:
+        migrate: !!js ctx.lyteboatFlywheelStartup.migrate
+
+    - id: flywheel-store-agents
+      name: '@lyteboat/flywheel-store/agents'
+
+    - id: flywheel-store-jobs
+      name: '@lyteboat/flywheel-store/jobs'
+
+    - id: flywheel-judge
+      name: '@lyteboat/flywheel-judge'
+
+    # Mounted, the worker starts nothing; the last row starts its standing work
+    # for `lyteboat flywheel`, so a patch that tunes this row's config cannot
+    # switch the mode or drop the model named on the command line.
+    - id: flywheel-worker
+      name: '@lyteboat/flywheel-worker'
 
     - id: lyteboat-flywheel
       name: '@lyteboat/flywheel'

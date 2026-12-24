@@ -290,4 +290,29 @@ describe('the flywheel worker', () => {
 
     await expect(Promise.resolve(fixture.ctx.plugin(FlywheelWorkerService, config as Partial<FlywheelWorkerConfig>))).rejects.toThrow(problem)
   })
+
+  it('scores one turn on request without its standing work, and stores the judging only when asked to', async () => {
+    const fixture = await workerFixture({ agents: [textResponse('It ships on Monday.')], judge: [judgeAnswer('order-status'), judgeAnswer('order-status')] })
+    await fixture.mountWorker()
+    await fixture.ask('s-1', 'When does order 17 ship?')
+    const turn = { agentId: 'desk', sessionId: 's-1', turn: 1 }
+    const { signal } = new AbortController()
+    // The session store writes in batches; the worker's jobs wait for the turn the same way.
+    await vi.waitFor(async () => { expect(await fixture.ctx.sessionIndex.turnMaterial(turn, { prior: 0, nextQuestion: false })).toBeDefined() })
+
+    const unnamed = await fixture.ctx.flywheelWorker.scoreTurn(turn, { save: false, signal })
+    const printed = await fixture.ctx.flywheelWorker.scoreTurn(turn, { save: false, signal, model: JUDGE_MODEL })
+    const before = await fixture.ctx.flywheelStore.readEvaluation(turn)
+    const stored = await fixture.ctx.flywheelWorker.scoreTurn(turn, { save: true, signal, model: JUDGE_MODEL })
+    const missing = await fixture.ctx.flywheelWorker.scoreTurn({ ...turn, turn: 7 }, { save: false, signal, model: JUDGE_MODEL })
+
+    expect(unnamed).toMatchObject({ scored: false, reason: 'no_model' })
+    expect(printed).toMatchObject({ scored: true, saved: false, judging: { evaluation: { verdict: 'good' }, stamp: { model: 'judge/judge-1' } } })
+    expect(before).toBeUndefined()
+    expect(stored).toMatchObject({ scored: true, saved: true })
+    expect(await fixture.ctx.flywheelStore.readEvaluation(turn)).toMatchObject({ verdict: 'good', capabilityId: 'order-status', revision: 1 })
+    expect(missing).toMatchObject({ scored: false, reason: 'turn_missing' })
+    expect(await fixture.jobs()).toEqual([])
+    expect((await fixture.agentState()).blockedReason).toBeUndefined()
+  })
 })

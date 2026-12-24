@@ -14,7 +14,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {
   FlywheelAgentProfile,
-  FlywheelEvaluationRecord,
   FlywheelJobClaim,
   FlywheelTurnJudging,
   FlywheelTurnMaterial,
@@ -26,6 +25,7 @@ import type {} from '@lyteboat/flywheel-store/agents'
 import type {} from '@lyteboat/flywheel-store/jobs'
 import type {} from '@lyteboat/session-index'
 import { abortableDelay } from './abortable-delay.ts'
+import { flywheelEvaluationRecordOf } from './evaluation-record.ts'
 import type { FlywheelWorkerConfig } from './flywheel-worker-config.ts'
 import type { FlywheelServedAgents } from './served-agents.ts'
 
@@ -46,7 +46,6 @@ interface FlywheelJobPutBack {
   usedTokens?: number
 }
 
-/** How long a job of a kind this worker does not run waits before it is offered again. */
 
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
@@ -167,18 +166,7 @@ export class FlywheelJobRunner {
   }
 
   private async record(attempt: FlywheelJobAttempt, material: FlywheelTurnMaterial, judging: FlywheelTurnJudging): Promise<void> {
-    const { agentId, sessionId, turn, owner, traceId } = material
-    const evaluationRecord: FlywheelEvaluationRecord = {
-      agentId, sessionId, turn,
-      ...owner === undefined ? {} : { userId: owner.id },
-      askedAt: material.startedAt,
-      ...traceId === undefined ? {} : { traceId },
-      outcome: material.outcome,
-      firstTurn: material.turnIndex === 1,
-      // By code point: a cut inside a surrogate pair would store half a character.
-      questionExcerpt: Array.from(material.question).slice(0, this.runnerConfig.questionExcerptChars).join(''),
-      judging,
-    }
+    const evaluationRecord = flywheelEvaluationRecordOf(material, judging, this.runnerConfig.questionExcerptChars)
     await this.write(attempt, 'storing its evaluation', (claim, now) => this.ctx.flywheelStore.recordEvaluation(evaluationRecord, { claim, now, durationMs: now - attempt.startedAt }))
   }
 

@@ -13,6 +13,7 @@ import z from '@deepseek-ai/schemastery'
 import type { FlywheelEvaluationRecord, FlywheelJobClaim, FlywheelStoredEvaluation, FlywheelTurnRef, FlywheelVerdict } from '@lyteboat/contracts/flywheel'
 import type {} from '@lyteboat/datasource-sql'
 import { FlywheelDatabase, flywheelDatabase } from './flywheel-database.ts'
+import { FLYWHEEL_TABLES_OWNER, flywheelMigrations } from './flywheel-migrations.ts'
 import { flywheelDayOf } from './flywheel-day.ts'
 import type { FlywheelTurnEvidenceTable } from './flywheel-tables.ts'
 import { chargeFlywheelJobAttempt, endFlywheelJobAttempt, isFlywheelJobClaimCurrent } from './job-rows.ts'
@@ -99,6 +100,8 @@ export interface FlywheelStore {
    * @returns how many rows of each table were removed.
    */
   purgeExpired(now: number, retentionDays: number): Promise<FlywheelPurgeCounts>
+  /** @returns the DDL of the flywheel's tables, for a database account that may not create them; it reads no database. */
+  exportDdl(): Promise<string>
 }
 
 declare module '@deepseek-ai/cordis' {
@@ -204,6 +207,10 @@ export default class FlywheelStoreService extends Service implements FlywheelSto
     if (row === undefined) return undefined
     const evidence = await db.selectFrom('flywheel_turn_evidence').selectAll().where('evaluation_id', '=', id).executeTakeFirst()
     return storedFlywheelEvaluationOf(row, evidence)
+  }
+
+  exportDdl(): Promise<string> {
+    return this.ctx.datasourceSql.exportDdl(FLYWHEEL_TABLES_OWNER, flywheelMigrations)
   }
 
   purgeExpired(now: number, retentionDays: number): Promise<FlywheelPurgeCounts> {

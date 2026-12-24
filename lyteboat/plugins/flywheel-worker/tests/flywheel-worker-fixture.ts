@@ -95,10 +95,12 @@ interface WorkerFixture {
   /** A second agent root, empty until a test writes an agent into it and reloads the catalog. */
   addedAgentsDir: string
   /**
-   * Mount the worker and wait until the store knows its agents.
+   * Mount the worker, start its standing work, and wait until the store knows its agents.
    * @returns the worker's disposer.
    */
   startWorker(config?: Partial<FlywheelWorkerConfig>): Promise<() => Promise<void>>
+  /** Mount the worker without starting its standing work. */
+  mountWorker(config?: Partial<FlywheelWorkerConfig>): Promise<void>
   /** Run one turn of a session to its end; a session id seen before continues that session. */
   ask(sessionId: string, question: string, options?: AskOptions): Promise<Agent>
   /** Start a turn and cancel it while its model call is open. */
@@ -184,9 +186,13 @@ export async function workerFixture(script: { agents?: ModelScript; judge?: Mode
     addedAgentsDir,
     jobs,
     agentState,
+    mountWorker: async (config = {}) => {
+      await ctx.plugin(FlywheelWorkerService, { ...FAST, ...config })
+    },
     startWorker: async (config = {}) => {
       const worker = ctx.plugin(FlywheelWorkerService, { ...FAST, ...config })
       await worker
+      ctx.flywheelWorker.start()
       const served = ctx.agentCatalog.list().map(agent => agent.id).sort()
       await vi.waitFor(async () => { expect((await ctx.flywheelStoreAgents.list()).map(state => state.agentId).sort()).toEqual(served) })
       return () => worker.dispose()

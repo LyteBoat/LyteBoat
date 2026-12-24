@@ -1,7 +1,8 @@
 /**
  * The JSON the lyteboat launcher prints for scripts and for the Studio, which
  * reads another process's output: `lyteboat inspect --result json` (what an
- * agent is made of, once mounted).
+ * agent is made of, once mounted) and `lyteboat flywheel status --result
+ * json` (the scoring database, its agents, and its job counts).
  * Types, the rule ids of a skill's deterministic checks, the row ids of the
  * mode runners the launcher checks, and the zod schemas a reader validates that
  * output with; no other runtime behavior.
@@ -11,6 +12,7 @@
 import { z } from 'zod'
 import { lyteboatAgentIdentitySchema } from './index.ts'
 import type { LyteboatAgentIdentity } from './index.ts'
+import type { FlywheelAgentState, FlywheelJobKind, FlywheelJobStatus } from './flywheel.ts'
 import type { StudioSkillRouting, StudioTool } from './studio.ts'
 
 /**
@@ -142,3 +144,13 @@ export const lyteboatInspectResultSchema: z.ZodType<LyteboatInspectResult> = z.d
     cases: z.array(lyteboatInspectedCaseFileSchema),
   }),
 ])
+
+/** What `lyteboat flywheel status --result json` prints. */
+export type LyteboatFlywheelStatus = {
+  /** Whether the scoring database is usable, with its last migration, or why it is not. */
+  database: { available: true; schemaVersion: string } | { available: false; reason: string; message: string }
+  /** Every agent the database knows; empty when it is not usable. */
+  agents: FlywheelAgentState[]
+  /** How many jobs are in each status, by kind; absent when the database is not usable. */
+  jobs?: Record<FlywheelJobKind, Record<FlywheelJobStatus, number>>
+}

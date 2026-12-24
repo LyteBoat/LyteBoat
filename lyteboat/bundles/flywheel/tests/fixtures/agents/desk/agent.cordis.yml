@@ -1,0 +1,11 @@
+# A desk agent the scoring process reads: a persona, and two skills that the
+# flywheel counts turns by. A JavaScript fixture has no build output, so its
+# skills row names ./desk-skills.mjs.
+- id: persona
+  name: '@deepseek-ai/dsh-persona'
+  config:
+    prefix: >-
+      You are FLYWHEEL-DESK, a test agent powered by the {{model}} model.
+
+- id: desk-skills
+  name: ./desk-skills.mjs

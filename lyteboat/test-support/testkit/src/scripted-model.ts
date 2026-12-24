@@ -33,7 +33,7 @@ export interface ChatRequest {
 }
 
 /** Why a request was made, inferred from its system text. */
-export type RequestPurpose = 'loop' | 'title' | 'router'
+export type RequestPurpose = 'loop' | 'title' | 'router' | 'judge'
 
 export interface RecordedRequest {
   purpose: RequestPurpose
@@ -93,6 +93,7 @@ function classify(body: ChatRequest, userAgent: string): RecordedRequest {
   let purpose: RequestPurpose = 'loop'
   if (/concise title/iu.test(systemText)) purpose = 'title'
   else if (/skill 路由器/u.test(systemText)) purpose = 'router'
+  else if (/分析一轮已经结束的对话|核验答复里的关键断言/u.test(systemText)) purpose = 'judge'
   return { purpose, body, lastUser, latestMessage, systemText, toolNames, calledTools, userAgent }
 }
 

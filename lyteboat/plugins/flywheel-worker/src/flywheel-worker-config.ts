@@ -10,7 +10,7 @@ import type { FlywheelJudgeModel } from '@lyteboat/contracts/flywheel'
 
 /** The worker's validated config; every field but `model` has a default. */
 export interface FlywheelWorkerConfig {
-  /** The model every agent is judged with; absent: each agent's own declared model. */
+  /** The model every agent is judged with unless the caller that starts the work names one; absent: each agent's own declared model. */
   model?: FlywheelJudgeModel | undefined
   /** How often the turn metrics are read for ended turns. */
   scanIntervalMs: number

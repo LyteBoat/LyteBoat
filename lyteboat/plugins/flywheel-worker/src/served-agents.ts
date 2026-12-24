@@ -11,7 +11,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { AgentCatalogEntry } from '@lyteboat/agent-catalog'
 import type {} from '@lyteboat/agent-inspector'
-import type { FlywheelJudgeModel } from '@lyteboat/contracts/flywheel'
+import type { FlywheelCapability, FlywheelJudgeModel } from '@lyteboat/contracts/flywheel'
 import type {} from '@lyteboat/flywheel-store/agents'
 
 /** One agent a worker serves, as it reports it. */
@@ -35,7 +35,11 @@ export class FlywheelServedAgents {
   /** What the store was last told of each agent: the build and the model, as one string. */
   private readonly told = new Map<string, string>()
 
-  constructor(private readonly ctx: Context, private readonly configuredModel: FlywheelJudgeModel | undefined) {}
+  /**
+   * @param ctx - the host context.
+   * @param givenModel - the model the worker was given for every agent, read at each use; undefined: each agent's declared model.
+   */
+  constructor(private readonly ctx: Context, private readonly givenModel: () => FlywheelJudgeModel | undefined) {}
 
   /** Every agent the catalog holds now, with its judging model. */
   current(): FlywheelServedAgent[] {
@@ -79,13 +83,23 @@ export class FlywheelServedAgents {
     }
   }
 
+  /**
+   * An agent's skills as built capabilities, as the store is told of them.
+   * @param agentId - the agent.
+   * @returns one capability per skill, or undefined when the agent left the catalog.
+   */
+  async skillCapabilities(agentId: string): Promise<FlywheelCapability[] | undefined> {
+    const inspected = await this.ctx.agentInspector.skills(agentId)
+    return inspected?.skills.map(skill => ({ agentId, capabilityId: skill.name, kind: 'built', skill: skill.name, name: skill.name, description: skill.description, enabled: true }))
+  }
+
   /** @returns false when the agent left the catalog before its skills were read. */
   private async tell(agent: FlywheelServedAgent, now: number): Promise<boolean> {
-    const inspected = await this.ctx.agentInspector.skills(agent.agentId)
-    if (inspected === undefined) return false
+    const skills = await this.skillCapabilities(agent.agentId)
+    if (skills === undefined) return false
     await this.ctx.flywheelStoreAgents.sync({
       agentId: agent.agentId,
-      skills: inspected.skills.map(skill => ({ capabilityId: skill.name, skill: skill.name, name: skill.name, description: skill.description })),
+      skills,
       ...agent.blockedReason === undefined ? {} : { blockedReason: agent.blockedReason },
       now,
     })
@@ -93,7 +107,7 @@ export class FlywheelServedAgents {
   }
 
   private servedOf(entry: AgentCatalogEntry): FlywheelServedAgent {
-    const model = this.configuredModel ?? (entry.model === undefined ? undefined : { provider: entry.model.provider, model: entry.model.model })
+    const model = this.givenModel() ?? (entry.model === undefined ? undefined : { provider: entry.model.provider, model: entry.model.model })
     return { agentId: entry.id, dir: entry.dir, ...model === undefined ? { blockedReason: NO_MODEL_REASON } : { model } }
   }
 }
