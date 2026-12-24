@@ -1635,6 +1635,9 @@ importers:
       '@lyteboat/agent-catalog':
         specifier: workspace:*
         version: link:../../plugins/agent-catalog
+      '@lyteboat/agent-inspector':
+        specifier: workspace:*
+        version: link:../../plugins/agent-inspector
       '@lyteboat/contracts':
         specifier: workspace:*
         version: link:../../core/contracts
@@ -2292,6 +2295,9 @@ importers:
       '@lyteboat/agent-catalog':
         specifier: workspace:*
         version: link:../agent-catalog
+      '@lyteboat/agent-inspector':
+        specifier: workspace:*
+        version: link:../agent-inspector
       '@lyteboat/contracts':
         specifier: workspace:*
         version: link:../../core/contracts

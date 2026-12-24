@@ -15,6 +15,9 @@
       "path": "../agent-catalog"
     },
     {
+      "path": "../agent-inspector"
+    },
+    {
       "path": "../flywheel-judge"
     },
     {

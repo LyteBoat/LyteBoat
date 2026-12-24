@@ -27,11 +27,6 @@ export interface FlywheelJudge {
    * @throws when the file does not parse or fails its schema.
    */
   readAgentProfile(agentDir: string): FlywheelAgentProfile | undefined
-  /**
-   * @param material - how much of a turn a judging is expected to send.
-   * @returns the tokens to reserve for one judging of it.
-   */
-  estimateTokens(material: { questionChars: number }): number
 }
 
 declare module '@deepseek-ai/cordis' {

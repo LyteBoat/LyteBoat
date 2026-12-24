@@ -35,6 +35,7 @@
   },
   "dependencies": {
     "@lyteboat/agent-catalog": "workspace:*",
+    "@lyteboat/agent-inspector": "workspace:*",
     "@lyteboat/contracts": "workspace:*",
     "@lyteboat/datasource-sql": "workspace:*",
     "@lyteboat/flywheel-judge": "workspace:*",

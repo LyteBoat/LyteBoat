@@ -56,8 +56,6 @@ export interface FlywheelEvaluationWrite {
 export interface FlywheelPurgeCounts {
   evidence: number
   jobs: number
-  reports: number
-  issues: number
 }
 
 /** The `flywheelStore` service. */
@@ -87,11 +85,11 @@ export interface FlywheelStore {
    */
   readEvaluation(turn: FlywheelTurnRef): Promise<FlywheelStoredEvaluation | undefined>
   /**
-   * Remove what outlived its retention: evaluations' long text, ended jobs,
-   * and the text of reports and issues; the evaluation rows stay.
+   * Remove what outlived its retention: evaluations' long text and ended
+   * jobs; the evaluation rows stay.
    * @param now - the time (epoch ms).
    * @param retentionDays - how many days long text is kept.
-   * @returns how many rows of each table were removed or emptied.
+   * @returns how many rows of each table were removed.
    */
   purgeExpired(now: number, retentionDays: number): Promise<FlywheelPurgeCounts>
 }
