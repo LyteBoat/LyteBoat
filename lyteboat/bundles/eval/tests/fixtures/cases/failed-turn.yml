@@ -1,0 +1,12 @@
+cases:
+  - id: fails-then-answers
+    turns:
+      - message: fail before logging
+        expect:
+          outcome: errored
+          model_requests: { min: 0, max: 0 }
+      - message: again
+        expect:
+          outcome: completed
+          text: { includes: ['OK:again'], excludes: ['fail before logging'] }
+          model_requests: { min: 1, max: 1 }

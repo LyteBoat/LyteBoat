@@ -6,7 +6,8 @@
  * (`turnOutcome.ended`), the session shows what the turn did: its outcome,
  * tools, and model requests as the turn outcome folds them, its text and cards
  * as the live turn lays them out. A turn that does not end within the deadline
- * is cancelled and ends aborted.
+ * is cancelled and ends aborted. A message its turn left in the queue is taken
+ * out, so the case's next turn answers its own message.
  * @module @lyteboat/eval-runner/eval-turn
  */
 
@@ -77,9 +78,24 @@ export async function runEvalTurn(ctx: Context, input: EvalTurnInput): Promise<E
     }, input.timeoutMs)
     // An ended turn resolves at once, so waiting may start after the message was queued.
     const outcome = await ctx.turnOutcome.ended(agent.session, requestId, new AbortController().signal)
+    dropReturnedPrompt(agent, requestId)
     return await observe(ctx, sessionId, outcome, liveTurn.parts())
   } finally {
     clearTimeout(timer)
     stopFollowing()
+  }
+}
+
+/**
+ * Take an ended request's message out of the queue. A turn that ends before
+ * its step starts, failed or cancelled at the deadline, returns the claimed
+ * message to the head of the queue, where the case's next turn would claim it
+ * first; the turn is observed as it ended, so the message is not retried.
+ * @param agent - the session's agent.
+ * @param requestId - the request id, the message's `rpcId`.
+ */
+function dropReturnedPrompt(agent: Agent, requestId: string): void {
+  for (const message of [...agent.inbox.nextTurn, ...agent.inbox.nextStep]) {
+    if (message.source.kind === 'user' && 'rpcId' in message.source && message.source.rpcId === requestId) agent.inbox.remove(message.id)
   }
 }
