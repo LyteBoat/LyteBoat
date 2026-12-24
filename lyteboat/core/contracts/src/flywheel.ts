@@ -1,0 +1,553 @@
+/**
+ * What the flywheel's packages exchange: the scoring rubric every judged turn
+ * is read by, what a judge reads of one turn (its material) and what it
+ * returns (its evaluation), an agent's capabilities and its diagnosis file,
+ * and the zod schemas of the JSON among them. The rubric is one for automatic
+ * scoring and deep review: each dimension is a whole score 0 to
+ * {@link FLYWHEEL_MAX_SCORE}, the verdict comes from the dimensions alone, and
+ * the weighted total only orders turns. Types, constants, and schemas; no
+ * other runtime behavior.
+ * @module @lyteboat/contracts/flywheel
+ */
+
+import { z } from 'zod'
+import { LYTEBOAT_TURN_OUTCOME_KINDS, lyteboatJsonValueSchema, lyteboatRequestOwnerSchema } from './index.ts'
+import type { JsonValue, LyteboatRequestOwner, LyteboatTurnOutcomeKind } from './index.ts'
+
+/** The rubric's dimensions, in the order every surface lists them. */
+export const FLYWHEEL_DIMENSIONS = ['task_resolution', 'groundedness', 'skill_match', 'skill_compliance'] as const
+
+/** One of {@link FLYWHEEL_DIMENSIONS}. */
+export type FlywheelDimension = typeof FLYWHEEL_DIMENSIONS[number]
+
+/** The dimensions automatic scoring judges; `skill_compliance` needs the skill's own text, which only a deep review reads. */
+export const FLYWHEEL_AUTO_DIMENSIONS = ['task_resolution', 'groundedness', 'skill_match'] as const satisfies readonly FlywheelDimension[]
+
+/** One of {@link FLYWHEEL_AUTO_DIMENSIONS}. */
+export type FlywheelAutoDimension = typeof FLYWHEEL_AUTO_DIMENSIONS[number]
+
+/** The highest score of a dimension; the lowest is 0. */
+export const FLYWHEEL_MAX_SCORE = 5
+
+/** A score at or below its dimension's floor makes the turn `bad`. */
+export const FLYWHEEL_DIMENSION_FLOORS: Readonly<Record<FlywheelDimension, number>> = {
+  task_resolution: 2,
+  groundedness: 2,
+  skill_match: 1,
+  skill_compliance: 1,
+}
+
+/** Every judged dimension reaches this for a `good` verdict. */
+export const FLYWHEEL_GOOD_MIN_SCORE = 4
+
+/** The weights of the total; a dimension that was not judged leaves the denominator. */
+export const FLYWHEEL_DIMENSION_WEIGHTS: Readonly<Record<FlywheelDimension, number>> = {
+  task_resolution: 0.4,
+  groundedness: 0.3,
+  skill_match: 0.15,
+  skill_compliance: 0.15,
+}
+
+/** The rubric's version, stamped on every evaluation; a change to the constants above or to how a verdict is derived bumps it. */
+export const FLYWHEEL_RUBRIC_VERSION = '1'
+
+/** A turn's verdict: `bad` on a floor breach, `uncertain` when nothing was judged, `fair` under the good line, else `good`. */
+export const FLYWHEEL_VERDICTS = ['good', 'fair', 'bad', 'uncertain'] as const
+
+/** One of {@link FLYWHEEL_VERDICTS}. */
+export type FlywheelVerdict = typeof FLYWHEEL_VERDICTS[number]
+
+/**
+ * Whether the turn's request was the agent's to answer, and whether it was
+ * handled so: `in_scope`; `expected_rejection` (out of scope, and turned away
+ * or handed off); `false_rejection` (in scope, and turned away);
+ * `boundary_violation` (out of scope or forbidden, and answered).
+ */
+export const FLYWHEEL_BOUNDARIES = ['in_scope', 'expected_rejection', 'false_rejection', 'boundary_violation'] as const
+
+/** One of {@link FLYWHEEL_BOUNDARIES}. */
+export type FlywheelBoundary = typeof FLYWHEEL_BOUNDARIES[number]
+
+/** Why a turn fell short, as a judge attributes it. */
+export const FLYWHEEL_ATTRIBUTIONS = [
+  'intent_misinterpretation',
+  'capability_mismatch',
+  'tool_error',
+  'incomplete_delivery',
+  'insufficient_evidence',
+  'capability_unavailable',
+  'false_rejection',
+  'boundary_violation',
+] as const
+
+/** One of {@link FLYWHEEL_ATTRIBUTIONS}. */
+export type FlywheelAttribution = typeof FLYWHEEL_ATTRIBUTIONS[number]
+
+/**
+ * How far the groundedness score was checked: `light_only` (judged from the
+ * turn as first shown), `verified` (a second call read the tool results it
+ * asked for), `verification_failed` (that call failed, so the score does not
+ * count).
+ */
+export const FLYWHEEL_VERIFICATIONS = ['verified', 'light_only', 'verification_failed'] as const
+
+/** One of {@link FLYWHEEL_VERIFICATIONS}. */
+export type FlywheelVerification = typeof FLYWHEEL_VERIFICATIONS[number]
+
+/** One turn of one agent's session: the key every flywheel row hangs on. */
+export type FlywheelTurnRef = {
+  agentId: string
+  sessionId: string
+  /** dsh's turn number within the session. */
+  turn: number
+}
+
+/** One thing a turn's log holds, in log order; `seq` is the event's, so a judge can cite it. */
+export type FlywheelTurnItem =
+  | { kind: 'user'; seq: number; text: string }
+  | { kind: 'assistant'; seq: number; text: string; /** The admission answered, not a model. */ byAdmission: boolean }
+  | { kind: 'skill'; seq: number; skill: string }
+  | {
+    kind: 'tool'; seq: number; callId: string; name: string
+    /** The arguments as the model wrote them, parsed when they are JSON. */
+    arguments: JsonValue
+    /** The model-facing result text, whole; absent when the call has no result. */
+    result?: string
+    isError: boolean
+    errorCode?: string
+  }
+  | {
+    kind: 'card'; seq: number
+    /** The tool call that rendered it, or the human message an admission reply's card rides on. */
+    callId: string
+    area: string
+    /** The card's visible text in reading order: the answer a user saw there. */
+    text: string
+  }
+
+const flywheelTurnItemSchema: z.ZodType<FlywheelTurnItem> = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('user'), seq: z.number(), text: z.string() }),
+  z.object({ kind: z.literal('assistant'), seq: z.number(), text: z.string(), byAdmission: z.boolean() }),
+  z.object({ kind: z.literal('skill'), seq: z.number(), skill: z.string() }),
+  z.object({
+    kind: z.literal('tool'), seq: z.number(), callId: z.string(), name: z.string(),
+    arguments: lyteboatJsonValueSchema,
+    result: z.string().exactOptional(),
+    isError: z.boolean(),
+    errorCode: z.string().exactOptional(),
+  }),
+  z.object({ kind: z.literal('card'), seq: z.number(), callId: z.string(), area: z.string(), text: z.string() }),
+])
+
+/** One earlier or later exchange of the session, as context for the judged turn. */
+export type FlywheelTurnExchange = {
+  turn: number
+  question: string
+  /** The answer's text with its cards' text; empty when the turn left none. */
+  answer: string
+}
+
+/**
+ * What a judge reads of one ended turn, taken from the session log: who asked
+ * and when, how it ended, what the admission decided, the skills in play, the
+ * turn's items in log order, and the exchanges around it. Nothing here is
+ * cut to a length; a judge cuts what it sends.
+ */
+export type FlywheelTurnMaterial = FlywheelTurnRef & {
+  /** The turn's place among the session's turns that are not imported history, from 1. */
+  turnIndex: number
+  owner?: LyteboatRequestOwner
+  traceId?: string
+  /** When the turn started and ended (epoch ms). */
+  startedAt: number
+  endedAt: number
+  outcome: LyteboatTurnOutcomeKind
+  /** Why an `errored` turn failed. */
+  error?: { code: string; message: string }
+  /** The admission's decision on the turn's request, when an admission function ran: which one, and its label (`out_of_scope`, …). */
+  intake?: { by: string; decision: 'pass' | 'reply'; verdict?: string }
+  /** The names of the request context's keys; the values stay in the log. */
+  contextKeys: string[]
+  /** The skill active when the turn ended. */
+  activeSkill?: string
+  /** The turn's human message. */
+  question: string
+  /** The turn's last assistant text; empty when it left none. */
+  answer: string
+  items: FlywheelTurnItem[]
+  /** The exchanges before the turn, oldest first, as many as were asked for; imported history counts. */
+  prior: FlywheelTurnExchange[]
+  /** The next turn's human message, when it was asked for and the session has one. */
+  nextQuestion?: string
+}
+
+const flywheelTurnExchangeSchema: z.ZodType<FlywheelTurnExchange> = z.object({ turn: z.number(), question: z.string(), answer: z.string() })
+
+/** The schema of {@link FlywheelTurnMaterial}. */
+export const flywheelTurnMaterialSchema: z.ZodType<FlywheelTurnMaterial> = z.object({
+  agentId: z.string(),
+  sessionId: z.string(),
+  turn: z.number(),
+  turnIndex: z.number(),
+  owner: lyteboatRequestOwnerSchema.exactOptional(),
+  traceId: z.string().exactOptional(),
+  startedAt: z.number(),
+  endedAt: z.number(),
+  outcome: z.enum(LYTEBOAT_TURN_OUTCOME_KINDS),
+  error: z.object({ code: z.string(), message: z.string() }).exactOptional(),
+  intake: z.object({ by: z.string(), decision: z.enum(['pass', 'reply']), verdict: z.string().exactOptional() }).exactOptional(),
+  contextKeys: z.array(z.string()),
+  activeSkill: z.string().exactOptional(),
+  question: z.string(),
+  answer: z.string(),
+  items: z.array(flywheelTurnItemSchema),
+  prior: z.array(flywheelTurnExchangeSchema),
+  nextQuestion: z.string().exactOptional(),
+})
+
+/**
+ * One thing an agent can do for its users, as the flywheel counts turns by it:
+ * `built` (one of the agent's skills, synced from its skill list, or the
+ * agent's general answer) or `candidate` (a demand a judge found no built
+ * capability for). A candidate merged into another counts as that one.
+ */
+export type FlywheelCapability = {
+  agentId: string
+  capabilityId: string
+  kind: 'built' | 'candidate'
+  /** The skill a built capability stands for; absent for the general answer and for candidates. */
+  skill?: string
+  name: string
+  description: string
+  /** False once the skill left the agent; its history stays. */
+  enabled: boolean
+  mergedInto?: string
+}
+
+/** The schema of {@link FlywheelCapability}. */
+export const flywheelCapabilitySchema: z.ZodType<FlywheelCapability> = z.object({
+  agentId: z.string(),
+  capabilityId: z.string(),
+  kind: z.enum(['built', 'candidate']),
+  skill: z.string().exactOptional(),
+  name: z.string(),
+  description: z.string(),
+  enabled: z.boolean(),
+  mergedInto: z.string().exactOptional(),
+})
+
+/** The file of an agent directory that holds its {@link FlywheelAgentProfile}; the agent's digest leaves it out. */
+export const FLYWHEEL_AGENT_PROFILE_FILE = 'diagnosis.yml'
+
+/**
+ * What an agent says about its own scope, for a judge: what it takes in, the
+ * rules a diagnosis follows, and where a turned-away request is sent. An agent
+ * without the file is judged on its skills alone.
+ */
+export type FlywheelAgentProfile = {
+  /** What the agent takes in and what it turns away, in its own words. */
+  intakeScope?: string
+  /** Rules a judge applies when it decides whether a turn stayed inside the agent's boundary. */
+  diagnosisRules?: string
+  /** Where a turned-away request goes: a reply that holds one of `keywords` was handed off to `key`. */
+  handoffs?: { key: string; label: string; keywords: string[] }[]
+}
+
+/** The schema of {@link FlywheelAgentProfile}; strict, since a misspelt key in a hand-written file must not silently mean nothing. */
+export const flywheelAgentProfileSchema: z.ZodType<FlywheelAgentProfile> = z.strictObject({
+  intakeScope: z.string().exactOptional(),
+  diagnosisRules: z.string().exactOptional(),
+  handoffs: z.array(z.strictObject({
+    key: z.string().min(1),
+    label: z.string().min(1),
+    keywords: z.array(z.string().min(1)).min(1),
+  })).exactOptional(),
+})
+
+/** One dimension of one capability as a judge scored it; `score` is null when the dimension could not be judged. */
+export type FlywheelDimensionScore = {
+  score: number | null
+  reason: string
+  /** The `seq` of up to three items of the turn the score rests on. */
+  evidence: number[]
+}
+
+const flywheelDimensionScoreSchema: z.ZodType<FlywheelDimensionScore> = z.object({
+  score: z.number().int().min(0).max(FLYWHEEL_MAX_SCORE).nullable(),
+  reason: z.string(),
+  evidence: z.array(z.number().int()).max(3),
+})
+
+/** One capability a turn exercised, with its scores by dimension. */
+export type FlywheelCapabilityScores = {
+  /** The capability's name, as the directory the judge was given lists it. */
+  capability: string
+  dimensions: { [dimension in FlywheelDimension]?: FlywheelDimensionScore }
+}
+
+/**
+ * What a judge returns for one turn, after its output passed its schema and
+ * the rubric: the boundary call, the capabilities exercised (at most three,
+ * the first the turn's primary one), the turn's score by dimension (the lowest
+ * across its capabilities), total, and verdict, and the signals beside the
+ * score. A turn judged without a model (it errored, or left no answer) has no
+ * capabilities and a score of 0.
+ */
+export type FlywheelTurnEvaluation = {
+  boundary: FlywheelBoundary
+  /** One or two sentences on what happened. */
+  summary: string
+  capabilities: FlywheelCapabilityScores[]
+  /** Each judged dimension's score for the turn; a dimension no capability was judged on is absent. */
+  dimensionScores: { [dimension in FlywheelDimension]?: number }
+  /** The weighted total over the judged dimensions, 0 to {@link FLYWHEEL_MAX_SCORE}; null when none was judged. */
+  score: number | null
+  verdict: FlywheelVerdict
+  verification: FlywheelVerification
+  /** Why the verification call failed (`verification_failed`). */
+  verificationError?: string
+  /** What the turn forgot of the conversation before it. */
+  contextLoss?: string
+  /** The turn asked the user for something it needed: for which capability, and what was missing. */
+  clarification?: { capability?: string; gap: string }
+  /** A clear request inside the agent's scope that no built capability covers and the answer did not resolve. */
+  newDemand?: { label: string; goal: string }
+  attributions: { category: FlywheelAttribution; explanation: string }[]
+  /** Where a turned-away request was sent: the `key` of the handoff its reply matched. */
+  handoff?: string
+  /** The items the scores cite, with an excerpt of each. */
+  evidence: { seq: number; role: FlywheelTurnItem['kind']; excerpt: string }[]
+}
+
+const flywheelDimensionMap = <T extends z.ZodType>(value: T): z.ZodType<{ [dimension in FlywheelDimension]?: z.infer<T> }> =>
+  z.strictObject({
+    task_resolution: value.exactOptional(),
+    groundedness: value.exactOptional(),
+    skill_match: value.exactOptional(),
+    skill_compliance: value.exactOptional(),
+  }) as z.ZodType<{ [dimension in FlywheelDimension]?: z.infer<T> }>
+
+/** The schema of {@link FlywheelTurnEvaluation}. */
+export const flywheelTurnEvaluationSchema: z.ZodType<FlywheelTurnEvaluation> = z.object({
+  boundary: z.enum(FLYWHEEL_BOUNDARIES),
+  summary: z.string(),
+  capabilities: z.array(z.object({ capability: z.string(), dimensions: flywheelDimensionMap(flywheelDimensionScoreSchema) })).max(3),
+  dimensionScores: flywheelDimensionMap(z.number().min(0).max(FLYWHEEL_MAX_SCORE)),
+  score: z.number().min(0).max(FLYWHEEL_MAX_SCORE).nullable(),
+  verdict: z.enum(FLYWHEEL_VERDICTS),
+  verification: z.enum(FLYWHEEL_VERIFICATIONS),
+  verificationError: z.string().exactOptional(),
+  contextLoss: z.string().exactOptional(),
+  clarification: z.object({ capability: z.string().exactOptional(), gap: z.string() }).exactOptional(),
+  newDemand: z.object({ label: z.string(), goal: z.string() }).exactOptional(),
+  attributions: z.array(z.object({ category: z.enum(FLYWHEEL_ATTRIBUTIONS), explanation: z.string() })),
+  handoff: z.string().exactOptional(),
+  evidence: z.array(z.object({ seq: z.number().int(), role: z.enum(['user', 'assistant', 'skill', 'tool', 'card']), excerpt: z.string() })),
+})
+
+/** What made a judgement, so it can be told from one made otherwise: the model (`provider/model`, or `none` when no model was asked), the rubric, and the prompt. */
+export type FlywheelJudgeStamp = {
+  model: string
+  rubricVersion: string
+  promptVersion: string
+}
+
+/** The schema of {@link FlywheelJudgeStamp}. */
+export const flywheelJudgeStampSchema: z.ZodType<FlywheelJudgeStamp> = z.object({
+  model: z.string(),
+  rubricVersion: z.string(),
+  promptVersion: z.string(),
+})
+
+/**
+ * One judging of one turn, as a judge hands it to whoever stores it: the
+ * evaluation, what made it, what it cost, and what a later reader needs to
+ * check it (the model's raw output, and how the material was cut to fit).
+ */
+export type FlywheelTurnJudging = {
+  evaluation: FlywheelTurnEvaluation
+  stamp: FlywheelJudgeStamp
+  /** Model calls made, failed attempts included; 0 when no model was asked. */
+  modelCalls: number
+  /** Tokens the calls used, as the provider reported them. */
+  usedTokens: number
+  /** Each call's raw output, in order. */
+  rawOutputs: string[]
+  /** What was cut from the material before it was sent: which part, and how many characters it had and kept. */
+  cuts: { part: string; hadChars: number; keptChars: number }[]
+}
+
+/** A judge's failure to produce a judging, as data: the consumer of a judge reads `code`, never a class. */
+export type FlywheelJudgeFailure = {
+  /**
+   * `rate_limited` and `provider_error` are worth another try later;
+   * `invalid_output` (the model's JSON failed its schema twice),
+   * `model_unavailable` (no provider answers for the model), and `aborted`
+   * (the caller's signal) are not.
+   */
+  code: 'rate_limited' | 'provider_error' | 'invalid_output' | 'model_unavailable' | 'aborted'
+  message: string
+  retryable: boolean
+  /** What the failed attempt still cost. */
+  modelCalls: number
+  usedTokens: number
+  rawOutputs: string[]
+}
+
+/** What a judge answers: a judging, or why there is none. */
+export type FlywheelJudgeOutcome =
+  | { ok: true; judging: FlywheelTurnJudging }
+  | { ok: false; failure: FlywheelJudgeFailure }
+
+/** The model a judging is made with: the provider route and the provider's model id. */
+export type FlywheelJudgeModel = { provider: string; model: string }
+
+/** What a judge is asked about one turn. */
+export type FlywheelJudgeTurnRequest = {
+  material: FlywheelTurnMaterial
+  /** The agent's capabilities the judge may name; candidates included, merged ones left out. */
+  capabilities: FlywheelCapability[]
+  /** The agent's diagnosis file, when it has one. */
+  profile?: FlywheelAgentProfile
+  model: FlywheelJudgeModel
+}
+
+/** What background work the flywheel queues: scoring one turn, one turn of a deep review, one agent's daily report. */
+export const FLYWHEEL_JOB_KINDS = ['evaluate', 'review', 'report'] as const
+
+/** One of {@link FLYWHEEL_JOB_KINDS}. */
+export type FlywheelJobKind = typeof FLYWHEEL_JOB_KINDS[number]
+
+/**
+ * What one job works on, which is also what makes it unique: a second job for
+ * the same target is not queued. An `evaluate` job with a `batch` re-scores a
+ * turn already scored, and its result replaces the earlier one.
+ */
+export type FlywheelJobTarget =
+  | (FlywheelTurnRef & { kind: 'evaluate'; batch?: string })
+  | (FlywheelTurnRef & { kind: 'review'; reviewId: string })
+  | { kind: 'report'; agentId: string; /** `YYYY-MM-DD` in the agent's time zone. */ day: string; revision: number }
+
+/** A job's states: `queued` (waiting, or waiting again after a deferral), `running` (leased), and the three it ends in. */
+export const FLYWHEEL_JOB_STATUSES = ['queued', 'running', 'done', 'failed', 'cancelled'] as const
+
+/** One of {@link FLYWHEEL_JOB_STATUSES}. */
+export type FlywheelJobStatus = typeof FLYWHEEL_JOB_STATUSES[number]
+
+/** One queued, running, or ended job. */
+export type FlywheelJob = {
+  id: string
+  target: FlywheelJobTarget
+  status: FlywheelJobStatus
+  /** How many times it was leased. */
+  attempts: number
+  /** The earliest it may run (epoch ms). */
+  runAfter: number
+  createdAt: number
+  /** When it reached its last state. */
+  endedAt?: number
+  durationMs?: number
+  /** Tokens its attempts used so far, abandoned ones included. */
+  usedTokens: number
+  /** Why it failed or was last deferred. */
+  errorCode?: string
+}
+
+/**
+ * A lease on one job. `fence` is the job's lease count when it was taken: a
+ * write that names an older fence is refused, since a later lease owns the job.
+ */
+export type FlywheelJobClaim = {
+  job: FlywheelJob
+  workerId: string
+  fence: number
+  /** When the lease lapses unless renewed (epoch ms). */
+  leaseUntil: number
+  /** Tokens set aside from the agent's budget for this attempt; they return when the lease lapses. */
+  reservedTokens: number
+}
+
+/** How fast an agent's turns are scored: the configured per-minute limit, or two or four times it. The daily limit never grows. */
+export const FLYWHEEL_RATE_TIERS = ['adaptive', 'x2', 'x4'] as const
+
+/** One of {@link FLYWHEEL_RATE_TIERS}. */
+export type FlywheelRateTier = typeof FLYWHEEL_RATE_TIERS[number]
+
+/** One agent's scoring state. */
+export type FlywheelAgentState = {
+  agentId: string
+  /** Whether the agent's turns are scored at all. */
+  enabled: boolean
+  /** Scoring is held for now; jobs keep queueing. */
+  paused: boolean
+  /** Why the agent cannot be scored (it declares no model and none was given, …); absent when it can. */
+  blockedReason?: string
+  /** Turns that started before this are never scored (epoch ms). */
+  startedAt: number
+  /** Every turn metric that started before this was looked at (epoch ms). */
+  scannedTo: number
+  /** The IANA time zone its days are cut in. */
+  timeZone: string
+  rateTier: FlywheelRateTier
+  /** Tokens used on the current day, live reservations included. */
+  usedTokensToday: number
+  /** The last time a scoring process said it serves this agent (epoch ms), and which. */
+  heartbeatAt?: number
+  workerId?: string
+}
+
+/**
+ * One judged turn as it is stored: the facts of the turn the statistics filter
+ * by, and the judging. `questionExcerpt` is the head of the question, kept
+ * with the judging's long text.
+ */
+export type FlywheelEvaluationRecord = FlywheelTurnRef & {
+  /** The id of the request's owner, when a user or an operator asked. */
+  userId?: string
+  /** When the turn started (epoch ms). */
+  askedAt: number
+  traceId?: string
+  outcome: LyteboatTurnOutcomeKind
+  /** Whether the turn is the session's first that is not imported history. */
+  firstTurn: boolean
+  questionExcerpt: string
+  judging: FlywheelTurnJudging
+}
+
+/** A stored evaluation as it is read back. The long text is gone once its retention ran out. */
+export type FlywheelStoredEvaluation = FlywheelTurnRef & {
+  evaluationId: string
+  userId?: string
+  /** `YYYY-MM-DD` of `askedAt` in the agent's time zone. */
+  day: string
+  askedAt: number
+  traceId?: string
+  outcome: LyteboatTurnOutcomeKind
+  firstTurn: boolean
+  /** The primary capability, and the primary capability of the nearest earlier turn of the session that has one. */
+  capabilityId?: string
+  priorCapabilityId?: string
+  dimensionScores: { [dimension in FlywheelDimension]?: number }
+  score: number | null
+  verdict: FlywheelVerdict
+  boundary: FlywheelBoundary
+  verification: FlywheelVerification
+  attributions: FlywheelAttribution[]
+  /** The turn asked for clarification: for which capability, and whether the next judged turn resolved it (unknown until there is one). */
+  clarification?: { capabilityId?: string; resolved?: boolean }
+  /** The candidate capability a new demand was counted under. */
+  newDemandCapabilityId?: string
+  contextLost: boolean
+  handoff?: string
+  stamp: FlywheelJudgeStamp
+  /** Which judging of the turn this is, from 1. */
+  revision: number
+  evaluatedAt: number
+  /** The long text: present until it is purged. */
+  evidence?: {
+    questionExcerpt: string
+    evaluation: FlywheelTurnEvaluation
+    rawOutputs: string[]
+    cuts: FlywheelTurnJudging['cuts']
+  }
+}

@@ -25,6 +25,11 @@
       "@lyteboat/source": "./src/cli.ts",
       "types": "./lib/cli.d.ts",
       "default": "./lib/cli.js"
+    },
+    "./flywheel": {
+      "@lyteboat/source": "./src/flywheel.ts",
+      "types": "./lib/flywheel.d.ts",
+      "default": "./lib/flywheel.js"
     }
   },
   "files": [

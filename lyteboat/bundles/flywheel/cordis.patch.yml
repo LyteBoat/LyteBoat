@@ -1,0 +1,21 @@
+# The @lyteboat/flywheel bundle patch: lyteboat's scoring process over dsh-base
+# and @lyteboat/base. The startup row parses `lyteboat flywheel` into the
+# `lyteboatFlywheelStartup` service. The rows are filled in with the plugins
+# they mount.
+
+- insert:
+    - id: lyteboat-flywheel-startup
+      name: '@lyteboat/flywheel/startup'
+
+    - id: lyteboat-flywheel
+      name: '@lyteboat/flywheel'
+
+# The projection cache writes a projection back into a session's storage on a
+# cold read; the scoring process reads the sessions serve writes and must never
+# write them.
+- id: session-projection-cache
+  disabled: true
+
+# A service applies the user layers at startup only, as serve does.
+- id: hmr
+  disabled: true

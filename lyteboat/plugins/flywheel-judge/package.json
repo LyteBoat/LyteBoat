@@ -1,0 +1,42 @@
+{
+  "name": "@lyteboat/flywheel-judge",
+  "version": "0.1.1",
+  "license": "MIT",
+  "description": "lyteboat's flywheel judge: the scoring rubric, the versioned prompts, the model calls, and the validation of what the model returns, behind the flywheelJudge service; it reads no database",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lyteboat/lyteboat.git",
+    "directory": "lyteboat/plugins/flywheel-judge"
+  },
+  "homepage": "https://github.com/lyteboat/lyteboat#readme",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@lyteboat/source": "./src/index.ts",
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    }
+  },
+  "files": [
+    "lib"
+  ],
+  "dependencies": {
+    "@lyteboat/contracts": "workspace:*",
+    "@deepseek-ai/schemastery": "catalog:",
+    "js-yaml": "catalog:",
+    "zod": "catalog:"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "catalog:cordis",
+    "@deepseek-ai/dsh-llm": "workspace:*"
+  },
+  "devDependencies": {
+    "@lyteboat/testkit": "workspace:*",
+    "@deepseek-ai/cordis": "catalog:cordis",
+    "@deepseek-ai/dsh-llm": "workspace:*",
+    "@types/js-yaml": "catalog:"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

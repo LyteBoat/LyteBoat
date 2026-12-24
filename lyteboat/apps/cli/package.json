@@ -20,6 +20,7 @@
   "dependencies": {
     "@lyteboat/base": "workspace:*",
     "@lyteboat/eval": "workspace:*",
+    "@lyteboat/flywheel": "workspace:*",
     "@lyteboat/inspect": "workspace:*",
     "@lyteboat/serve": "workspace:*",
     "@lyteboat/studio": "workspace:*",

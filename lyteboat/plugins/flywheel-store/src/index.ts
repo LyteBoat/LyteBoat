@@ -1,0 +1,109 @@
+/**
+ * @lyteboat/flywheel-store — the flywheel's tables, behind three services:
+ * `flywheelStore` (this module: judged turns), `flywheelStoreAgents`
+ * (`./agents`: each agent's scoring state, capabilities, and token budget),
+ * and `flywheelStoreJobs` (`./jobs`: the job queue). Every query on the
+ * flywheel's tables is in this package; table types do not leave it. Every
+ * write is one transaction, and no method calls a model or reads a file.
+ * @module @lyteboat/flywheel-store
+ */
+
+import type { Context } from '@deepseek-ai/cordis'
+import type { FlywheelEvaluationRecord, FlywheelJobClaim, FlywheelStoredEvaluation, FlywheelTurnRef, FlywheelVerdict } from '@lyteboat/contracts/flywheel'
+
+/** Whether this process can use the flywheel's tables, and why not. */
+export type FlywheelStoreAvailability =
+  | { available: true; /** The last migration applied. */ schemaVersion: string }
+  | {
+    available: false
+    /**
+     * `missing` (no database yet: no scoring process ever ran), `older` (the
+     * tables predate this build and this process does not migrate), `newer`
+     * (a later build migrated them), `read_only` (the database cannot be
+     * written), `time_zone` (its days are cut in another time zone than this
+     * process is configured for).
+     */
+    reason: 'missing' | 'older' | 'newer' | 'read_only' | 'time_zone'
+    message: string
+  }
+
+/** Which evaluations a listing covers, newest question first. */
+export interface FlywheelEvaluationQuery {
+  agentId: string
+  /** Only turns asked at or after this time, and before `until` (epoch ms). */
+  since?: number
+  until?: number
+  sessionId?: string
+  verdicts?: FlywheelVerdict[]
+  capabilityId?: string
+  /** Page size and how many to skip. */
+  limit: number
+  offset?: number
+  /** Read each evaluation's long text too. */
+  withEvidence?: boolean
+}
+
+/** How a judged turn is written. */
+export interface FlywheelEvaluationWrite {
+  /** The lease the judging was made under; absent for a judging made outside the queue. */
+  claim?: FlywheelJobClaim
+  now: number
+  /** How long the attempt ran, for the job. */
+  durationMs?: number
+}
+
+/** What one purge removed. */
+export interface FlywheelPurgeCounts {
+  evidence: number
+  jobs: number
+  reports: number
+  issues: number
+}
+
+/** The `flywheelStore` service. */
+export interface FlywheelStore {
+  /** @returns whether the tables are usable by this process; a process that migrates never sees `older`. */
+  availability(): FlywheelStoreAvailability
+  /**
+   * Store one judged turn in one transaction: its evaluation row (replacing
+   * the turn's earlier one, with the next revision), its long text, the
+   * capability its new demand is counted under, the prior capability and the
+   * clarification outcome of this turn and of the session's judged turns
+   * around it, and, under a claim, the job's end with the judging's token use
+   * settled against the agent's budget.
+   * @param record - the turn and its judging.
+   * @param write - the lease, the time, and the attempt's duration.
+   * @returns false, with nothing written, when the claim's fence is no longer the job's.
+   */
+  recordEvaluation(record: FlywheelEvaluationRecord, write: FlywheelEvaluationWrite): Promise<boolean>
+  /**
+   * @param query - which evaluations.
+   * @returns one page and the count of all that match.
+   */
+  listEvaluations(query: FlywheelEvaluationQuery): Promise<{ evaluations: FlywheelStoredEvaluation[]; total: number }>
+  /**
+   * @param turn - the turn.
+   * @returns its current evaluation with its long text, or undefined when it was never judged.
+   */
+  readEvaluation(turn: FlywheelTurnRef): Promise<FlywheelStoredEvaluation | undefined>
+  /**
+   * Remove what outlived its retention: evaluations' long text, ended jobs,
+   * and the text of reports and issues; the evaluation rows stay.
+   * @param now - the time (epoch ms).
+   * @param retentionDays - how many days long text is kept.
+   * @returns how many rows of each table were removed or emptied.
+   */
+  purgeExpired(now: number, retentionDays: number): Promise<FlywheelPurgeCounts>
+}
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    flywheelStore: FlywheelStore
+  }
+}
+
+export default class FlywheelStoreService {
+  constructor(_ctx: Context) {
+    throw new Error('lyteboat flywheel store: not implemented')
+  }
+}

@@ -18,7 +18,7 @@ import type { StudioSkillRouting, StudioTool } from './studio.ts'
  * launcher (and the composition harness, which mirrors it) fails a startup that
  * leaves an enabled one inactive.
  */
-export const LYTEBOAT_MODE_RUNNER_IDS = ['lyteboat-serve', 'lyteboat-eval', 'lyteboat-studio', 'lyteboat-inspect'] as const
+export const LYTEBOAT_MODE_RUNNER_IDS = ['lyteboat-serve', 'lyteboat-eval', 'lyteboat-studio', 'lyteboat-inspect', 'lyteboat-flywheel'] as const
 
 /**
  * A skill's deterministic checks: its lyteboat metadata parses; every tool it

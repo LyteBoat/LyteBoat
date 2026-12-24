@@ -28,6 +28,9 @@ catalogs:
     js-yaml:
       specifier: ^4.2.0
       version: 4.3.2
+    kysely:
+      specifier: ^0.29.10
+      version: 0.29.10
     zod:
       specifier: 4.6.6
       version: 4.6.6
@@ -1501,6 +1504,9 @@ importers:
       '@lyteboat/eval':
         specifier: workspace:*
         version: link:../../bundles/eval
+      '@lyteboat/flywheel':
+        specifier: workspace:*
+        version: link:../../bundles/flywheel
       '@lyteboat/inspect':
         specifier: workspace:*
         version: link:../../bundles/inspect
@@ -1611,6 +1617,58 @@ importers:
       '@deepseek-ai/cordis-plugin-loader':
         specifier: catalog:cordis
         version: 1.1.0(@deepseek-ai/cordis@4.1.0)(node-addon-require-builtin@0.1.9)
+      '@lyteboat/base':
+        specifier: workspace:*
+        version: link:../base
+      '@lyteboat/testkit':
+        specifier: workspace:*
+        version: link:../../test-support/testkit
+
+  lyteboat/bundles/flywheel:
+    dependencies:
+      '@deepseek-ai/dsh-agent-preset-registry':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis-plugin-group@1.1.0(@deepseek-ai/cordis-plugin-loader@1.1.0)(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-home-paths@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/dsh-launch-environment@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/dsh-scope@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0))(@deepseek-ai/dsh-session-projection@dsh+session+session-projection)(@deepseek-ai/dsh-settings@0.2.2-rc.5(743970c86809886f59449fc6bf47a117))(@deepseek-ai/dsh-system-prompt@dsh+core+system-prompt)(@deepseek-ai/dsh-typert-protocol@0.2.2-rc.5(@deepseek-ai/cordis@4.1.0))
+      '@deepseek-ai/dsh-cmdline':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis-plugin-loader@1.1.0)(@deepseek-ai/cordis@4.1.0)
+      '@lyteboat/agent-catalog':
+        specifier: workspace:*
+        version: link:../../plugins/agent-catalog
+      '@lyteboat/contracts':
+        specifier: workspace:*
+        version: link:../../core/contracts
+      '@lyteboat/datasource-sql':
+        specifier: workspace:*
+        version: link:../../plugins/datasource-sql
+      '@lyteboat/flywheel-judge':
+        specifier: workspace:*
+        version: link:../../plugins/flywheel-judge
+      '@lyteboat/flywheel-store':
+        specifier: workspace:*
+        version: link:../../plugins/flywheel-store
+      '@lyteboat/flywheel-worker':
+        specifier: workspace:*
+        version: link:../../plugins/flywheel-worker
+      '@lyteboat/session-index':
+        specifier: workspace:*
+        version: link:../../plugins/session-index
+      '@lyteboat/turn-metrics':
+        specifier: workspace:*
+        version: link:../../plugins/turn-metrics
+      commander:
+        specifier: 'catalog:'
+        version: 15.0.0
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: catalog:cordis
+        version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+      '@deepseek-ai/cordis-plugin-loader':
+        specifier: catalog:cordis
+        version: 1.1.0(@deepseek-ai/cordis@4.1.0)(node-addon-require-builtin@0.1.9)
+      '@lyteboat/agent-definition':
+        specifier: workspace:*
+        version: link:../../plugins/agent-definition
       '@lyteboat/base':
         specifier: workspace:*
         version: link:../base
@@ -2077,6 +2135,25 @@ importers:
         specifier: workspace:*
         version: link:../../../dsh/core/session
 
+  lyteboat/plugins/datasource-sql:
+    dependencies:
+      '@deepseek-ai/dsh-home-paths':
+        specifier: 0.2.2-rc.5
+        version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)
+      '@deepseek-ai/schemastery':
+        specifier: 'catalog:'
+        version: 3.19.0
+      kysely:
+        specifier: 'catalog:'
+        version: 0.29.10
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: catalog:cordis
+        version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+      '@lyteboat/testkit':
+        specifier: workspace:*
+        version: link:../../test-support/testkit
+
   lyteboat/plugins/distro:
     dependencies:
       '@lyteboat/contracts':
@@ -2153,6 +2230,90 @@ importers:
       '@types/js-yaml':
         specifier: 'catalog:'
         version: 4.0.9
+
+  lyteboat/plugins/flywheel-judge:
+    dependencies:
+      '@deepseek-ai/schemastery':
+        specifier: 'catalog:'
+        version: 3.19.0
+      '@lyteboat/contracts':
+        specifier: workspace:*
+        version: link:../../core/contracts
+      js-yaml:
+        specifier: 'catalog:'
+        version: 4.3.2
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.6
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: catalog:cordis
+        version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+      '@deepseek-ai/dsh-llm':
+        specifier: workspace:*
+        version: link:../../../dsh/llm/llm
+      '@lyteboat/testkit':
+        specifier: workspace:*
+        version: link:../../test-support/testkit
+      '@types/js-yaml':
+        specifier: 'catalog:'
+        version: 4.0.9
+
+  lyteboat/plugins/flywheel-store:
+    dependencies:
+      '@deepseek-ai/schemastery':
+        specifier: 'catalog:'
+        version: 3.19.0
+      '@lyteboat/contracts':
+        specifier: workspace:*
+        version: link:../../core/contracts
+      '@lyteboat/datasource-sql':
+        specifier: workspace:*
+        version: link:../datasource-sql
+      kysely:
+        specifier: 'catalog:'
+        version: 0.29.10
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.6
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: catalog:cordis
+        version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+      '@lyteboat/testkit':
+        specifier: workspace:*
+        version: link:../../test-support/testkit
+
+  lyteboat/plugins/flywheel-worker:
+    dependencies:
+      '@deepseek-ai/schemastery':
+        specifier: 'catalog:'
+        version: 3.19.0
+      '@lyteboat/agent-catalog':
+        specifier: workspace:*
+        version: link:../agent-catalog
+      '@lyteboat/contracts':
+        specifier: workspace:*
+        version: link:../../core/contracts
+      '@lyteboat/flywheel-judge':
+        specifier: workspace:*
+        version: link:../flywheel-judge
+      '@lyteboat/flywheel-store':
+        specifier: workspace:*
+        version: link:../flywheel-store
+      '@lyteboat/session-index':
+        specifier: workspace:*
+        version: link:../session-index
+      '@lyteboat/turn-metrics':
+        specifier: workspace:*
+        version: link:../turn-metrics
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: catalog:cordis
+        version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+      '@lyteboat/testkit':
+        specifier: workspace:*
+        version: link:../../test-support/testkit
 
   lyteboat/plugins/history-import:
     dependencies:
@@ -7384,6 +7545,10 @@ packages:
   koffi@3.1.1:
     resolution: {integrity: sha512-mRX6AMeeKCxSOeOopqAcLAl5jcNvge7NAG8l7rF/8gGJATI0tdHFYjteIdE0mGOtWdsrJOij+PjnP8Q9c1gwgA==}
 
+  kysely@0.29.10:
+    resolution: {integrity: sha512-iA90P/U8gpUd2LNn3rm4Y+aZnOdBkN+AWzHHgBPe8tVNC3BtOvmMY1uYngwFSK/bZ71a9b6EXY8hoEwAt2rgNA==}
+    engines: {node: '>=22.0.0'}
+
   lightningcss-android-arm64@1.33.0:
     resolution: {integrity: sha512-gEpRTalKdosp4Bb8qWtc2iOgE5SeIHlpS1up9bFq2wAyYhl1UdTObYiHe98zEM9SQvSoqQZ1IQD0JNpg3Ml5pg==}
     engines: {node: '>= 12.0.0'}
@@ -12498,11 +12663,11 @@ snapshots:
       eventsource-parser: 3.1.1
       jose: 6.2.12
       pkce-challenge: 5.0.1
-      zod: 4.6.5
+      zod: 4.6.6
 
   '@modelcontextprotocol/core@2.2.0':
     dependencies:
-      zod: 4.6.5
+      zod: 4.6.6
 
   '@modelcontextprotocol/sdk@1.30.0(zod@4.6.6)':
     dependencies:
@@ -13807,6 +13972,8 @@ snapshots:
       '@koromix/koffi-win32-arm64': 3.1.1
       '@koromix/koffi-win32-ia32': 3.1.1
       '@koromix/koffi-win32-x64': 3.1.1
+
+  kysely@0.29.10: {}
 
   lightningcss-android-arm64@1.33.0:
     optional: true
