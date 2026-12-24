@@ -8,6 +8,7 @@
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { LyteboatFlywheelStatus } from '@lyteboat/contracts/cli'
+import { FLYWHEEL_GENERAL_CAPABILITY } from '@lyteboat/contracts/flywheel'
 import { postChat } from '@lyteboat/testkit/chat-client'
 import { createLyteboatScratch } from '@lyteboat/testkit/scratch'
 import { scriptedModelEnv, startScriptedModel, withTitle, type RecordedRequest, type ScriptedModel } from '@lyteboat/testkit/scripted-model'
@@ -18,24 +19,28 @@ const AGENTS = fileURLToPath(new URL('./fixtures/agents', import.meta.url))
 /** Short waits for the worker, so the smoke sees a scan and a poll within a second. */
 const FAST_WORKER_PATCH = fileURLToPath(new URL('./fixtures/flywheel-fast.patch.yml', import.meta.url))
 
-/** A judging with no capability (the echo agent has no skill): the turn asked something back. */
-const JUDGING = JSON.stringify({
-  boundary: 'in_scope',
-  summary: 'The agent echoed the question.',
-  capabilities: [],
-  context_loss: { detected: false, reason: null },
-  clarification: { triggered: true, capability: null, gap: 'what the user wants' },
-  new_demand: { detected: false, label: null, goal: null },
-  attributions: {},
-  detail_requests: [],
-})
+/** What the judge answers: the echo agent has no skill, so the turn is scored under the general capability every agent has. */
+function judging(request: RecordedRequest): string {
+  const { turn } = JSON.parse(request.latestMessage) as { turn: { items: { seq: number; kind: string }[] } }
+  const scored = { status: 'assessable', score: 5, reason: 'The answer repeats the question, as asked.', evidence: [turn.items.findLast(item => item.kind === 'assistant')?.seq ?? -1] }
+  return JSON.stringify({
+    boundary: 'in_scope',
+    summary: 'The agent echoed the question.',
+    capabilities: [{ capability: FLYWHEEL_GENERAL_CAPABILITY.name, task_resolution: scored, groundedness: scored, skill_match: scored }],
+    context_loss: { detected: false, reason: null },
+    clarification: { triggered: false, capability: null, gap: null },
+    new_demand: { detected: false, label: null, goal: null },
+    attributions: {},
+    detail_requests: [],
+  })
+}
 
 describe('lyteboat flywheel (built bin, scripted model)', () => {
   const scratch = createLyteboatScratch('flywheel-smoke')
   let model: ScriptedModel
 
   beforeAll(async () => {
-    model = await startScriptedModel(withTitle((request: RecordedRequest) => ({ text: request.purpose === 'judge' ? JUDGING : 'FLYWHEEL-SMOKE-OK' })), { apiKey: 'mock-key' })
+    model = await startScriptedModel(withTitle((request: RecordedRequest) => ({ text: request.purpose === 'judge' ? judging(request) : 'FLYWHEEL-SMOKE-OK' })), { apiKey: 'mock-key' })
   })
 
   afterAll(async () => {

@@ -1,12 +1,15 @@
 /**
  * The flywheel worker over the real store, judge, session index, and turn
  * metrics: which ended turns it queues, how a scoring job runs to an
- * evaluation, what it does when the turn's log, the model, or the lease
- * fails it, which agents it scores, how it stops, and when it purges.
+ * evaluation, what it does when the turn's log, the model, the lease, or the
+ * token budget fails it, which agents it scores, how it stops and starts
+ * again, when it gives a waiting job up, and when it purges.
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { LlmError } from '@deepseek-ai/dsh-llm'
+import { FLYWHEEL_GENERAL_CAPABILITY } from '@lyteboat/contracts/flywheel'
 import FlywheelWorkerService, { type FlywheelWorkerConfig } from '@lyteboat/flywheel-worker'
 import { textResponse } from '@lyteboat/testkit'
 import { JUDGE_MODEL, judgeAnswer, workerFixture } from './flywheel-worker-fixture.ts'
@@ -15,11 +18,21 @@ const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
 
-afterEach(() => { vi.useRealTimers() })
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
 
 /** A clock a test can move: it runs on from wherever it is set, and timers stay real. */
 function useMovableClock(now: number): void {
   vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true, now })
+}
+
+/** What the host logs at one level from now on, in order. */
+function loggedAt(fixture: Awaited<ReturnType<typeof workerFixture>>, level: 'warn' | 'debug'): string[] {
+  const messages: string[] = []
+  vi.spyOn(fixture.ctx.logger, level).mockImplementation((message: unknown) => { messages.push(String(message)) })
+  return messages
 }
 
 describe('the flywheel worker', () => {
@@ -62,15 +75,34 @@ describe('the flywheel worker', () => {
     expect(fixture.judgeModel.requests).toHaveLength(1)
   })
 
-  it('tells the store each agent\'s skills as built capabilities', async () => {
+  it('tells the store each agent\'s skills as built capabilities, with the general answer beside them', async () => {
     const fixture = await workerFixture({}, ['desk'])
 
     await fixture.startWorker({ model: JUDGE_MODEL })
 
-    expect((await fixture.ctx.flywheelStoreAgents.capabilities('desk')).filter(capability => capability.skill !== undefined).map(({ capabilityId, kind, skill, description, enabled }) => ({ capabilityId, kind, skill, description, enabled }))).toEqual([
-      { capabilityId: 'order-status', kind: 'built', skill: 'order-status', description: 'say where an order is', enabled: true },
-      { capabilityId: 'returns-help', kind: 'built', skill: 'returns-help', description: 'explain how to return an item', enabled: true },
+    expect(await fixture.ctx.flywheelStoreAgents.capabilities('desk')).toEqual([
+      { agentId: 'desk', capabilityId: 'order-status', kind: 'built', skill: 'order-status', name: 'order-status', description: 'say where an order is', enabled: true },
+      { agentId: 'desk', capabilityId: 'returns-help', kind: 'built', skill: 'returns-help', name: 'returns-help', description: 'explain how to return an item', enabled: true },
+      { agentId: 'desk', kind: 'built', ...FLYWHEEL_GENERAL_CAPABILITY, enabled: true },
     ])
+  })
+
+  it('tells the store the general answer as the only capability of an agent without skills', async () => {
+    const fixture = await workerFixture({}, ['depot'])
+
+    await fixture.startWorker()
+
+    expect(await fixture.ctx.flywheelStoreAgents.capabilities('depot')).toEqual([{ agentId: 'depot', kind: 'built', ...FLYWHEEL_GENERAL_CAPABILITY, enabled: true }])
+  })
+
+  it('scores a turn no skill answered under the general answer', async () => {
+    const fixture = await workerFixture({ agents: [textResponse('Aisle four.')], judge: [judgeAnswer(FLYWHEEL_GENERAL_CAPABILITY.name)] }, ['depot'])
+    await fixture.startWorker()
+
+    await fixture.ask('s-depot', 'Where is the pallet?', { agentId: 'depot' })
+
+    await vi.waitFor(async () => { expect((await fixture.jobs('depot')).map(job => job.status)).toEqual(['done']) })
+    expect(await fixture.ctx.flywheelStore.readEvaluation({ agentId: 'depot', sessionId: 's-depot', turn: 1 })).toMatchObject({ verdict: 'good', capabilityId: FLYWHEEL_GENERAL_CAPABILITY.capabilityId })
   })
 
   it('tells the store of an agent the catalog gains on a reload, and again when its build changes', async () => {
@@ -129,7 +161,7 @@ describe('the flywheel worker', () => {
 
   it('puts a job back with a doubling wait, counted, when the model fails in a way worth retrying', async () => {
     useMovableClock(Date.now())
-    const down = (): never => { throw new Error('upstream is down') }
+    const down = (): never => { throw new LlmError('upstream is down', 'SERVER', { status: 503 }) }
     const fixture = await workerFixture({ agents: [textResponse('It ships on Monday.')], judge: [down, down, down, judgeAnswer('order-status')] })
     await fixture.startWorker({ model: JUDGE_MODEL, retryBaseMs: 10 * MINUTE, retryMaxMs: 30 * MINUTE })
     await fixture.ask('s-1', 'When does order 17 ship?')
@@ -164,7 +196,7 @@ describe('the flywheel worker', () => {
   })
 
   it('fails a job that was leased more often than the attempt limit allows', async () => {
-    const down = (): never => { throw new Error('upstream is down') }
+    const down = (): never => { throw new LlmError('upstream is down', 'SERVER', { status: 503 }) }
     const fixture = await workerFixture({ agents: [textResponse('It ships on Monday.')], judge: [down] })
     await fixture.startWorker({ model: JUDGE_MODEL, maxAttempts: 1, retryBaseMs: 1 })
 
@@ -237,6 +269,63 @@ describe('the flywheel worker', () => {
     expect(await fixture.ctx.flywheelStore.readEvaluation({ agentId: 'desk', sessionId: 's-1', turn: 1 })).toBeUndefined()
   })
 
+  it('counts the tokens of the model calls an attempt finished when a later lease takes its job', async () => {
+    const rejectedOutput = 'not a JSON object'
+    const fixture = await workerFixture({ agents: [textResponse('It ships on Monday.')], judge: [textResponse(rejectedOutput), 'hang'] })
+    await fixture.startWorker({ model: JUDGE_MODEL, leaseMs: 150 })
+    await fixture.ask('s-1', 'When does order 17 ship?')
+    await vi.waitFor(() => { expect(fixture.judgeModel.requests).toHaveLength(2) })
+
+    // Another process, by whose clock the first lease has lapsed.
+    await fixture.ctx.flywheelStoreJobs.claim({ workerId: 'another-process', now: Date.now() + HOUR, leaseMs: DAY, reserveTokens: 0, dailyTokenLimit: 1_000_000, minuteTokenLimit: 1_000_000 })
+
+    // The scripted model reports 10 input tokens and one output token per character.
+    const firstCallTokens = 10 + rejectedOutput.length
+    await vi.waitFor(async () => { expect((await fixture.agentState()).usedTokensToday).toBe(firstCallTokens) })
+    expect(fixture.judgeModel.requests[1]?.signal?.aborted).toBe(true)
+    expect(await fixture.jobs()).toEqual([expect.objectContaining({ status: 'running', attempts: 2, usedTokens: firstCallTokens })])
+  })
+
+  it('reports no lost lease when a renewal is answered after the job\'s evaluation was stored', async () => {
+    let unlockDatabase = (): void => {}
+    // The database is locked from the moment the judge answers: the evaluation's write waits, and a renewal queues behind it.
+    const fixture = await workerFixture({
+      agents: [textResponse('It ships on Monday.')],
+      judge: [(options) => {
+        unlockDatabase = fixture.lockDatabase()
+        return judgeAnswer('order-status')(options)
+      }],
+    })
+    await fixture.startWorker({ model: JUDGE_MODEL, leaseMs: 300 })
+    const warnings = loggedAt(fixture, 'warn')
+    await fixture.ask('s-1', 'When does order 17 ship?')
+    await vi.waitFor(() => { expect(fixture.judgeModel.requests).toHaveLength(1) })
+    await new Promise(resolve => setTimeout(resolve, 250))
+
+    unlockDatabase()
+
+    await vi.waitFor(async () => { expect((await fixture.jobs()).map(job => job.status)).toEqual(['done']) })
+    await fixture.scannedAfterMetrics(1)
+    expect(warnings.filter(warning => warning.includes('lease'))).toEqual([])
+  })
+
+  it('warns of a judge failure with its job, agent, and code, and keeps the failure\'s message for the debug log', async () => {
+    const fixture = await workerFixture({ agents: [textResponse('It ships on Monday.')], judge: [() => { throw new LlmError('upstream quoted the answer: It ships on Monday.', 'SERVER', { status: 503 }) }] })
+    await fixture.startWorker({ model: JUDGE_MODEL })
+    const warnings = loggedAt(fixture, 'warn')
+    const debugLines = loggedAt(fixture, 'debug')
+
+    await fixture.ask('s-1', 'When does order 17 ship?')
+
+    await vi.waitFor(async () => { expect(await fixture.jobs()).toEqual([expect.objectContaining({ status: 'queued', errorCode: 'provider_error', attempts: 1 })]) })
+    const [job] = await fixture.jobs()
+    const judgeWarnings = warnings.filter(warning => warning.includes('the judge failed'))
+    expect(judgeWarnings).toEqual([expect.stringContaining(`job ${job?.id ?? ''} of agent desk`)])
+    expect(judgeWarnings[0]).toContain('provider_error')
+    expect(warnings.filter(warning => warning.includes('upstream quoted'))).toEqual([])
+    expect(debugLines.filter(line => line.includes('upstream quoted'))).toHaveLength(1)
+  })
+
   it('aborts its running model call and stops scanning when it is disposed, leaving the job to its lease', async () => {
     const fixture = await workerFixture({ agents: [textResponse('It ships on Monday.'), textResponse('Returns take five days.')], judge: ['hang'] })
     const stopWorker = await fixture.startWorker({ model: JUDGE_MODEL })
@@ -253,6 +342,122 @@ describe('the flywheel worker', () => {
     expect((await fixture.agentState()).heartbeatAt).toBe(heartbeatAt)
     expect(await fixture.jobs()).toEqual([expect.objectContaining({ status: 'running', attempts: 1, target: expect.objectContaining({ sessionId: 's-1' }) })])
     expect(await fixture.ctx.flywheelStore.readEvaluation({ agentId: 'desk', sessionId: 's-1', turn: 1 })).toBeUndefined()
+  })
+
+  it('scores every turn that ended while it was stopped for longer than the lookback', async () => {
+    useMovableClock(Date.parse('2026-03-01T10:00:00+08:00'))
+    const fixture = await workerFixture({ agents: [textResponse('It ships on Monday.'), textResponse('Returns take five days.')], judge: [judgeAnswer('order-status'), judgeAnswer('returns-help')] })
+    const stopWorker = await fixture.startWorker({ model: JUDGE_MODEL })
+    await stopWorker()
+    await fixture.ask('s-early', 'When does order 17 ship?')
+    await vi.waitFor(async () => { expect(await fixture.ctx.turnMetricsReader.records(Date.now() - DAY, Date.now(), 'desk')).toHaveLength(1) })
+    // Three days pass; the lookback is one.
+    vi.setSystemTime(Date.parse('2026-03-04T10:00:00+08:00'))
+    await fixture.ask('s-late', 'How long do returns take?')
+
+    await fixture.startWorker({ model: JUDGE_MODEL })
+
+    await vi.waitFor(async () => { expect((await fixture.jobs()).map(job => [job.target.kind === 'evaluate' ? job.target.sessionId : '', job.status])).toEqual([['s-early', 'done'], ['s-late', 'done']]) })
+    expect((await fixture.ctx.flywheelStore.listEvaluations({ agentId: 'desk', limit: 10 })).total).toBe(2)
+  })
+
+  it('stores one evaluation for a job it was stopped in the middle of, once the next worker takes the job after its lease lapsed', async () => {
+    useMovableClock(Date.parse('2026-03-01T10:00:00+08:00'))
+    const fixture = await workerFixture({ agents: [textResponse('It ships on Monday.')], judge: ['hang', judgeAnswer('order-status')] })
+    const stopWorker = await fixture.startWorker({ model: JUDGE_MODEL, leaseMs: 10 * MINUTE })
+    await fixture.ask('s-1', 'When does order 17 ship?')
+    await vi.waitFor(() => { expect(fixture.judgeModel.requests).toHaveLength(1) })
+    await stopWorker()
+
+    await fixture.startWorker({ model: JUDGE_MODEL, leaseMs: 10 * MINUTE })
+    await fixture.scanCompletedAfter(Date.now())
+    const whileLeased = await fixture.jobs()
+    vi.setSystemTime(Date.now() + 11 * MINUTE)
+
+    await vi.waitFor(async () => { expect(await fixture.jobs()).toEqual([expect.objectContaining({ status: 'done', attempts: 2 })]) })
+    expect(whileLeased).toEqual([expect.objectContaining({ status: 'running', attempts: 1 })])
+    const { evaluations, total } = await fixture.ctx.flywheelStore.listEvaluations({ agentId: 'desk', limit: 10 })
+    expect(total).toBe(1)
+    expect(evaluations[0]).toMatchObject({ sessionId: 's-1', turn: 1, revision: 1 })
+    expect(fixture.judgeModel.requests).toHaveLength(2)
+  })
+
+  it('calls no model once the day\'s token budget is used up, and scores on the next day', async () => {
+    useMovableClock(Date.parse('2026-03-01T10:00:00+08:00'))
+    const fixture = await workerFixture({ agents: [textResponse('It ships on Monday.'), textResponse('Returns take five days.')], judge: [judgeAnswer('order-status'), judgeAnswer('returns-help')] })
+    // One judging uses more than 200 tokens, so after the first no reservation of 100 fits under 300.
+    await fixture.startWorker({ model: JUDGE_MODEL, reserveTokensPerJob: 100, dailyTokenLimit: 300 })
+    await fixture.ask('s-1', 'When does order 17 ship?')
+    await vi.waitFor(async () => { expect((await fixture.jobs()).map(job => job.status)).toEqual(['done']) })
+
+    await fixture.ask('s-2', 'How long do returns take?')
+    await vi.waitFor(async () => { expect(await fixture.jobs()).toHaveLength(2) })
+    await fixture.scanCompletedAfter(Date.now())
+
+    expect((await fixture.agentState()).usedTokensToday).toBeGreaterThan(200)
+    expect((await fixture.jobs()).map(job => [job.status, job.attempts])).toEqual([['done', 1], ['queued', 0]])
+    expect(fixture.judgeModel.requests).toHaveLength(1)
+    // The session store writes in batches; by the next day the log holds the turn.
+    await vi.waitFor(async () => { expect(await fixture.ctx.sessionIndex.turnMaterial({ agentId: 'desk', sessionId: 's-2', turn: 1 }, { prior: 0, nextQuestion: false })).toBeDefined() })
+    vi.setSystemTime(Date.parse('2026-03-02T00:00:01+08:00'))
+    await vi.waitFor(async () => { expect((await fixture.jobs()).map(job => [job.status, job.attempts])).toEqual([['done', 1], ['done', 1]]) })
+    expect(fixture.judgeModel.requests).toHaveLength(2)
+  })
+
+  it('gives up a job that waited two days for a model, ending it failed as expired', async () => {
+    useMovableClock(Date.parse('2026-03-01T10:00:00+08:00'))
+    const fixture = await workerFixture({ agents: [textResponse('It ships on Monday.')] }, ['desk'])
+    await fixture.startWorker()
+    await fixture.ask('s-1', 'When does order 17 ship?')
+    await vi.waitFor(async () => { expect(await fixture.jobs()).toHaveLength(1) })
+    const queuedAt = (await fixture.jobs())[0]?.createdAt ?? 0
+
+    vi.setSystemTime(queuedAt + 2 * DAY - MINUTE)
+    await fixture.scanCompletedAfter(queuedAt + 2 * DAY - MINUTE)
+    const beforeTwoDays = await fixture.jobs()
+    vi.setSystemTime(queuedAt + 2 * DAY + 1)
+
+    await vi.waitFor(async () => { expect(await fixture.jobs()).toEqual([expect.objectContaining({ status: 'failed', errorCode: 'expired', attempts: 0 })]) })
+    expect(beforeTwoDays).toEqual([expect.objectContaining({ status: 'queued', attempts: 0 })])
+    expect(fixture.judgeModel.requests).toHaveLength(0)
+  })
+
+  it('never scores a turn asked while its agent was disabled, also after the agent is enabled again', async () => {
+    const fixture = await workerFixture({ agents: [textResponse('It ships on Monday.'), textResponse('Returns take five days.')], judge: [judgeAnswer('returns-help')] })
+    await fixture.startWorker({ model: JUDGE_MODEL })
+    await fixture.ctx.flywheelStoreAgents.update('desk', { enabled: false })
+    await fixture.ask('s-disabled', 'When does order 17 ship?')
+    await vi.waitFor(async () => { expect(await fixture.ctx.turnMetricsReader.records(Date.now() - DAY, Date.now(), 'desk')).toHaveLength(1) })
+
+    await fixture.ctx.flywheelStoreAgents.update('desk', { enabled: true })
+    await fixture.ask('s-enabled', 'How long do returns take?')
+
+    await vi.waitFor(async () => { expect((await fixture.jobs()).map(job => job.status)).toEqual(['done']) })
+    await fixture.scannedAfterMetrics(2)
+    expect((await fixture.jobs()).map(job => job.target)).toEqual([{ kind: 'evaluate', agentId: 'desk', sessionId: 's-enabled', turn: 1 }])
+    expect(fixture.judgeModel.requests).toHaveLength(1)
+  })
+
+  it('leaves an agent\'s scan position where it was while its scan fails, and moves it on once the scan works again', async () => {
+    useMovableClock(Date.parse('2026-03-01T10:00:00+08:00'))
+    const fixture = await workerFixture({}, ['desk'])
+    await fixture.startWorker({ model: JUDGE_MODEL })
+    const warnings = loggedAt(fixture, 'warn')
+    const failedScans = (): number => warnings.filter(warning => warning.includes('scanning agent desk failed')).length
+    const nextDay = Date.parse('2026-03-02T10:00:00+08:00')
+    const repairMetrics = fixture.breakMetricsOf('2026-03-02')
+
+    vi.setSystemTime(nextDay)
+    await vi.waitFor(() => { expect(failedScans()).toBeGreaterThan(0) })
+    const { scannedTo } = await fixture.agentState()
+    const seenFailures = failedScans()
+    await vi.waitFor(() => { expect(failedScans()).toBeGreaterThan(seenFailures + 1) })
+    const afterMoreFailures = (await fixture.agentState()).scannedTo
+    repairMetrics()
+
+    await vi.waitFor(async () => { expect((await fixture.agentState()).scannedTo).toBeGreaterThanOrEqual(nextDay) })
+    expect(scannedTo).toBeLessThan(nextDay)
+    expect(afterMoreFailures).toBe(scannedTo)
   })
 
   it('purges once a day, the first scan after the purge time', async () => {
@@ -285,10 +490,22 @@ describe('the flywheel worker', () => {
     ['a purge time that is not a time of day', { purgeAfter: '24:00' }, 'purgeAfter'],
     ['no job slot', { concurrency: 0 }, 'concurrency'],
     ['half a model', { model: { provider: 'judge' } }, 'model'],
+    ['a job that may not wait at all', { jobMaxAgeMs: 0 }, 'jobMaxAgeMs'],
+    ['a reservation over the daily token budget', { reserveTokensPerJob: 500, dailyTokenLimit: 499 }, 'dailyTokenLimit'],
+    ['a reservation over the per-minute token budget of the highest rate tier', { reserveTokensPerJob: 401, minuteTokenLimit: 100 }, 'minuteTokenLimit'],
+    ['a retention shorter than the lookback', { retentionDays: 1, lookbackMs: DAY + 1 }, 'retentionDays'],
   ])('refuses %s when it loads', async (_what, config, problem) => {
     const fixture = await workerFixture({})
 
     await expect(Promise.resolve(fixture.ctx.plugin(FlywheelWorkerService, config as Partial<FlywheelWorkerConfig>))).rejects.toThrow(problem)
+  })
+
+  it('loads with a reservation only the highest rate tier has room for, and a retention as long as the lookback', async () => {
+    const fixture = await workerFixture({})
+
+    await fixture.mountWorker({ reserveTokensPerJob: 400, minuteTokenLimit: 100, retentionDays: 1, lookbackMs: DAY })
+
+    expect(fixture.ctx.flywheelWorker.served().map(agent => agent.agentId)).toEqual(['depot', 'desk'])
   })
 
   it('scores one turn on request without its standing work, and stores the judging only when asked to', async () => {

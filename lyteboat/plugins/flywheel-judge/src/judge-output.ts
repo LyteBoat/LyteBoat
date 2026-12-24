@@ -3,9 +3,10 @@
  * leniently from around a code fence, checked against its schema, then
  * against the rubric's rules (an assessable dimension carries a score,
  * evidence is deduplicated and capped at three, only groundedness may wait
- * for detail, a capability named is one of the directory). A reading either
- * yields the judged values in the contract's types or lists every error, in
- * words a repair request can quote.
+ * for detail, a capability named is one of the directory, a detail request
+ * names a tool call that has a result, an expected rejection carries no
+ * capability). A reading either yields the judged values in the contract's
+ * types or lists every error, in words a repair request can quote.
  * @module @lyteboat/flywheel-judge/judge-output
  */
 
@@ -68,15 +69,17 @@ type FlywheelJudgeOutputNames = {
   capabilityNames: ReadonlySet<string>
   /** The `seq` of the items the model was shown. */
   itemSeqs: ReadonlySet<number>
-  /** Drop evidence that names no item, instead of refusing the output: for the last round, where a wrong citation must not cost the judging. */
-  dropUnknownEvidence: boolean
+  /** The `call_id` of the tool calls whose result a verification can read. */
+  callIds: ReadonlySet<string>
+  /** Drop evidence and detail requests that name nothing the model was shown, instead of refusing the output: for the last round, where a wrong reference must not cost the judging. */
+  dropUnknown: boolean
 }
 
 /** A scoring call's output, validated: the judged values of a {@link FlywheelTurnEvaluation} before any score is derived. */
 export type FlywheelJudgedTurn = Pick<FlywheelTurnEvaluation, 'boundary' | 'summary' | 'capabilities' | 'contextLoss' | 'clarification' | 'newDemand' | 'attributions'> & {
   /** The capabilities whose groundedness waits for a verification. */
   needsDetail: string[]
-  /** The tool results the verification is to read. */
+  /** The tool results the verification is to read: each names a tool call that has one. */
   detailRequests: { callId: string; need: string }[]
 }
 
@@ -116,10 +119,10 @@ function parseWithSchema<Output>(raw: string, schema: z.ZodType<Output>): { ok: 
   return { ok: false, errors: checked.error.issues.map(issue => `${issue.path.join('.') || '<root>'}: ${issue.message}`) }
 }
 
-function evidenceOf(cited: readonly number[] | null | undefined, path: string, names: Pick<FlywheelJudgeOutputNames, 'itemSeqs' | 'dropUnknownEvidence'>, errors: string[]): number[] {
+function evidenceOf(cited: readonly number[] | null | undefined, path: string, names: Pick<FlywheelJudgeOutputNames, 'itemSeqs' | 'dropUnknown'>, errors: string[]): number[] {
   const seqs = [...new Set(cited ?? [])]
   const unknown = seqs.filter(seq => !names.itemSeqs.has(seq))
-  if (unknown.length > 0 && !names.dropUnknownEvidence) errors.push(`${path}.evidence: ${unknown.join(', ')} is not the seq of an item shown; valid: ${[...names.itemSeqs].join(', ')}`)
+  if (unknown.length > 0 && !names.dropUnknown) errors.push(`${path}.evidence: ${unknown.join(', ')} is not the seq of an item shown; valid: ${[...names.itemSeqs].join(', ')}`)
   return seqs.filter(seq => names.itemSeqs.has(seq)).slice(0, MAX_EVIDENCE)
 }
 
@@ -186,16 +189,20 @@ function checkBoundaryRules(boundary: FlywheelBoundary, judged: Pick<FlywheelJud
   }
 }
 
-function detailRequestsOf(output: JudgeTurnOutput, needsDetail: readonly string[]): FlywheelJudgedTurn['detailRequests'] {
+function detailRequestsOf(output: JudgeTurnOutput, needsDetail: readonly string[], names: Pick<FlywheelJudgeOutputNames, 'callIds' | 'dropUnknown'>, errors: string[]): FlywheelJudgedTurn['detailRequests'] {
   if (needsDetail.length === 0) return []
-  const byCallId = new Map((output.detail_requests ?? []).map(request => [request.call_id, request.need]))
-  return [...byCallId].slice(0, MAX_DETAIL_REQUESTS).map(([callId, need]) => ({ callId, need }))
+  const needByCallId = new Map<string, string>()
+  for (const [index, request] of (output.detail_requests ?? []).entries()) {
+    if (names.callIds.has(request.call_id)) needByCallId.set(request.call_id, request.need)
+    else if (!names.dropUnknown) errors.push(`detail_requests.${index}.call_id: "${request.call_id}" is not a tool call with a result; valid: ${[...names.callIds].join(', ')}`)
+  }
+  return [...needByCallId].slice(0, MAX_DETAIL_REQUESTS).map(([callId, need]) => ({ callId, need }))
 }
 
 /**
  * Read a scoring call's raw output.
  * @param raw - the model's text.
- * @param names - the capabilities and items the output may name.
+ * @param names - the capabilities, items, and tool calls the output may name.
  * @returns the judged values, or every reason the output is refused.
  */
 export function readFlywheelTurnOutput(raw: string, names: FlywheelJudgeOutputNames): FlywheelJudgeOutputReading<FlywheelJudgedTurn> {
@@ -203,7 +210,8 @@ export function readFlywheelTurnOutput(raw: string, names: FlywheelJudgeOutputNa
   if (!parsed.ok) return parsed
   const output = parsed.output
   const errors: string[] = []
-  const { capabilities, needsDetail } = capabilitiesOf(output, names, errors)
+  // An expected rejection is `good` by the boundary call alone: scores the model still filled in would put a total beside a verdict they had no part in.
+  const { capabilities, needsDetail } = output.boundary === 'expected_rejection' ? { capabilities: [], needsDetail: [] } : capabilitiesOf(output, names, errors)
   const { context_loss: contextLoss, clarification, new_demand: newDemand } = output
   if (contextLoss?.detected === true && blank(contextLoss.reason)) errors.push('context_loss.reason: needed when detected is true')
   if (clarification?.triggered === true && blank(clarification.gap)) errors.push('clarification.gap: needed when triggered is true')
@@ -227,7 +235,7 @@ export function readFlywheelTurnOutput(raw: string, names: FlywheelJudgeOutputNa
       ? { newDemand: { label: newDemand.label.trim().slice(0, DEMAND_LABEL_MAX_CHARS), goal: newDemand.goal.trim().slice(0, SHORT_TEXT_MAX_CHARS) } }
       : {},
     attributions: attributionsOf(output, errors),
-    detailRequests: detailRequestsOf(output, needsDetail),
+    detailRequests: detailRequestsOf(output, needsDetail, names, errors),
   }
   checkBoundaryRules(output.boundary, judged, errors)
   return errors.length === 0 ? { ok: true, judged } : { ok: false, errors }
@@ -240,7 +248,7 @@ export function readFlywheelTurnOutput(raw: string, names: FlywheelJudgeOutputNa
  * @param waiting - the capabilities whose groundedness the call was to score; the output must score exactly these.
  * @returns each capability's groundedness, or every reason the output is refused.
  */
-export function readFlywheelVerificationOutput(raw: string, names: Pick<FlywheelJudgeOutputNames, 'itemSeqs' | 'dropUnknownEvidence'>, waiting: readonly string[]): FlywheelJudgeOutputReading<FlywheelJudgedVerification> {
+export function readFlywheelVerificationOutput(raw: string, names: Pick<FlywheelJudgeOutputNames, 'itemSeqs' | 'dropUnknown'>, waiting: readonly string[]): FlywheelJudgeOutputReading<FlywheelJudgedVerification> {
   const parsed = parseWithSchema(raw, judgeVerificationOutputSchema)
   if (!parsed.ok) return parsed
   const errors: string[] = []

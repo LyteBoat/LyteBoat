@@ -7,9 +7,10 @@
  *
  * Once started, the work begins when the agent catalog has declared its
  * agents, and repeats every `scanIntervalMs`: the store is told of each agent whose build
- * is new to it (its skills as built capabilities, and why it cannot be judged
- * when no model resolves), the turn metrics are scanned, and the daily purge
- * runs when it is due. The job slots run beside the scans. A scan or a job
+ * is new to it (its built capabilities, and why it cannot be judged when no
+ * model resolves), the turn metrics are scanned, the jobs that waited longer
+ * than `jobMaxAgeMs` are given up, and the daily purge runs when it is due.
+ * The job slots run beside the scans. A scan or a job
  * that fails is logged and the work goes on. Disposing the plugin stops the
  * scans, aborts the running model calls, and writes nothing more, so the
  * leases of the jobs it held lapse. `ctx.flywheelWorker` answers which agents
@@ -31,7 +32,7 @@ import type {} from '@lyteboat/flywheel-store/agents'
 import type {} from '@lyteboat/session-index'
 import { abortableDelay } from './abortable-delay.ts'
 import { flywheelEvaluationRecordOf } from './evaluation-record.ts'
-import { flywheelWorkerConfigSchema, type FlywheelWorkerConfig } from './flywheel-worker-config.ts'
+import { assertFlywheelWorkerConfigCoherent, flywheelWorkerConfigSchema, type FlywheelWorkerConfig } from './flywheel-worker-config.ts'
 import { FlywheelJobRunner } from './job-runner.ts'
 import { FlywheelRetentionPurge } from './retention-purge.ts'
 import { FlywheelServedAgents, type FlywheelServedAgent, type FlywheelWorkerServedAgent } from './served-agents.ts'
@@ -81,18 +82,19 @@ export class FlywheelWorkerService extends Service {
 
   /**
    * @param ctx - the host context: the catalog, the session index, the turn metrics, the store, and the judge.
-   * @param workerConfig - the validated config.
-   * @throws when the config's time zone is not one the runtime knows.
+   * @param flywheelWorkerConfig - the validated config.
+   * @throws when the config's time zone is not one the runtime knows, or its settings contradict each other.
    */
-  constructor(ctx: Context, private readonly workerConfig: FlywheelWorkerConfig) {
+  constructor(ctx: Context, private readonly flywheelWorkerConfig: FlywheelWorkerConfig) {
     super(ctx, 'flywheelWorker')
+    assertFlywheelWorkerConfigCoherent(flywheelWorkerConfig)
     this.ownContext = ctx
     // Leases and heartbeats name the process; the suffix tells two workers of one host apart after a pid is reused.
     const workerId = `${hostname()}-${String(process.pid)}-${randomBytes(3).toString('hex')}`
-    this.agents = new FlywheelServedAgents(ctx, () => this.givenModel ?? workerConfig.model)
-    this.discovery = new FlywheelTurnDiscovery(ctx, workerConfig, workerId)
-    this.jobs = new FlywheelJobRunner(ctx, workerConfig, this.agents, workerId)
-    this.purge = new FlywheelRetentionPurge(ctx, workerConfig)
+    this.agents = new FlywheelServedAgents(ctx, () => this.givenModel ?? flywheelWorkerConfig.model)
+    this.discovery = new FlywheelTurnDiscovery(ctx, flywheelWorkerConfig, workerId)
+    this.jobs = new FlywheelJobRunner(ctx, flywheelWorkerConfig, this.agents, workerId)
+    this.purge = new FlywheelRetentionPurge(ctx, flywheelWorkerConfig)
   }
 
   /**
@@ -139,7 +141,7 @@ export class FlywheelWorkerService extends Service {
     if (agent === undefined) return { scored: false, reason: 'agent_unknown', message: `the agent catalog holds no agent "${turn.agentId}"` }
     const model = request.model ?? agent.model
     if (model === undefined) return { scored: false, reason: 'no_model', message: agent.blockedReason ?? 'no judging model' }
-    const material = await this.ctx.sessionIndex.turnMaterial(turn, { prior: this.workerConfig.priorTurns, nextQuestion: false })
+    const material = await this.ctx.sessionIndex.turnMaterial(turn, { prior: this.flywheelWorkerConfig.priorTurns, nextQuestion: false })
     if (material === undefined) return { scored: false, reason: 'turn_missing', message: `session ${turn.sessionId} of agent ${turn.agentId} holds no ended turn ${String(turn.turn)}` }
     if (material.outcome === 'aborted') return { scored: false, reason: 'turn_cancelled', message: 'the turn was cancelled by its user and is never judged' }
     const profile = this.ctx.flywheelJudge.readAgentProfile(agent.dir)
@@ -147,23 +149,23 @@ export class FlywheelWorkerService extends Service {
     const capabilities = await this.capabilitiesOf(agent)
     const outcome = await this.ctx.flywheelJudge.evaluateTurn({ material, capabilities, ...profile === undefined ? {} : { profile }, model }, request.signal)
     if (!outcome.ok) return { scored: false, reason: 'judge_failed', message: `${outcome.failure.code}: ${outcome.failure.message}` }
-    if (request.save) await this.ctx.flywheelStore.recordEvaluation(flywheelEvaluationRecordOf(material, outcome.judging, this.workerConfig.questionExcerptChars), { now: Date.now() })
+    if (request.save) await this.ctx.flywheelStore.recordEvaluation(flywheelEvaluationRecordOf(material, outcome.judging, this.flywheelWorkerConfig.questionExcerptChars), { now: Date.now() })
     return { scored: true, judging: outcome.judging, saved: request.save }
   }
 
   /** Tell the store of an agent it has never seen, so a stored judging has capabilities to count under; one it knows is the standing work's to keep. */
   private async makeKnown(agent: FlywheelServedAgent): Promise<void> {
     if ((await this.ctx.flywheelStoreAgents.list()).some(known => known.agentId === agent.agentId)) return
-    await this.ctx.flywheelStoreAgents.sync({ agentId: agent.agentId, skills: await this.agents.skillCapabilities(agent.agentId) ?? [], now: Date.now() })
+    await this.ctx.flywheelStoreAgents.sync({ agentId: agent.agentId, skills: await this.agents.builtCapabilities(agent.agentId) ?? [], now: Date.now() })
   }
 
-  /** The capabilities a judge may name: the store's when it knows the agent, else the agent's skills. */
+  /** The capabilities a judge may name: the store's when it knows the agent, else the agent's built ones. */
   private async capabilitiesOf(agent: FlywheelServedAgent): Promise<FlywheelCapability[]> {
     if (this.ctx.flywheelStore.availability().available) {
       const stored = (await this.ctx.flywheelStoreAgents.capabilities(agent.agentId)).filter(capability => capability.enabled && capability.mergedInto === undefined)
       if (stored.length > 0) return stored
     }
-    return await this.agents.skillCapabilities(agent.agentId) ?? []
+    return await this.agents.builtCapabilities(agent.agentId) ?? []
   }
 
   /** The scans, one after another, and the job slots beside them, until the signal aborts; it never rejects. */
@@ -173,7 +175,7 @@ export class FlywheelWorkerService extends Service {
     await this.scan()
     const slots = this.jobs.run(stopping)
     while (!stopping.aborted) {
-      await abortableDelay(this.workerConfig.scanIntervalMs, stopping)
+      await abortableDelay(this.flywheelWorkerConfig.scanIntervalMs, stopping)
       if (!stopping.aborted) await this.scan()
     }
     await slots
@@ -184,6 +186,7 @@ export class FlywheelWorkerService extends Service {
     await this.catalogSettled()
     await this.step('syncing the agents', () => this.agents.sync(now))
     await this.step('scanning the turn metrics', () => this.discovery.scan(this.agents.known(), now))
+    await this.step('giving up the jobs that waited too long', () => this.jobs.abandonOverdue(now))
     await this.step('the daily purge', () => this.purge.purgeIfDue(now))
   }
 

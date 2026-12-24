@@ -119,7 +119,9 @@ export class SqliteDatasource implements DatasourceSqlDialect {
   private async migrate(connection: SqliteKyselyConnection, request: DatasourceSqlOpenRequest): Promise<OwnerMigrationState> {
     const { file, lockWaitMs } = this.settings
     // Switching the journal mode needs the database to itself for a moment; processes starting together collide on it.
-    await retryWhileSqliteBusy(() => { connection.raw.exec('pragma journal_mode = wal') }, lockWaitMs)
+    const journal = await retryWhileSqliteBusy(() => connection.raw.prepare('pragma journal_mode = wal').get(), lockWaitMs)
+    // SQLite answers the mode the database is in, and keeps the old one without an error where it cannot switch.
+    if (journal?.['journal_mode'] !== 'wal') throw new Error(`lyteboat datasource sql: ${file} cannot be switched to WAL mode (its journal mode is ${String(journal?.['journal_mode'])}); processes that share one database file need WAL`)
     return connection.kysely.connection().execute(async (pinned) => {
       await sql`begin immediate`.execute(pinned)
       try {

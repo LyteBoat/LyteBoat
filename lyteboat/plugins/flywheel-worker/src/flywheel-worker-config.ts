@@ -1,11 +1,13 @@
 /**
  * The flywheel worker's settings: the judging model, how often it looks for
  * ended turns and for jobs, the lease and the token budgets a claim is made
- * within, how a failed attempt is retried, and what is purged when.
+ * within, how a failed attempt is retried, when a waiting job is given up,
+ * and what is purged when.
  * @module @lyteboat/flywheel-worker/flywheel-worker-config
  */
 
 import z from '@deepseek-ai/schemastery'
+import { FLYWHEEL_RATE_TIER_FACTORS } from '@lyteboat/contracts/flywheel'
 import type { FlywheelJudgeModel } from '@lyteboat/contracts/flywheel'
 
 /** The worker's validated config; every field but `model` has a default. */
@@ -22,13 +24,19 @@ export interface FlywheelWorkerConfig {
   concurrency: number
   /** How long a job's lease lasts; it is renewed at a third of this. */
   leaseMs: number
-  /** Tokens set aside from the agent's budget when a job is claimed. */
+  /**
+   * Tokens set aside from the agent's budget when a job is claimed: an
+   * estimate of what one job uses, not a ceiling. A job that used more is
+   * settled in full when it ends, so a budget can be passed by the difference.
+   */
   reserveTokensPerJob: number
   /** Each agent's token budget per day and per minute. */
   dailyTokenLimit: number
   minuteTokenLimit: number
   /** A job leased more often than this fails. */
   maxAttempts: number
+  /** How long after its queueing a job may still start: one that is older and still waits, or was left running under a lapsed lease, ends as failed (`expired`). */
+  jobMaxAgeMs: number
   /** How many earlier exchanges of the session a judge reads with the turn. */
   priorTurns: number
   /** How long a job waits when the session log does not hold its turn's end yet, and when it stops waiting. */
@@ -55,10 +63,12 @@ export const flywheelWorkerConfigSchema: z<Partial<FlywheelWorkerConfig>, Flywhe
   pollIntervalMs: z.natural().min(1).default(2_000),
   concurrency: z.natural().min(1).default(4),
   leaseMs: z.natural().min(3).default(120_000),
-  reserveTokensPerJob: z.natural().default(21_000),
+  // A job makes up to four model calls (scoring, verification, and a repair of each), estimated at 7,000 tokens a call.
+  reserveTokensPerJob: z.natural().default(28_000),
   dailyTokenLimit: z.natural().default(20_000_000),
   minuteTokenLimit: z.natural().default(200_000),
   maxAttempts: z.natural().min(1).default(5),
+  jobMaxAgeMs: z.natural().min(1).default(2 * 24 * 3_600_000),
   priorTurns: z.natural().default(2),
   materialRetryMs: z.natural().min(1).default(15_000),
   materialGiveUpMs: z.natural().default(3_600_000),
@@ -69,3 +79,25 @@ export const flywheelWorkerConfigSchema: z<Partial<FlywheelWorkerConfig>, Flywhe
   purgeAfter: z.string().pattern(/^(?:[01]\d|2[0-3]):[0-5]\d$/u).default('23:30'),
   timeZone: z.string().default('Asia/Shanghai'),
 })
+
+const DAY_MS = 24 * 3_600_000
+
+/**
+ * Refuse settings that pass the schema one by one and contradict each other.
+ * @param flywheelWorkerConfig - the validated config.
+ * @throws when no job could ever be claimed within the token budgets, or when ended jobs are purged while a scan still reads their turns.
+ */
+export function assertFlywheelWorkerConfigCoherent(flywheelWorkerConfig: FlywheelWorkerConfig): void {
+  const { reserveTokensPerJob, dailyTokenLimit, minuteTokenLimit, retentionDays, lookbackMs } = flywheelWorkerConfig
+  if (reserveTokensPerJob > dailyTokenLimit) {
+    throw new Error(`lyteboat flywheel worker: reserveTokensPerJob (${String(reserveTokensPerJob)}) is more than dailyTokenLimit (${String(dailyTokenLimit)}), so no job could ever be claimed`)
+  }
+  const highestMinuteLimit = minuteTokenLimit * Math.max(...Object.values(FLYWHEEL_RATE_TIER_FACTORS))
+  if (reserveTokensPerJob > highestMinuteLimit) {
+    throw new Error(`lyteboat flywheel worker: reserveTokensPerJob (${String(reserveTokensPerJob)}) is more than minuteTokenLimit at the highest rate tier (${String(highestMinuteLimit)}), so no job could ever be claimed`)
+  }
+  // A turn is queued once because its job's row is still there; a job purged inside the lookback would be queued and scored again after a restart.
+  if (retentionDays * DAY_MS < lookbackMs) {
+    throw new Error(`lyteboat flywheel worker: retentionDays (${String(retentionDays)}) is shorter than lookbackMs (${String(lookbackMs)} ms), so a purged job's turn would be scored again`)
+  }
+}

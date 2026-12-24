@@ -2,15 +2,16 @@
  * The agents a flywheel worker serves: every agent of the catalog, each with
  * the model it is judged with (the worker's configured model, else the model
  * the agent's `agent.yml` declares) or the reason it cannot be judged. The
- * store learns of an agent, its skills as built capabilities, and that reason
- * when the agent is first seen and whenever the catalog holds a different
- * build of it.
+ * store learns of an agent, its built capabilities (one per skill, and the
+ * general answer every agent has), and that reason when the agent is first
+ * seen and whenever the catalog holds a different build of it.
  * @module @lyteboat/flywheel-worker/served-agents
  */
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { AgentCatalogEntry } from '@lyteboat/agent-catalog'
 import type {} from '@lyteboat/agent-inspector'
+import { FLYWHEEL_GENERAL_CAPABILITY } from '@lyteboat/contracts/flywheel'
 import type { FlywheelCapability, FlywheelJudgeModel } from '@lyteboat/contracts/flywheel'
 import type {} from '@lyteboat/flywheel-store/agents'
 
@@ -84,22 +85,26 @@ export class FlywheelServedAgents {
   }
 
   /**
-   * An agent's skills as built capabilities, as the store is told of them.
+   * An agent's built capabilities, as the store is told of them.
    * @param agentId - the agent.
-   * @returns one capability per skill, or undefined when the agent left the catalog.
+   * @returns one capability per skill, then the general answer; undefined when the agent left the catalog.
    */
-  async skillCapabilities(agentId: string): Promise<FlywheelCapability[] | undefined> {
+  async builtCapabilities(agentId: string): Promise<FlywheelCapability[] | undefined> {
     const inspected = await this.ctx.agentInspector.skills(agentId)
-    return inspected?.skills.map(skill => ({ agentId, capabilityId: skill.name, kind: 'built', skill: skill.name, name: skill.name, description: skill.description, enabled: true }))
+    if (inspected === undefined) return undefined
+    return [
+      ...inspected.skills.map((skill): FlywheelCapability => ({ agentId, capabilityId: skill.name, kind: 'built', skill: skill.name, name: skill.name, description: skill.description, enabled: true })),
+      { agentId, kind: 'built', ...FLYWHEEL_GENERAL_CAPABILITY, enabled: true },
+    ]
   }
 
   /** @returns false when the agent left the catalog before its skills were read. */
   private async tell(agent: FlywheelServedAgent, now: number): Promise<boolean> {
-    const skills = await this.skillCapabilities(agent.agentId)
-    if (skills === undefined) return false
+    const builtCapabilities = await this.builtCapabilities(agent.agentId)
+    if (builtCapabilities === undefined) return false
     await this.ctx.flywheelStoreAgents.sync({
       agentId: agent.agentId,
-      skills,
+      skills: builtCapabilities,
       ...agent.blockedReason === undefined ? {} : { blockedReason: agent.blockedReason },
       now,
     })

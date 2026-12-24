@@ -1,11 +1,13 @@
 /**
  * The turns judged without a model: one that errored or stopped at a limit,
  * and one that left neither answer text nor a card. Each scores 0 on task
- * resolution, which makes it `bad` by the rubric's own floor.
+ * resolution, which makes it `bad` by the rubric's own floor. A turn the
+ * admission turned away is never one of them: whether it was right to turn
+ * the request away is a model's call, with or without a reply.
  * @module @lyteboat/flywheel-judge/turn-without-model
  */
 
-import { FLYWHEEL_RUBRIC_VERSION } from '@lyteboat/contracts/flywheel'
+import { FLYWHEEL_AUTO_DIMENSIONS, FLYWHEEL_RUBRIC_VERSION } from '@lyteboat/contracts/flywheel'
 import type { FlywheelAttribution, FlywheelTurnEvaluation, FlywheelTurnJudging, FlywheelTurnMaterial } from '@lyteboat/contracts/flywheel'
 import { FLYWHEEL_JUDGE_EMPTY_SUMMARY, FLYWHEEL_JUDGE_ERRORED_SUMMARY, FLYWHEEL_JUDGE_PROMPT_VERSION } from './judge-prompt.ts'
 import { flywheelItemExcerpt } from './turn-layout.ts'
@@ -28,7 +30,7 @@ const EXPLANATION_MAX_CHARS = 240
 export function judgeFlywheelTurnWithoutModel(material: FlywheelTurnMaterial, evidenceExcerptMaxChars: number): FlywheelTurnJudging | undefined {
   const failed = material.outcome === 'errored' || material.outcome === 'stopped_by_limit'
   const answered = material.answer.trim() !== '' || material.items.some(item => item.kind === 'card')
-  if (!failed && answered) return undefined
+  if (!failed && (answered || material.outcome === 'rejected')) return undefined
   const summary = failed ? FLYWHEEL_JUDGE_ERRORED_SUMMARY : FLYWHEEL_JUDGE_EMPTY_SUMMARY
   const failedTools = material.items.filter(item => item.kind === 'tool' && item.isError)
   const category: FlywheelAttribution = failed && failedTools.length > 0 ? 'tool_error' : 'incomplete_delivery'
@@ -42,7 +44,7 @@ export function judgeFlywheelTurnWithoutModel(material: FlywheelTurnMaterial, ev
       capabilities: [],
       dimensionScores,
       score: flywheelTotalScoreOf(dimensionScores),
-      verdict: flywheelVerdictOf(dimensionScores, { boundary: 'in_scope', hasAttributions: true }),
+      verdict: flywheelVerdictOf(dimensionScores, { boundary: 'in_scope', hasAttributions: true, requiredDimensions: FLYWHEEL_AUTO_DIMENSIONS }),
       verification: 'light_only',
       attributions: [{ category, explanation }],
       evidence: cited.map(item => ({ seq: item.seq, role: item.kind, excerpt: flywheelItemExcerpt(item, evidenceExcerptMaxChars) })),

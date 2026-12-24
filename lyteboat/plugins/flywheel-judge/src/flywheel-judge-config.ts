@@ -1,7 +1,8 @@
 /**
- * The flywheel judge's settings: how much of each part of a turn a model is
- * shown, how long its answer may be, and how often a rejected answer is sent
- * back for repair. The model is not a setting: it arrives with each request.
+ * The flywheel judge's settings: how much of each part of a turn, and of the
+ * turn as a whole, a model is shown, how long its answer may be, and how often
+ * a rejected answer is sent back for repair. The model is not a setting: it
+ * arrives with each request.
  * @module @lyteboat/flywheel-judge/flywheel-judge-config
  */
 
@@ -20,6 +21,10 @@ export interface FlywheelJudgeConfig {
   toolTraceMaxChars: number
   /** The most characters of one card's text. */
   cardTextMaxChars: number
+  /** The most items of one turn; over it, the items after the first question and before the latest ones are left out. At least 2: the question and the answer. */
+  maxTurnItems: number
+  /** The most characters of one turn's items together, each already cut to its own limit; over it, items are left out the same way. */
+  maxTurnChars: number
   /** The most characters of one tool result in the verification call, which reads the results the first call asked for. */
   verificationToolResultMaxChars: number
   /** The most characters of the agent's diagnosis file in the prompt. */
@@ -51,6 +56,8 @@ export const flywheelJudgeConfigSchema: z<Partial<FlywheelJudgeConfig>, Flywheel
   toolItemMaxChars: z.natural().min(1).default(1_500),
   toolTraceMaxChars: z.natural().min(1).default(8_000),
   cardTextMaxChars: z.natural().min(1).default(1_500),
+  maxTurnItems: z.natural().min(2).default(32),
+  maxTurnChars: z.natural().min(1).default(12_000),
   verificationToolResultMaxChars: z.natural().min(1).default(6_000),
   profileMaxChars: z.natural().default(3_500),
   directoryMaxChars: z.natural().default(8_000),

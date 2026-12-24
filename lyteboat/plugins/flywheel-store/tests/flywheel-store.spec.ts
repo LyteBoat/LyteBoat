@@ -278,6 +278,43 @@ describe('flywheelStore.recordEvaluation under a lease', () => {
   })
 })
 
+describe('flywheelStore.recordEvaluation and the columns\' declared lengths', () => {
+  test('refuses a trace id of 256 characters, naming the column and its length, and stores nothing', async () => {
+    const ctx = await mountFlywheelStore(flywheelDatabaseFile())
+    await syncHelper(ctx)
+    const record = sampleRecord(1, {}, { traceId: 't'.repeat(256) })
+
+    const refused = ctx.flywheelStore.recordEvaluation(record, { now: MORNING })
+
+    await expect(refused).rejects.toThrow('flywheel_turn_evaluations.trace_id holds at most 255 characters, and the value to store has 256')
+    expect(await ctx.flywheelStore.readEvaluation(record)).toBeUndefined()
+  })
+
+  test('refuses a handoff key longer than its column, and leaves the job of the lease running', async () => {
+    const ctx = await mountFlywheelStore(flywheelDatabaseFile())
+    await syncHelper(ctx)
+    await ctx.flywheelStoreJobs.enqueue([{ kind: 'evaluate', agentId: 'helper', sessionId: 's1', turn: 1 }], MORNING)
+    const claim = await ctx.flywheelStoreJobs.claim({ workerId: 'w1', now: MORNING, leaseMs: 120_000, reserveTokens: 20_000, dailyTokenLimit: 1_000_000, minuteTokenLimit: 200_000 })
+    if (claim === undefined) throw new Error('nothing was claimed')
+
+    const refused = ctx.flywheelStore.recordEvaluation(sampleRecord(1, { handoff: 'h'.repeat(256) }), { claim, now: MORNING + 1000 })
+
+    await expect(refused).rejects.toThrow('flywheel_turn_evaluations.handoff holds at most 255 characters')
+    expect((await ctx.flywheelStoreJobs.list({ limit: 10 })).jobs).toMatchObject([{ status: 'running', attempts: 1 }])
+  })
+
+  test('stores a trace id of exactly 255 characters, and counts a user id in characters, not in UTF-16 units', async () => {
+    const ctx = await mountFlywheelStore(flywheelDatabaseFile())
+    await syncHelper(ctx)
+    const record = sampleRecord(1, {}, { traceId: 't'.repeat(255), userId: '\u{1F600}'.repeat(255) })
+
+    const written = await ctx.flywheelStore.recordEvaluation(record, { now: MORNING })
+
+    expect(written).toBe(true)
+    expect(await ctx.flywheelStore.readEvaluation(record)).toMatchObject({ traceId: record.traceId, userId: record.userId })
+  })
+})
+
 describe('flywheelStore.listEvaluations', () => {
   test('filters by time, session, verdict, and capability, newest question first, and pages with the total', async () => {
     const ctx = await mountFlywheelStore(flywheelDatabaseFile())

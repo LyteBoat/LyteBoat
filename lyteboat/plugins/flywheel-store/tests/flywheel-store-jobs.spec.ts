@@ -4,6 +4,7 @@
  */
 import { describe, expect, test } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
+import { FLYWHEEL_JOB_EXPIRED_ERROR_CODE } from '@lyteboat/contracts/flywheel'
 import type { FlywheelJobClaim, FlywheelJobTarget } from '@lyteboat/contracts/flywheel'
 import type { FlywheelJobClaimRequest } from '@lyteboat/flywheel-store/jobs'
 import { DAY_MS, MINUTE_MS, MORNING, flywheelDatabaseFile, mountFlywheelStore, syncHelper } from './fixtures/flywheel-store-host.ts'
@@ -62,6 +63,25 @@ describe('flywheelStoreJobs.enqueue', () => {
     await ctx.flywheelStoreJobs.finish(await mustClaim(ctx), { status: 'done', now: MORNING, durationMs: 1, usedTokens: 0 })
 
     expect(await ctx.flywheelStoreJobs.enqueue([evaluate(1)], MORNING + 1)).toBe(0)
+  })
+})
+
+describe('flywheelStoreJobs.enqueue and the columns\' declared lengths', () => {
+  test('refuses a session id of 129 characters, naming the column and its length, and queues none of the call\'s targets', async () => {
+    const ctx = await hostWithHelper()
+
+    const refused = ctx.flywheelStoreJobs.enqueue([evaluate(1), { kind: 'evaluate', agentId: 'helper', sessionId: 's'.repeat(129), turn: 1 }], MORNING)
+
+    await expect(refused).rejects.toThrow('flywheel_jobs.session_id holds at most 128 characters, and the value to store has 129')
+    expect((await ctx.flywheelStoreJobs.list({ limit: 10 })).total).toBe(0)
+  })
+
+  test('queues a target whose session id has exactly 128 characters', async () => {
+    const ctx = await hostWithHelper()
+    const target: FlywheelJobTarget = { kind: 'evaluate', agentId: 'helper', sessionId: 's'.repeat(128), turn: 1 }
+
+    expect(await ctx.flywheelStoreJobs.enqueue([target], MORNING)).toBe(1)
+    expect((await ctx.flywheelStoreJobs.list({ limit: 10 })).jobs.map(job => job.target)).toEqual([target])
   })
 })
 
@@ -254,6 +274,36 @@ describe('flywheelStoreJobs.claim within the token budget', () => {
   })
 })
 
+describe('the token budget when reports arrive out of order', () => {
+  const MIDNIGHT = MORNING + 15 * 60 * MINUTE_MS
+
+  test('a report stamped before midnight that arrives after one of the new day counts toward the new day and does not reset it', async () => {
+    const ctx = await hostWithHelper()
+    await ctx.flywheelStoreJobs.enqueue([evaluate(1), evaluate(2)], MORNING)
+    const first = await mustClaim(ctx, { now: MIDNIGHT - 2000 })
+    const second = await mustClaim(ctx, { now: MIDNIGHT - 2000 })
+
+    await ctx.flywheelStoreJobs.finish(first, { status: 'done', now: MIDNIGHT + 1000, durationMs: 3000, usedTokens: 5000 })
+    await ctx.flywheelStoreJobs.finish(second, { status: 'done', now: MIDNIGHT - 100, durationMs: 1900, usedTokens: 700 })
+
+    expect((await ctx.flywheelStoreAgents.list(MIDNIGHT + 2000))[0]?.usedTokensToday).toBe(5700)
+  })
+
+  test('a report stamped in an earlier minute than the last one still counts against the current minute', async () => {
+    const ctx = await hostWithHelper()
+    await ctx.flywheelStoreJobs.enqueue([evaluate(1), evaluate(2), evaluate(3)], MORNING)
+    const limits = { dailyTokenLimit: 1_000_000, minuteTokenLimit: 180_000 }
+    const first = await mustClaim(ctx, limits)
+    const second = await mustClaim(ctx, limits)
+
+    await ctx.flywheelStoreJobs.finish(first, { status: 'done', now: MORNING + MINUTE_MS + 1000, durationMs: 61_000, usedTokens: 150_000 })
+    await ctx.flywheelStoreJobs.finish(second, { status: 'done', now: MORNING + MINUTE_MS - 100, durationMs: 59_900, usedTokens: 15_000 })
+
+    expect(await ctx.flywheelStoreJobs.claim(request({ ...limits, now: MORNING + MINUTE_MS + 2000 }))).toBeUndefined()
+    expect((await ctx.flywheelStoreJobs.claim(request({ ...limits, now: MORNING + 2 * MINUTE_MS })))?.job.target).toEqual(evaluate(3))
+  })
+})
+
 describe('flywheelStoreJobs.renew', () => {
   test('extends the lease from now, so the job is not taken at the old lease\'s end', async () => {
     const ctx = await hostWithHelper()
@@ -276,6 +326,102 @@ describe('flywheelStoreJobs.renew', () => {
 
     expect(renewed).toBeUndefined()
     expect((await mustClaim(ctx, { now: current.leaseUntil, workerId: 'w3' })).fence).toBe(3)
+  })
+})
+
+describe('flywheelStoreJobs.renew of a lease that lapsed', () => {
+  test('renews it while no later lease took the job, and its reservation counts against the budget again', async () => {
+    const ctx = await hostWithHelper()
+    await ctx.flywheelStoreJobs.enqueue([evaluate(1)], MORNING)
+    const claim = await mustClaim(ctx)
+    const lapsed = (await ctx.flywheelStoreAgents.list(MORNING + 130_000))[0]?.usedTokensToday
+
+    const renewed = await ctx.flywheelStoreJobs.renew(claim, MORNING + 130_000, 120_000)
+
+    expect(lapsed).toBe(0)
+    expect(renewed).toEqual({ ...claim, leaseUntil: MORNING + 250_000 })
+    expect((await ctx.flywheelStoreAgents.list(MORNING + 131_000))[0]?.usedTokensToday).toBe(20_000)
+    expect(await ctx.flywheelStoreJobs.claim(request({ now: MORNING + 131_000, workerId: 'w2' }))).toBeUndefined()
+  })
+
+  test('answers undefined once the job was given up on', async () => {
+    const ctx = await hostWithHelper()
+    await ctx.flywheelStoreJobs.enqueue([evaluate(1)], MORNING)
+    const claim = await mustClaim(ctx)
+    await ctx.flywheelStoreJobs.abandon({ createdBefore: MORNING + 1, now: MORNING + 130_000 })
+
+    expect(await ctx.flywheelStoreJobs.renew(claim, MORNING + 131_000, 120_000)).toBeUndefined()
+  })
+})
+
+describe('flywheelStoreJobs.abandon', () => {
+  const TWO_DAYS_MS = 2 * DAY_MS
+
+  test('ends a job queued before the cut-off as failed and expired, and it is not queued again', async () => {
+    const ctx = await hostWithHelper()
+    await ctx.flywheelStoreJobs.enqueue([evaluate(1)], MORNING)
+    const now = MORNING + TWO_DAYS_MS + 1
+
+    const abandoned = await ctx.flywheelStoreJobs.abandon({ createdBefore: now - TWO_DAYS_MS, now })
+
+    expect(abandoned).toBe(1)
+    expect((await ctx.flywheelStoreJobs.list({ limit: 10 })).jobs).toMatchObject([{ target: evaluate(1), status: 'failed', errorCode: FLYWHEEL_JOB_EXPIRED_ERROR_CODE, endedAt: now, attempts: 0 }])
+    expect(await ctx.flywheelStoreJobs.claim(request({ now }))).toBeUndefined()
+    expect(await ctx.flywheelStoreJobs.enqueue([evaluate(1)], now)).toBe(0)
+  })
+
+  test('ends a deferred job that is not due yet, since it is queued all the same', async () => {
+    const ctx = await hostWithHelper()
+    await ctx.flywheelStoreJobs.enqueue([evaluate(1)], MORNING)
+    const now = MORNING + TWO_DAYS_MS + 1
+    await ctx.flywheelStoreJobs.defer(await mustClaim(ctx), { now: MORNING + 1000, runAfter: now + DAY_MS, usedTokens: 0, errorCode: 'material_pending', countsAsAttempt: false })
+
+    expect(await ctx.flywheelStoreJobs.abandon({ createdBefore: now - TWO_DAYS_MS, now })).toBe(1)
+    expect((await ctx.flywheelStoreJobs.list({ limit: 10 })).jobs).toMatchObject([{ status: 'failed', errorCode: 'expired' }])
+  })
+
+  test('leaves an old job that runs under a live lease to its attempt', async () => {
+    const ctx = await hostWithHelper()
+    await ctx.flywheelStoreJobs.enqueue([evaluate(1)], MORNING)
+    const now = MORNING + TWO_DAYS_MS + 1
+    const claim = await mustClaim(ctx, { now: now - 1000 })
+
+    const abandoned = await ctx.flywheelStoreJobs.abandon({ createdBefore: now - TWO_DAYS_MS, now })
+
+    expect(abandoned).toBe(0)
+    expect((await ctx.flywheelStoreJobs.list({ limit: 10 })).jobs).toMatchObject([{ status: 'running' }])
+    expect(await ctx.flywheelStoreJobs.finish(claim, { status: 'done', now: now + 1000, durationMs: 2000, usedTokens: 100 })).toBe(true)
+  })
+
+  test('ends an old job whose lease lapsed, and refuses the late end of its attempt but counts its tokens', async () => {
+    const ctx = await hostWithHelper()
+    await ctx.flywheelStoreJobs.enqueue([evaluate(1)], MORNING)
+    const now = MORNING + TWO_DAYS_MS + 1
+    const claim = await mustClaim(ctx, { now: now - 120_000 })
+
+    const abandoned = await ctx.flywheelStoreJobs.abandon({ createdBefore: now - TWO_DAYS_MS, now })
+    const lateEnd = await ctx.flywheelStoreJobs.finish(claim, { status: 'done', now: now + 1000, durationMs: 121_000, usedTokens: 4000 })
+
+    expect(abandoned).toBe(1)
+    expect(lateEnd).toBe(false)
+    expect((await ctx.flywheelStoreJobs.list({ limit: 10 })).jobs).toMatchObject([{ status: 'failed', errorCode: 'expired', endedAt: now, attempts: 1, usedTokens: 4000 }])
+    expect((await ctx.flywheelStoreAgents.list(now + 1000))[0]?.usedTokensToday).toBe(4000)
+  })
+
+  test('leaves a job created at the cut-off or later, and every job that already ended', async () => {
+    const ctx = await hostWithHelper()
+    await ctx.flywheelStoreJobs.enqueue([evaluate(1)], MORNING)
+    await ctx.flywheelStoreJobs.finish(await mustClaim(ctx), { status: 'cancelled', now: MORNING + 1000, durationMs: 1000, usedTokens: 0, errorCode: 'turn_missing' })
+    await ctx.flywheelStoreJobs.enqueue([evaluate(2)], MORNING + 5000)
+    const now = MORNING + TWO_DAYS_MS + 5000
+
+    const abandoned = await ctx.flywheelStoreJobs.abandon({ createdBefore: now - TWO_DAYS_MS, now })
+
+    expect(abandoned).toBe(0)
+    expect((await ctx.flywheelStoreJobs.list({ limit: 10 })).jobs).toMatchObject([
+      { target: evaluate(2), status: 'queued' },
+      { target: evaluate(1), status: 'cancelled', errorCode: 'turn_missing', endedAt: MORNING + 1000 },
+    ])
   })
 })
 

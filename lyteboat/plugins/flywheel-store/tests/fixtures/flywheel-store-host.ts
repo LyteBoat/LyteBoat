@@ -40,7 +40,7 @@ export async function mountFlywheelStore(file: string, storeConfig: FlywheelStor
 }
 
 /**
- * Run one statement on the flywheel's tables, for a state no service method of this change writes.
+ * Run one statement on the flywheel's tables, for a state no service method writes.
  * @param ctx - a host whose store is available.
  * @param statement - the statement.
  */

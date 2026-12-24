@@ -76,10 +76,12 @@ export interface FlywheelStore {
    * capability its new demand is counted under, the prior capability and the
    * clarification outcome of this turn and of the session's judged turns
    * around it, and, under a claim, the job's end with the judging's token use
-   * settled against the agent's budget.
+   * settled against the agent's budget. Of two judgings of one turn the one
+   * written later stays, whichever was made later.
    * @param record - the turn and its judging.
    * @param write - the lease, the time, and the attempt's duration.
    * @returns false, with nothing written but the tokens the judging used, when the claim's fence is no longer the job's.
+   * @throws with nothing written, when a value of the turn or its judging is longer than its column holds.
    */
   recordEvaluation(record: FlywheelEvaluationRecord, write: FlywheelEvaluationWrite): Promise<boolean>
   /**

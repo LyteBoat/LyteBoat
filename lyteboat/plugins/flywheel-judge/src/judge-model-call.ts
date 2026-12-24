@@ -25,10 +25,13 @@ type FlywheelJudgeModelCall = {
   signal: AbortSignal
 }
 
+/** How a failed call is classed: the judge's code for it, and whether another try later can end otherwise. */
+type FlywheelJudgeModelFailure = { code: Exclude<FlywheelJudgeFailure['code'], 'invalid_output'>; retryable: boolean }
+
 /** What a call came back with; `cutOff` marks an answer that stopped at `maxTokens`. */
 type FlywheelJudgeModelAnswer =
   | { kind: 'answer'; text: string; cutOff: boolean; usedTokens: number }
-  | { kind: 'failed'; code: Exclude<FlywheelJudgeFailure['code'], 'invalid_output'>; message: string; usedTokens: number }
+  | (FlywheelJudgeModelFailure & { kind: 'failed'; message: string; usedTokens: number })
 
 /** dsh failure codes that say no provider answers for this model as configured; another try changes nothing. */
 const MODEL_UNAVAILABLE_CODES: ReadonlySet<string> = new Set<BuiltinLlmFailureCode>([
@@ -37,23 +40,30 @@ const MODEL_UNAVAILABLE_CODES: ReadonlySet<string> = new Set<BuiltinLlmFailureCo
 
 const RATE_LIMIT_CODE: BuiltinLlmFailureCode = 'RATE_LIMIT'
 
-const HTTP_TOO_MANY_REQUESTS = 429
+/**
+ * The dsh failure codes, beside the rate limit, that another try can get past:
+ * the provider or the connection failed, not the request. Every other code
+ * (the context window, a refusal, an invalid request, a spent quota, an
+ * unclassified HTTP status) fails the same way on every try.
+ */
+const TRANSIENT_CODES: ReadonlySet<string> = new Set<BuiltinLlmFailureCode>(['EMPTY_RESPONSE', 'SERVER', 'TIMEOUT', 'TRANSPORT', 'STREAM_CLOSED', 'MALFORMED_RESPONSE'])
 
 function usedTokensOf(usage: TokenUsage | undefined): number {
   if (usage === undefined) return 0
   return usage.totalTokens ?? usage.inputTokens + usage.outputTokens + (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0)
 }
 
-function failureCodeOf(failure: Pick<LlmFailure, 'code' | 'status'>): 'rate_limited' | 'model_unavailable' | 'provider_error' {
-  if (failure.code === RATE_LIMIT_CODE || failure.status === HTTP_TOO_MANY_REQUESTS) return 'rate_limited'
-  return MODEL_UNAVAILABLE_CODES.has(failure.code) ? 'model_unavailable' : 'provider_error'
+function modelFailureOf(failure: Pick<LlmFailure, 'code'>): FlywheelJudgeModelFailure {
+  if (failure.code === RATE_LIMIT_CODE) return { code: 'rate_limited', retryable: true }
+  if (MODEL_UNAVAILABLE_CODES.has(failure.code)) return { code: 'model_unavailable', retryable: false }
+  return { code: 'provider_error', retryable: TRANSIENT_CODES.has(failure.code) }
 }
 
 /**
  * Send one prompt and collect the answer.
  * @param llm - dsh's `llm` service.
  * @param call - the model, the prompt, and the limits.
- * @returns the answer's text and token use, or the failure's code and what the attempt still cost.
+ * @returns the answer's text and token use, or the failure's code, whether it is worth another try, and what the attempt still cost.
  */
 export async function callFlywheelJudgeModel(llm: Context['llm'], call: FlywheelJudgeModelCall): Promise<FlywheelJudgeModelAnswer> {
   const timeout = AbortSignal.timeout(call.timeoutMs)
@@ -78,10 +88,10 @@ export async function callFlywheelJudgeModel(llm: Context['llm'], call: Flywheel
   const usedTokens = usedTokensOf(assembler.usage)
   const finish = assembler.finish
   const failure = finish.kind === 'error' || finish.kind === 'aborted' ? finish.failure : undefined
-  if (call.signal.aborted) return { kind: 'failed', code: 'aborted', message: 'the judging was aborted', usedTokens }
-  if (timeout.aborted) return { kind: 'failed', code: 'provider_error', message: `the model did not answer within ${call.timeoutMs} ms`, usedTokens }
-  if (failure !== undefined) return { kind: 'failed', code: failureCodeOf(failure), message: `${failure.code}: ${failure.message}`, usedTokens }
-  if (thrown !== undefined) return { kind: 'failed', code: 'provider_error', message: thrown.message, usedTokens }
+  if (call.signal.aborted) return { kind: 'failed', code: 'aborted', retryable: false, message: 'the judging was aborted', usedTokens }
+  if (timeout.aborted) return { kind: 'failed', code: 'provider_error', retryable: true, message: `the model did not answer within ${call.timeoutMs} ms`, usedTokens }
+  if (failure !== undefined) return { kind: 'failed', ...modelFailureOf(failure), message: `${failure.code}: ${failure.message}`, usedTokens }
+  if (thrown !== undefined) return { kind: 'failed', code: 'provider_error', retryable: false, message: thrown.message, usedTokens }
   const text = assembler.blocks().filter(block => block.type === 'text').map(block => block.text).join('')
   return { kind: 'answer', text, cutOff: finish.kind === 'max-tokens', usedTokens }
 }

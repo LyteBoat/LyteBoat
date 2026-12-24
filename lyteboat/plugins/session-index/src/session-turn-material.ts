@@ -5,17 +5,20 @@
  * the entry's on the timeline; each change of the active skill, by the rule of
  * the `lyteboatActiveSkill` projection (a skill-invocation message, or a
  * `skill` tool call that succeeded), at the event that made it; and each card
- * the log holds, at the event it rides on (`tool/result.meta.lyteboat.cards`,
+ * the turn showed, at the event it rides on (`tool/result.meta.lyteboat.cards`,
  * or an admission reply's `source.lyteboatRequest.intake.cards` on the human
- * message), with the text a person reads on it. A card is listed whether or
- * not the answer placed it. A turn's events are those from its `turn/start`
- * through its `turn/end`. Nothing is cut to a length.
+ * message), with the text a person reads on it. A card the log holds is listed
+ * only when the turn showed it, by the rule `@lyteboat/a2ui` lays a turn out
+ * with: an `immediate` card always; any other where a later answer of the turn
+ * wrote its area's marker; and a `deferred` card no answer placed when the
+ * turn's `turn/end` reason is `completed`. A turn's events are those from its
+ * `turn/start` through its `turn/end`. Nothing is cut to a length.
  * @module @lyteboat/session-index/session-turn-material
  */
 
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-skill'
-import { lyteboatRequestSchema, lyteboatResultMetaSchema, type LyteboatRequest, type LyteboatResultCard, type LyteboatTurnOutcome } from '@lyteboat/contracts'
+import { LYTEBOAT_CARD_MARKER_SOURCE, lyteboatRequestSchema, lyteboatResultMetaSchema, type LyteboatRequest, type LyteboatResultCard, type LyteboatTurnOutcome } from '@lyteboat/contracts'
 import type { FlywheelTurnExchange, FlywheelTurnItem, FlywheelTurnMaterial, FlywheelTurnRef } from '@lyteboat/contracts/flywheel'
 import type { StudioTimelineItem } from '@lyteboat/contracts/studio'
 import { cardVisibleTextOf } from './card-visible-text.ts'
@@ -33,6 +36,23 @@ interface SessionTurnLog {
 
 type SessionSkillChange = { seq: number; skill: string }
 type SessionCardItem = Extract<FlywheelTurnItem, { kind: 'card' }>
+type SessionAnswerItem = Extract<FlywheelTurnItem, { kind: 'assistant' }>
+
+const ANSWER_CARD_MARKER = new RegExp(LYTEBOAT_CARD_MARKER_SOURCE, 'gu')
+
+/**
+ * Whether a turn showed a card it prepared.
+ * @param card - the card.
+ * @param preparedAtSeq - the seq of the event the card rides on.
+ * @param answers - the turn's answers with text.
+ * @param turnCompleted - whether the turn's `turn/end` reason is `completed`.
+ */
+function isCardShownInTurn(card: LyteboatResultCard, preparedAtSeq: number, answers: readonly SessionAnswerItem[], turnCompleted: boolean): boolean {
+  if (card.emission === 'immediate') return true
+  // A marker places only the cards prepared before it is written.
+  const isPlaced = answers.some(answer => answer.seq > preparedAtSeq && Array.from(answer.text.matchAll(ANSWER_CARD_MARKER), marker => marker[1]).includes(card.area))
+  return isPlaced || (card.emission === 'deferred' && turnCompleted)
+}
 
 /** The cards one event carries, each with what it rides on; an envelope that fails its schema carries none, as its owner refuses it. */
 function cardsOfEvent(event: SessionEvent): { callId: string; cards: readonly LyteboatResultCard[] } | undefined {
@@ -87,9 +107,13 @@ function turnItemsOf(log: SessionTurnLog, skillChanges: readonly SessionSkillCha
     }
   }
   for (const change of skillChanges.filter(isInTurn)) items.push({ kind: 'skill', ...change })
+  const answers = items.filter((item): item is SessionAnswerItem => item.kind === 'assistant')
+  // A `turn/end` reason `completed` folds to one of these two kinds (`LYTEBOAT_TURN_OUTCOME_KIND_OF_REASON`).
+  const turnCompleted = turn.kind === 'completed' || turn.kind === 'rejected'
   for (const event of log.events.filter(isInTurn)) {
     const carried = cardsOfEvent(event)
-    for (const card of carried?.cards ?? []) items.push({ kind: 'card', seq: event.seq, callId: carried?.callId ?? '', area: card.area, text: cardVisibleTextOf(card.payload) })
+    const shownCards = (carried?.cards ?? []).filter(card => isCardShownInTurn(card, event.seq, answers, turnCompleted))
+    for (const card of shownCards) items.push({ kind: 'card', seq: event.seq, callId: carried?.callId ?? '', area: card.area, text: cardVisibleTextOf(card.payload) })
   }
   return items.sort((a, b) => a.seq - b.seq)
 }

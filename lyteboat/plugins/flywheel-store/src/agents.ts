@@ -10,6 +10,7 @@ import { z } from 'zod'
 import { FLYWHEEL_RATE_TIERS } from '@lyteboat/contracts/flywheel'
 import type { FlywheelAgentState, FlywheelCapability, FlywheelRateTier } from '@lyteboat/contracts/flywheel'
 import { flywheelCapabilityOf, readFlywheelCapabilityRows } from './capability-rows.ts'
+import { assertFlywheelTextFits } from './flywheel-column-lengths.ts'
 import { recordedFlywheelTimeZone, type FlywheelDatabase } from './flywheel-database.ts'
 import type { FlywheelAgentsTable, FlywheelTables } from './flywheel-tables.ts'
 import { sharedFlywheelDatabase } from './shared-flywheel-database.ts'
@@ -50,9 +51,14 @@ export interface FlywheelStoreAgents {
    * is disabled, never removed.
    * @param agent - the agent, its skills, and whether it can be scored.
    * @returns the agent's state.
+   * @throws when an id, a name, or the reason is longer than its column holds.
    */
   sync(agent: FlywheelAgentSync): Promise<FlywheelAgentState>
   /**
+   * Change an agent's scoring. Enabling an agent that was disabled starts its
+   * scoring anew: `startedAt` and `scannedTo` move to the time of the call,
+   * so no turn that started while it was disabled, or before, is scored.
+   * Pausing and resuming move neither.
    * @param agentId - the agent.
    * @param update - what to change.
    * @returns its state, or undefined for an agent the store does not know.
@@ -117,6 +123,7 @@ export default class FlywheelStoreAgentsService extends Service implements Flywh
     return this.database.handle().transaction().execute(async (trx) => {
       const recorded = await recordedFlywheelTimeZone(trx)
       if (recorded !== undefined && recorded !== timeZone) throw new Error(`lyteboat flywheel store: the database cuts days in ${recorded}, and this process is configured for ${timeZone}`)
+      assertFlywheelTextFits('flywheel_agents', { agent_id: agentId, blocked_reason: agent.blockedReason ?? null, time_zone: timeZone })
       const known = await trx.selectFrom('flywheel_agents').select('agent_id').where('agent_id', '=', agentId).executeTakeFirst()
       if (known === undefined) {
         await trx.insertInto('flywheel_agents').values({
@@ -141,9 +148,10 @@ export default class FlywheelStoreAgentsService extends Service implements Flywh
         ...(update.paused === undefined ? {} : { paused: update.paused ? 1 : 0 }),
         ...(update.rateTier === undefined ? {} : { rate_tier: update.rateTier }),
       }
-      const known = await trx.selectFrom('flywheel_agents').select('agent_id').where('agent_id', '=', agentId).executeTakeFirst()
+      const known = await trx.selectFrom('flywheel_agents').select(['enabled', 'scanned_to']).where('agent_id', '=', agentId).executeTakeFirst()
       if (known === undefined) return undefined
-      await trx.updateTable('flywheel_agents').set({ ...changes, updated_at: now }).where('agent_id', '=', agentId).execute()
+      const restart = update.enabled === true && known.enabled === 0 ? { started_at: now, scanned_to: Math.max(known.scanned_to, now) } : {}
+      await trx.updateTable('flywheel_agents').set({ ...changes, ...restart, updated_at: now }).where('agent_id', '=', agentId).execute()
       return this.state(trx, agentId, now)
     })
   }
@@ -173,6 +181,7 @@ export default class FlywheelStoreAgentsService extends Service implements Flywh
         skill: skill.skill ?? null, name: skill.name, description: skill.description,
         merged_into: null, created_at: now, updated_at: now,
       }
+      assertFlywheelTextFits('flywheel_capabilities', row)
       await this.database.datasource.upsert(trx, { table: 'flywheel_capabilities', row, key: ['agent_id', 'capability_id'], update: ['kind', 'enabled', 'skill', 'name', 'description', 'updated_at'] })
     }
     let left = trx.updateTable('flywheel_capabilities').set({ enabled: 0, updated_at: now }).where('agent_id', '=', agentId).where('kind', '=', 'built').where('enabled', '=', 1)

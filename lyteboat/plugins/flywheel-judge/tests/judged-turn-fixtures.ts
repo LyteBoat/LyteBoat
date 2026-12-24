@@ -3,15 +3,21 @@
  * log would hand it over, the agent's capabilities, and the JSON a scripted
  * model answers with.
  */
+import { FLYWHEEL_GENERAL_CAPABILITY } from '@lyteboat/contracts/flywheel'
 import type { FlywheelCapability, FlywheelTurnMaterial } from '@lyteboat/contracts/flywheel'
 
 export const JUDGE_MODEL = { provider: 'mock', model: 'judge-1' }
 
 export const ROOM_BOOKING = '会议室预订'
 
+/** The general capability as a caller hands it over beside the agent's skills. */
+export const GENERAL_CAPABILITY: FlywheelCapability = { agentId: 'helpdesk', ...FLYWHEEL_GENERAL_CAPABILITY, kind: 'built', enabled: true }
+
+export const GENERAL_ANSWER = FLYWHEEL_GENERAL_CAPABILITY.name
+
 export const CAPABILITIES: FlywheelCapability[] = [
   { agentId: 'helpdesk', capabilityId: 'cap-room', kind: 'built', skill: 'room-booking', name: ROOM_BOOKING, description: '查询并预订会议室', enabled: true },
-  { agentId: 'helpdesk', capabilityId: 'cap-general', kind: 'built', name: '通用回答', description: '没有专属能力时的一般答复', enabled: true },
+  GENERAL_CAPABILITY,
   { agentId: 'helpdesk', capabilityId: 'cap-retired', kind: 'built', skill: 'desk-booking', name: '工位预订', description: '已下线', enabled: false },
   { agentId: 'helpdesk', capabilityId: 'cand-repair', kind: 'candidate', name: '设备报修', description: '报修办公设备', enabled: true },
 ]

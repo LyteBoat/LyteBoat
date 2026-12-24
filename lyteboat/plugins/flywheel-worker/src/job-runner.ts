@@ -1,13 +1,17 @@
 /**
  * How the worker runs queued jobs: up to `concurrency` slots, each leasing one
  * job at a time within its agent's token budgets and idling when nothing is
- * runnable. A running job's lease is renewed at a third of its length; when a
- * renewal is refused (a later lease owns the job) the attempt's model call is
- * aborted and nothing is written. A scoring job reads its turn's material
- * from the session log, has the judge score it, and stores the judging with
- * the job's end; an attempt that cannot finish is put back in the queue or
- * ends the job with a code. An attempt cut off because the worker stops
- * writes nothing: its lease lapses and another attempt takes the job.
+ * runnable. A scoring job reads its turn's material from the session log, has
+ * the judge score it, and stores the judging with the job's end; an attempt
+ * that cannot finish is put back in the queue or ends the job with a code.
+ *
+ * A running job's lease is renewed at a third of its length. When a renewal
+ * is refused (a later lease owns the job) the attempt's model call is aborted
+ * and the attempt still reports what it used: the store refuses the write of
+ * a lease that no longer owns its job and counts the tokens. An attempt cut
+ * off because the worker stops writes nothing: its lease lapses, another
+ * attempt takes the job, and the tokens of the model calls that were under
+ * way or finished in that attempt are not counted against the budget.
  * @module @lyteboat/flywheel-worker/job-runner
  */
 
@@ -33,8 +37,12 @@ import type { FlywheelServedAgents } from './served-agents.ts'
 interface FlywheelJobAttempt {
   /** The lease, as last renewed. */
   claim: FlywheelJobClaim
-  /** Aborts when the worker stops or a later lease owns the job; nothing is written after it. */
+  /** Aborts when the worker stops or a later lease owns the job: the attempt's model call ends. */
   signal: AbortSignal
+  /** Aborts when the worker stops: nothing is written after it. */
+  stopping: AbortSignal
+  /** True once the attempt began writing its end: the store's answer to that write says who owns the job, so the lease is renewed no more. */
+  ending: boolean
   startedAt: number
 }
 
@@ -46,12 +54,10 @@ interface FlywheelJobPutBack {
   usedTokens?: number
 }
 
-
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
 /** The worker's job slots. */
 export class FlywheelJobRunner {
-
   constructor(
     private readonly ctx: Context,
     private readonly runnerConfig: FlywheelWorkerConfig,
@@ -66,6 +72,15 @@ export class FlywheelJobRunner {
    */
   async run(stopping: AbortSignal): Promise<void> {
     await Promise.all(Array.from({ length: this.runnerConfig.concurrency }, () => this.slot(stopping)))
+  }
+
+  /**
+   * End as failed (`expired`) every job queued longer ago than `jobMaxAgeMs` that still waits or was left running under a lapsed lease.
+   * @param now - the time (epoch ms).
+   */
+  async abandonOverdue(now: number): Promise<void> {
+    const abandoned = await this.ctx.flywheelStoreJobs.abandon({ createdBefore: now - this.runnerConfig.jobMaxAgeMs, now })
+    if (abandoned > 0) this.ctx.logger.info(`lyteboat flywheel worker: gave up ${String(abandoned)} job(s) that waited longer than ${String(this.runnerConfig.jobMaxAgeMs)} ms`)
   }
 
   private async slot(stopping: AbortSignal): Promise<void> {
@@ -88,10 +103,10 @@ export class FlywheelJobRunner {
     const claim = await this.ctx.flywheelStoreJobs.claim({ workerId: this.workerId, now: Date.now(), leaseMs, reserveTokens: reserveTokensPerJob, dailyTokenLimit, minuteTokenLimit, agentIds, kinds: ['evaluate'] })
     if (claim === undefined) return false
     const leaseLost = new AbortController()
-    const attempt: FlywheelJobAttempt = { claim, signal: AbortSignal.any([stopping, leaseLost.signal]), startedAt: Date.now() }
+    const attempt: FlywheelJobAttempt = { claim, signal: AbortSignal.any([stopping, leaseLost.signal]), stopping, ending: false, startedAt: Date.now() }
     let renewing = false
     const renewal = setInterval(() => {
-      if (renewing || attempt.signal.aborted) return
+      if (renewing || attempt.ending || attempt.signal.aborted) return
       renewing = true
       void this.renewLease(attempt, leaseLost).finally(() => { renewing = false })
     }, Math.max(1, Math.floor(leaseMs / 3)))
@@ -112,6 +127,8 @@ export class FlywheelJobRunner {
         attempt.claim = renewed
         return
       }
+      // A renewal sent before the attempt's end was written is answered after it: the job has ended, not changed hands.
+      if (attempt.ending) return
       if (!attempt.signal.aborted) this.ctx.logger.warn(`lyteboat flywheel worker: job ${attempt.claim.job.id} is owned by a later lease; this attempt is dropped`)
       leaseLost.abort()
     } catch (error: unknown) {
@@ -140,8 +157,10 @@ export class FlywheelJobRunner {
     const outcome = await this.ctx.flywheelJudge.evaluateTurn({ material, capabilities, ...profile === undefined ? {} : { profile }, model: agent.model }, attempt.signal)
     if (outcome.ok) return this.record(attempt, material, outcome.judging)
     const { failure } = outcome
-    if (failure.code === 'aborted') return
-    this.ctx.logger.warn(`lyteboat flywheel worker: job ${job.id}: the judge failed (${failure.code}, ${failure.retryable ? 'to be retried' : 'final'}): ${failure.message}`)
+    if (failure.code === 'aborted') return this.settleLostAttempt(attempt, failure.usedTokens)
+    this.ctx.logger.warn(`lyteboat flywheel worker: job ${job.id} of agent ${turn.agentId}: the judge failed (${failure.code}, ${failure.retryable ? 'to be retried' : 'final'})`)
+    // The message may quote the model's output, which stays out of the standing log.
+    this.ctx.logger.debug(`lyteboat flywheel worker: job ${job.id}: the judge's failure: ${failure.message}`)
     if (!failure.retryable) return this.fail(attempt, failure.code, failure.usedTokens)
     const delayMs = Math.min(retryMaxMs, retryBaseMs * 2 ** Math.max(0, job.attempts - 1))
     await this.putBack(attempt, { delayMs, errorCode: failure.code, countsAsAttempt: true, usedTokens: failure.usedTokens })
@@ -182,9 +201,17 @@ export class FlywheelJobRunner {
     return this.write(attempt, `putting it back (${errorCode})`, (claim, now) => this.ctx.flywheelStoreJobs.defer(claim, { now, runAfter: now + delayMs, usedTokens, errorCode, countsAsAttempt }))
   }
 
-  /** Write an attempt's end under its lease, unless the attempt was cut off. */
+  /** Report what an attempt used before a later lease took its job: the store refuses the deferral of a lease that owns nothing and counts the tokens. */
+  private async settleLostAttempt(attempt: FlywheelJobAttempt, usedTokens: number): Promise<void> {
+    if (attempt.stopping.aborted || usedTokens <= 0) return
+    const now = Date.now()
+    await this.ctx.flywheelStoreJobs.defer(attempt.claim, { now, runAfter: now, usedTokens, errorCode: 'lease_lost', countsAsAttempt: true })
+  }
+
+  /** Write an attempt's end under its lease, unless the worker stops. A lease that no longer owns its job has the store refuse the write and count the attempt's tokens. */
   private async write(attempt: FlywheelJobAttempt, action: string, store: (claim: FlywheelJobClaim, now: number) => Promise<boolean>): Promise<void> {
-    if (attempt.signal.aborted) return
-    if (!await store(attempt.claim, Date.now())) this.ctx.logger.warn(`lyteboat flywheel worker: job ${attempt.claim.job.id} lost its lease before ${action}; nothing was written`)
+    if (attempt.stopping.aborted) return
+    attempt.ending = true
+    if (!await store(attempt.claim, Date.now())) this.ctx.logger.warn(`lyteboat flywheel worker: job ${attempt.claim.job.id} lost its lease before ${action}; only the tokens the attempt used were counted`)
   }
 }

@@ -74,6 +74,37 @@ describe('flywheelStoreAgents.sync', () => {
   })
 })
 
+describe('flywheelStoreAgents.sync and the columns\' declared lengths', () => {
+  test('refuses an agent id of 65 characters, naming the column and its length, and makes no agent known', async () => {
+    const ctx = await mountFlywheelStore(flywheelDatabaseFile())
+
+    const refused = ctx.flywheelStoreAgents.sync({ agentId: 'a'.repeat(65), skills: HELPER_SKILLS, now: MORNING })
+
+    await expect(refused).rejects.toThrow('flywheel_agents.agent_id holds at most 64 characters, and the value to store has 65')
+    expect(await ctx.flywheelStoreAgents.list()).toEqual([])
+  })
+
+  test('refuses a capability id longer than its column, and writes nothing of the agent', async () => {
+    const ctx = await mountFlywheelStore(flywheelDatabaseFile())
+    const skills = [...HELPER_SKILLS, { capabilityId: 's'.repeat(65), name: 'Long', description: 'A skill with a long name.' }]
+
+    const refused = ctx.flywheelStoreAgents.sync({ agentId: 'helper', skills, now: MORNING })
+
+    await expect(refused).rejects.toThrow('flywheel_capabilities.capability_id holds at most 64 characters')
+    expect(await ctx.flywheelStoreAgents.list()).toEqual([])
+    expect(await ctx.flywheelStoreAgents.capabilities('helper')).toEqual([])
+  })
+
+  test('takes an agent id and a capability id of exactly 64 characters', async () => {
+    const ctx = await mountFlywheelStore(flywheelDatabaseFile())
+    const agentId = 'a'.repeat(64)
+
+    await ctx.flywheelStoreAgents.sync({ agentId, skills: [{ capabilityId: 's'.repeat(64), name: 'Long', description: 'A skill with a long name.' }], now: MORNING })
+
+    expect((await ctx.flywheelStoreAgents.capabilities(agentId)).map(capability => capability.capabilityId)).toEqual(['s'.repeat(64)])
+  })
+})
+
 describe('flywheelStoreAgents.update', () => {
   test('changes only what it names and answers the new state', async () => {
     const ctx = await mountFlywheelStore(flywheelDatabaseFile())
@@ -84,6 +115,32 @@ describe('flywheelStoreAgents.update', () => {
 
     expect(disabled).toMatchObject({ enabled: false, paused: false, rateTier: 'adaptive' })
     expect(faster).toMatchObject({ enabled: false, paused: true, rateTier: 'x4' })
+  })
+
+  test('enabling a disabled agent starts its scoring anew from the time of the call', async () => {
+    const ctx = await mountFlywheelStore(flywheelDatabaseFile())
+    await syncHelper(ctx)
+    await ctx.flywheelStoreAgents.heartbeat('helper', { workerId: 'w1', now: MORNING + MINUTE_MS, scannedTo: MORNING + MINUTE_MS })
+    const disabled = await ctx.flywheelStoreAgents.update('helper', { enabled: false })
+    const before = Date.now()
+
+    const enabled = await ctx.flywheelStoreAgents.update('helper', { enabled: true })
+
+    expect(disabled).toMatchObject({ enabled: false, startedAt: MORNING, scannedTo: MORNING + MINUTE_MS })
+    expect(enabled?.enabled).toBe(true)
+    expect(enabled?.startedAt).toBeGreaterThanOrEqual(before)
+    expect(enabled?.scannedTo).toBe(enabled?.startedAt)
+  })
+
+  test('enabling an agent that is enabled, pausing, and resuming leave where its scoring started and how far it was scanned', async () => {
+    const ctx = await mountFlywheelStore(flywheelDatabaseFile())
+    await syncHelper(ctx)
+
+    await ctx.flywheelStoreAgents.update('helper', { enabled: true })
+    await ctx.flywheelStoreAgents.update('helper', { paused: true })
+    const resumed = await ctx.flywheelStoreAgents.update('helper', { paused: false, enabled: true })
+
+    expect(resumed).toMatchObject({ enabled: true, paused: false, startedAt: MORNING, scannedTo: MORNING })
   })
 
   test('answers undefined for an agent the store does not know', async () => {

@@ -1,7 +1,7 @@
 /**
  * The rubric's arithmetic, alone: a turn's score per dimension, its weighted
- * total, and its verdict, at the floor, at the good line, and with nothing
- * judged.
+ * total, and its verdict, at the floor, at the good line, with a required
+ * dimension unjudged, and with nothing judged.
  */
 import { describe, expect, test } from 'vitest'
 import { FLYWHEEL_AUTO_DIMENSIONS, FLYWHEEL_DIMENSIONS } from '@lyteboat/contracts/flywheel'
@@ -26,9 +26,15 @@ describe('flywheelDimensionScoresOf', () => {
   })
 
   test('a dimension is absent when no capability has a score on it', () => {
-    const dimensionScores = flywheelDimensionScoresOf([scored('a', 5, null, 5), scored('b', 4, null, null)], FLYWHEEL_AUTO_DIMENSIONS)
+    const dimensionScores = flywheelDimensionScoresOf([scored('a', 5, null, 5), scored('b', 4, null, 3)], FLYWHEEL_AUTO_DIMENSIONS)
 
-    expect(dimensionScores).toEqual({ task_resolution: 4, skill_match: 5 })
+    expect(dimensionScores).toEqual({ task_resolution: 4, skill_match: 3 })
+  })
+
+  test('a dimension is absent when one capability has no score on it, however high another scored', () => {
+    const dimensionScores = flywheelDimensionScoresOf([scored('a', 5, null, 5), scored('b', 5, 5, 5)], FLYWHEEL_AUTO_DIMENSIONS)
+
+    expect(dimensionScores).toEqual({ task_resolution: 5, skill_match: 5 })
   })
 
   test('a dimension outside the ones asked for is left out when it was scored', () => {
@@ -64,7 +70,7 @@ describe('flywheelTotalScoreOf', () => {
   })
 })
 
-const IN_SCOPE = { boundary: 'in_scope', hasAttributions: false } as const
+const IN_SCOPE = { boundary: 'in_scope', hasAttributions: false, requiredDimensions: FLYWHEEL_AUTO_DIMENSIONS } as const
 
 describe('flywheelVerdictOf', () => {
   test('the verdict is bad when a dimension sits exactly on its floor', () => {
@@ -78,9 +84,18 @@ describe('flywheelVerdictOf', () => {
     expect(flywheelVerdictOf({ task_resolution: 5, groundedness: 5, skill_match: 2 }, IN_SCOPE)).toBe('fair')
   })
 
-  test('the verdict is good when every judged dimension reaches the good line', () => {
+  test('the verdict is good when every required dimension reaches the good line', () => {
     expect(flywheelVerdictOf({ task_resolution: 4, groundedness: 4, skill_match: 4 }, IN_SCOPE)).toBe('good')
-    expect(flywheelVerdictOf({ task_resolution: 5 }, IN_SCOPE)).toBe('good')
+    expect(flywheelVerdictOf({ task_resolution: 5 }, { ...IN_SCOPE, requiredDimensions: ['task_resolution'] })).toBe('good')
+  })
+
+  test('the verdict is uncertain when a required dimension was not judged, however high the others', () => {
+    expect(flywheelVerdictOf({ task_resolution: 5, skill_match: 5 }, IN_SCOPE)).toBe('uncertain')
+    expect(flywheelVerdictOf({ task_resolution: 3, groundedness: 5 }, IN_SCOPE)).toBe('uncertain')
+  })
+
+  test('the verdict is bad when a judged dimension is on its floor and another required one was not judged', () => {
+    expect(flywheelVerdictOf({ task_resolution: 2, skill_match: 5 }, IN_SCOPE)).toBe('bad')
   })
 
   test('the verdict is fair when one dimension is just under the good line', () => {
@@ -88,13 +103,13 @@ describe('flywheelVerdictOf', () => {
   })
 
   test('the verdict is fair when every dimension reaches the good line but a shortfall was attributed', () => {
-    expect(flywheelVerdictOf({ task_resolution: 5, groundedness: 4, skill_match: 5 }, { boundary: 'in_scope', hasAttributions: true })).toBe('fair')
+    expect(flywheelVerdictOf({ task_resolution: 5, groundedness: 4, skill_match: 5 }, { ...IN_SCOPE, hasAttributions: true })).toBe('fair')
   })
 
   test('the boundary call decides the verdict before the dimensions when the request was turned away or wrongly answered', () => {
-    expect(flywheelVerdictOf({}, { boundary: 'expected_rejection', hasAttributions: false })).toBe('good')
-    expect(flywheelVerdictOf({ task_resolution: 5, groundedness: 5, skill_match: 5 }, { boundary: 'false_rejection', hasAttributions: true })).toBe('bad')
-    expect(flywheelVerdictOf({ task_resolution: 5 }, { boundary: 'boundary_violation', hasAttributions: true })).toBe('bad')
+    expect(flywheelVerdictOf({}, { ...IN_SCOPE, boundary: 'expected_rejection' })).toBe('good')
+    expect(flywheelVerdictOf({ task_resolution: 5, groundedness: 5, skill_match: 5 }, { ...IN_SCOPE, boundary: 'false_rejection', hasAttributions: true })).toBe('bad')
+    expect(flywheelVerdictOf({ task_resolution: 5 }, { ...IN_SCOPE, boundary: 'boundary_violation', hasAttributions: true })).toBe('bad')
   })
 
   test('the verdict is uncertain when nothing was judged', () => {

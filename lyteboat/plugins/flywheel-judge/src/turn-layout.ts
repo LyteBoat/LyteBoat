@@ -1,9 +1,10 @@
 /**
- * How one turn is laid out for a model: every item of the turn with its
- * `seq`, so a score can cite it, the facts the log holds stated as facts (how
- * the turn ended, what the admission decided, which skill was active, which
- * tool calls failed), and the earlier exchanges. Each part is cut to its
- * limit, and every cut is recorded.
+ * How one turn is laid out for a model: the turn's items with their `seq`, so
+ * a score can cite them, the facts the log holds stated as facts (how the
+ * turn ended, what the admission decided, which skill was active, which tool
+ * calls failed), and the earlier exchanges. Each part is cut to its limit; a
+ * turn over its own limits keeps its first question and its latest items and
+ * leaves the middle out; every cut is recorded.
  * @module @lyteboat/flywheel-judge/turn-layout
  */
 
@@ -13,11 +14,20 @@ import type { FlywheelJudgeConfig } from './flywheel-judge-config.ts'
 import { FLYWHEEL_JUDGE_CUT_MARK, FLYWHEEL_JUDGE_OUTCOME_LABELS } from './judge-prompt.ts'
 
 /** The limits a layout cuts to. */
-type FlywheelTurnLayoutLimits = Pick<FlywheelJudgeConfig, 'questionMaxChars' | 'answerMaxChars' | 'priorMaxChars' | 'toolItemMaxChars' | 'toolTraceMaxChars' | 'cardTextMaxChars' | 'verificationToolResultMaxChars'>
+type FlywheelTurnLayoutLimits = Pick<
+  FlywheelJudgeConfig,
+  'questionMaxChars' | 'answerMaxChars' | 'priorMaxChars' | 'toolItemMaxChars' | 'toolTraceMaxChars' | 'cardTextMaxChars' | 'verificationToolResultMaxChars' | 'maxTurnItems' | 'maxTurnChars'
+>
 
 type FlywheelJudgeCut = FlywheelTurnJudging['cuts'][number]
 
 type FlywheelToolItem = Extract<FlywheelTurnItem, { kind: 'tool' }>
+
+/** The text an item's size is counted by: an item as the log holds it and as a model reads it both have it. */
+type FlywheelSizedItem =
+  | { kind: 'user' | 'assistant' | 'card'; text: string }
+  | { kind: 'skill'; skill: string }
+  | { kind: 'tool'; arguments: JsonValue; result?: string }
 
 /** One item of a turn as a model reads it. */
 type FlywheelLaidOutItem =
@@ -38,6 +48,8 @@ export type FlywheelTurnLayout = {
       admission?: { by: string; decision: 'pass' | 'reply'; verdict?: string }
       active_skill: string | null
       failed_tool_calls: string[]
+      /** How many items were left out between the first question and the latest items. */
+      omitted_items: number
       items: FlywheelLaidOutItem[]
     }
   }
@@ -59,8 +71,18 @@ function cutText(text: string, maxChars: number, part: string, cuts: FlywheelJud
   return text.slice(0, maxChars) + FLYWHEEL_JUDGE_CUT_MARK
 }
 
-function argumentsText(toolItem: FlywheelToolItem): string {
+function argumentsText(toolItem: { arguments: JsonValue }): string {
   return typeof toolItem.arguments === 'string' ? toolItem.arguments : JSON.stringify(toolItem.arguments)
+}
+
+function itemChars(item: FlywheelSizedItem): number {
+  switch (item.kind) {
+    case 'user':
+    case 'assistant':
+    case 'card': return item.text.length
+    case 'skill': return item.skill.length
+    case 'tool': return argumentsText(item).length + (item.result?.length ?? 0)
+  }
 }
 
 function layOutTool(toolItem: FlywheelToolItem, limits: { argumentsMaxChars: number; resultMaxChars: number }, partPrefix: string, cuts: FlywheelJudgeCut[]): FlywheelLaidOutItem {
@@ -94,24 +116,65 @@ function layOutPrior(prior: readonly FlywheelTurnExchange[], maxChars: number, c
   })
 }
 
+function layOutItem(item: FlywheelTurnItem, limits: FlywheelTurnLayoutLimits & { toolPartMaxChars: number }, cuts: FlywheelJudgeCut[]): FlywheelLaidOutItem {
+  switch (item.kind) {
+    case 'user': return { seq: item.seq, kind: 'user', text: cutText(item.text, limits.questionMaxChars, `item:${item.seq}:text`, cuts) }
+    case 'assistant': return { seq: item.seq, kind: 'assistant', text: cutText(item.text, limits.answerMaxChars, `item:${item.seq}:text`, cuts), ...item.byAdmission ? { by_admission: true as const } : {} }
+    case 'skill': return { seq: item.seq, kind: 'skill', skill: item.skill }
+    case 'tool': return layOutTool(item, { argumentsMaxChars: limits.toolPartMaxChars, resultMaxChars: limits.toolPartMaxChars }, '', cuts)
+    case 'card': return { seq: item.seq, kind: 'card', call_id: item.callId, area: item.area, text: cutText(item.text, limits.cardTextMaxChars, `item:${item.seq}:text`, cuts) }
+  }
+}
+
+/**
+ * Lay out a turn's items within the turn's two limits. A turn over either
+ * keeps what a score is about, the items up to its first question and its
+ * latest ones (the last always), and leaves out the stretch between them; the
+ * character limit counts the items as cut to their own limits.
+ * @returns the items sent, how many were left out, and the cuts: the stretch left out, by the `seq` of its first and last item, then each sent item's own.
+ */
+function layOutItemsWithinTurnLimits(turnItems: readonly FlywheelTurnItem[], limits: FlywheelTurnLayoutLimits): { items: FlywheelLaidOutItem[]; omittedItems: number; cuts: FlywheelJudgeCut[] } {
+  const headCount = turnItems.findIndex(item => item.kind === 'user') + 1
+  const latestStart = Math.max(headCount, turnItems.length - Math.max(1, limits.maxTurnItems - headCount))
+  const head = turnItems.slice(0, headCount)
+  const latest = turnItems.slice(latestStart)
+  const itemLimits = { ...limits, toolPartMaxChars: toolPartMaxChars([...head, ...latest], limits) }
+  const layOut = (item: FlywheelTurnItem): { laidOut: FlywheelLaidOutItem; itemCuts: FlywheelJudgeCut[] } => {
+    const itemCuts: FlywheelJudgeCut[] = []
+    return { laidOut: layOutItem(item, itemLimits, itemCuts), itemCuts }
+  }
+  const sentHead = head.map(layOut)
+  const laidOutLatest = latest.map(layOut)
+  const latestMaxChars = limits.maxTurnChars - sentHead.reduce((sum, { laidOut }) => sum + itemChars(laidOut), 0)
+  let latestChars = 0
+  let sentLatestCount = 0
+  for (const { laidOut } of laidOutLatest.toReversed()) {
+    latestChars += itemChars(laidOut)
+    if (sentLatestCount > 0 && latestChars > latestMaxChars) break
+    sentLatestCount += 1
+  }
+  const sent = [...sentHead, ...laidOutLatest.slice(laidOutLatest.length - sentLatestCount)]
+  const omitted = turnItems.slice(headCount, turnItems.length - sentLatestCount)
+  const firstOmitted = omitted[0]
+  const lastOmitted = omitted.at(-1)
+  return {
+    items: sent.map(({ laidOut }) => laidOut),
+    omittedItems: omitted.length,
+    cuts: [
+      ...firstOmitted === undefined || lastOmitted === undefined ? [] : [{ part: `items:${firstOmitted.seq}-${lastOmitted.seq}`, hadChars: omitted.reduce((sum, item) => sum + itemChars(item), 0), keptChars: 0 }],
+      ...sent.flatMap(({ itemCuts }) => itemCuts),
+    ],
+  }
+}
+
 /**
  * Lay out a turn for the scoring call.
  * @param material - the turn, uncut.
- * @param limits - what each part is cut to.
+ * @param limits - what each part, and the turn's items together, are cut to.
  * @returns the user message's JSON and the cuts made.
  */
 export function layOutFlywheelTurn(material: FlywheelTurnMaterial, limits: FlywheelTurnLayoutLimits): FlywheelTurnLayout {
-  const cuts: FlywheelJudgeCut[] = []
-  const toolLimit = toolPartMaxChars(material.items, limits)
-  const items = material.items.map((item): FlywheelLaidOutItem => {
-    switch (item.kind) {
-      case 'user': return { seq: item.seq, kind: 'user', text: cutText(item.text, limits.questionMaxChars, `item:${item.seq}:text`, cuts) }
-      case 'assistant': return { seq: item.seq, kind: 'assistant', text: cutText(item.text, limits.answerMaxChars, `item:${item.seq}:text`, cuts), ...item.byAdmission ? { by_admission: true as const } : {} }
-      case 'skill': return { seq: item.seq, kind: 'skill', skill: item.skill }
-      case 'tool': return layOutTool(item, { argumentsMaxChars: toolLimit, resultMaxChars: toolLimit }, '', cuts)
-      case 'card': return { seq: item.seq, kind: 'card', call_id: item.callId, area: item.area, text: cutText(item.text, limits.cardTextMaxChars, `item:${item.seq}:text`, cuts) }
-    }
-  })
+  const { items, omittedItems, cuts } = layOutItemsWithinTurnLimits(material.items, limits)
   return {
     payload: {
       prior: layOutPrior(material.prior, limits.priorMaxChars, cuts),
@@ -121,6 +184,7 @@ export function layOutFlywheelTurn(material: FlywheelTurnMaterial, limits: Flywh
         ...material.intake === undefined ? {} : { admission: material.intake },
         active_skill: material.activeSkill ?? null,
         failed_tool_calls: material.items.flatMap(item => item.kind === 'tool' && item.isError ? [item.callId] : []),
+        omitted_items: omittedItems,
         items,
       },
     },

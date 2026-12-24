@@ -1,24 +1,25 @@
 /**
  * An agent's token budget. Tokens an attempt used are counted on the agent's
  * row, for the day (in the agent's time zone) and for the minute they were
- * reported in. Tokens an attempt set aside are counted on its job while its
- * lease lasts, so a lease that lapses returns them by itself.
+ * reported in. The day and the minute on the row only move forward: a report
+ * stamped earlier than the row's counts toward the day and the minute the
+ * row is at, so it never resets them. Tokens an attempt set aside are counted
+ * on its job while its lease lasts, so a lease that lapses returns them by
+ * itself.
  * @module @lyteboat/flywheel-store/token-budget
  */
 
 import type { Kysely } from 'kysely'
-import type { FlywheelRateTier } from '@lyteboat/contracts/flywheel'
+import { FLYWHEEL_RATE_TIER_FACTORS, type FlywheelRateTier } from '@lyteboat/contracts/flywheel'
 import { flywheelDayOf, flywheelMinuteOf } from './flywheel-day.ts'
 import type { FlywheelAgentsTable, FlywheelTables } from './flywheel-tables.ts'
-
-const RATE_TIER_FACTORS: Readonly<Record<FlywheelRateTier, number>> = { adaptive: 1, x2: 2, x4: 4 }
 
 /**
  * @param rateTier - an agent's rate tier.
  * @returns what the per-minute limit is multiplied by; the daily limit never grows.
  */
 export function flywheelRateTierFactor(rateTier: FlywheelRateTier): number {
-  return RATE_TIER_FACTORS[rateTier]
+  return FLYWHEEL_RATE_TIER_FACTORS[rateTier]
 }
 
 type FlywheelAgentBudgetColumns = Pick<FlywheelAgentsTable, 'time_zone' | 'budget_day' | 'used_tokens' | 'budget_minute' | 'minute_used_tokens'>
@@ -64,13 +65,17 @@ export async function chargeFlywheelTokens(trx: Kysely<FlywheelTables>, agentId:
     .where('agent_id', '=', agentId)
     .executeTakeFirst()
   if (agent === undefined) return
-  const settled = flywheelSettledTokens(agent, now)
+  const day = flywheelDayOf(now, agent.time_zone)
+  const minute = flywheelMinuteOf(now)
+  // `YYYY-MM-DD` sorts as the days do, and the empty day of a row never charged sorts first.
+  const nextDay = day > agent.budget_day
+  const nextMinute = minute > agent.budget_minute
   await trx.updateTable('flywheel_agents')
     .set({
-      budget_day: flywheelDayOf(now, agent.time_zone),
-      used_tokens: settled.day + usedTokens,
-      budget_minute: flywheelMinuteOf(now),
-      minute_used_tokens: settled.minute + usedTokens,
+      budget_day: nextDay ? day : agent.budget_day,
+      used_tokens: (nextDay ? 0 : agent.used_tokens) + usedTokens,
+      budget_minute: nextMinute ? minute : agent.budget_minute,
+      minute_used_tokens: (nextMinute ? 0 : agent.minute_used_tokens) + usedTokens,
     })
     .where('agent_id', '=', agentId)
     .execute()

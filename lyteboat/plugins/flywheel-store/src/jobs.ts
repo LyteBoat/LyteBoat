@@ -9,8 +9,9 @@
 import { Context, Service } from '@deepseek-ai/cordis'
 import type { Kysely } from 'kysely'
 import { z } from 'zod'
-import { FLYWHEEL_RATE_TIERS } from '@lyteboat/contracts/flywheel'
+import { FLYWHEEL_JOB_EXPIRED_ERROR_CODE, FLYWHEEL_RATE_TIERS } from '@lyteboat/contracts/flywheel'
 import type { FlywheelJob, FlywheelJobClaim, FlywheelJobKind, FlywheelJobStatus, FlywheelJobTarget } from '@lyteboat/contracts/flywheel'
+import { assertFlywheelTextFits } from './flywheel-column-lengths.ts'
 import type { FlywheelDatabase } from './flywheel-database.ts'
 import type { FlywheelTables } from './flywheel-tables.ts'
 import { endFlywheelJobAttempt, flywheelJobOf, flywheelJobRow } from './job-rows.ts'
@@ -72,6 +73,7 @@ export interface FlywheelStoreJobs {
    * @param targets - what to work on.
    * @param now - the time; a new job may run at once.
    * @returns how many were queued.
+   * @throws with nothing queued, when a target's id is longer than its column holds.
    */
   enqueue(targets: FlywheelJobTarget[], now: number): Promise<number>
   /**
@@ -83,10 +85,14 @@ export interface FlywheelStoreJobs {
    */
   claim(request: FlywheelJobClaimRequest): Promise<FlywheelJobClaim | undefined>
   /**
+   * Extend a lease. A lease that lapsed is renewed too, as long as no later
+   * lease took the job: its reservation, which returned to the agent's budget
+   * when it lapsed, counts again, so the agent's reservations can exceed a
+   * limit by this one until the attempt ends.
    * @param claim - the lease.
    * @param now - the time.
    * @param leaseMs - how long it lasts from now.
-   * @returns the renewed lease, or undefined when a later lease owns the job.
+   * @returns the renewed lease, or undefined when a later lease owns the job or the job has ended.
    */
   renew(claim: FlywheelJobClaim, now: number, leaseMs: number): Promise<FlywheelJobClaim | undefined>
   /**
@@ -103,6 +109,15 @@ export interface FlywheelStoreJobs {
    * @returns false, with nothing written but the tokens the attempt used, when a later lease owns the job.
    */
   defer(claim: FlywheelJobClaim, deferral: FlywheelJobDeferral): Promise<boolean>
+  /**
+   * Give up, in one transaction, on every job created before `createdBefore`
+   * that is still queued, or running under a lease that lapsed: each ends
+   * `failed` with the error code {@link FLYWHEEL_JOB_EXPIRED_ERROR_CODE}. A
+   * job running under a live lease is left to its attempt.
+   * @param request - the creation time jobs must predate, and the time.
+   * @returns how many jobs were given up.
+   */
+  abandon(request: { createdBefore: number; now: number }): Promise<number>
   /**
    * @param query - which jobs.
    * @returns one page and the count of all that match.
@@ -160,7 +175,9 @@ export default class FlywheelStoreJobsService extends Service implements Flywhee
     return this.database.handle().transaction().execute(async (trx) => {
       let queued = 0
       for (const [position, target] of targets.entries()) {
-        if (await datasource.upsert(trx, { table: 'flywheel_jobs', row: flywheelJobRow(target, now, position), key: ['dedupe_key'], update: [] })) queued++
+        const row = flywheelJobRow(target, now, position)
+        assertFlywheelTextFits('flywheel_jobs', row)
+        if (await datasource.upsert(trx, { table: 'flywheel_jobs', row, key: ['dedupe_key'], update: [] })) queued++
       }
       return queued
     })
@@ -211,6 +228,19 @@ export default class FlywheelStoreJobsService extends Service implements Flywhee
       status: 'queued', now: deferral.now, usedTokens: deferral.usedTokens, runAfter: deferral.runAfter, countsAsAttempt: deferral.countsAsAttempt,
       ...(deferral.errorCode === undefined ? {} : { errorCode: deferral.errorCode }),
     }))
+  }
+
+  async abandon(request: { createdBefore: number; now: number }): Promise<number> {
+    const { createdBefore, now } = request
+    const abandoned = await this.database.handle().transaction().execute(trx => trx.updateTable('flywheel_jobs')
+      .set({ status: 'failed', error_code: FLYWHEEL_JOB_EXPIRED_ERROR_CODE, lease_until: null, reserved_tokens: 0, ended_at: now, updated_at: now })
+      .where('created_at', '<', createdBefore)
+      .where(({ eb, and, or }) => or([
+        eb('status', '=', 'queued'),
+        and([eb('status', '=', 'running'), eb('lease_until', '<=', now)]),
+      ]))
+      .executeTakeFirst())
+    return Number(abandoned.numUpdatedRows)
   }
 
   async list(query: FlywheelJobQuery): Promise<{ jobs: FlywheelJob[]; total: number }> {

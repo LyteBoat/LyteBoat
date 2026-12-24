@@ -16,7 +16,7 @@ import AgentDefaultModelConfig from '@deepseek-ai/dsh-agent-default-model'
 import AgentPresetRegistry from '@deepseek-ai/dsh-agent-preset-registry'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import AgentCatalogService from '@lyteboat/agent-catalog'
-import type { JsonValue, LyteboatRequest, LyteboatResultCard } from '@lyteboat/contracts'
+import type { JsonValue, LyteboatCardEmission, LyteboatRequest, LyteboatResultCard } from '@lyteboat/contracts'
 import LyteboatDistroService from '@lyteboat/distro'
 import SessionIndexService, { type SessionIndexQuery } from '@lyteboat/session-index'
 import { MockAdapter, createLyteboatUnitHost } from '@lyteboat/testkit'
@@ -245,9 +245,9 @@ describe('the session index', () => {
 })
 
 /** A card whose payload shows `label` over `amount`. */
-function cardOf(area: string, label: string, amount: string): LyteboatResultCard {
+function cardOf(area: string, label: string, amount: string, emission: LyteboatCardEmission = 'immediate'): LyteboatResultCard {
   return {
-    surfaceId: `${area}-sess-1-abc123`, area, emission: 'immediate',
+    surfaceId: `${area}-sess-1-abc123`, area, emission,
     payload: {
       event: 'beginRendering', version: '1.0.0', surfaceId: `${area}-sess-1-abc123`, rootComponentId: 'root',
       components: [
@@ -275,6 +275,15 @@ function fourTurns(log: SessionLogBuilder): SessionLogBuilder {
 }
 
 const noneAround = { prior: 0, nextQuestion: false }
+
+/** One turn: a question, a tool call whose result prepares a card per area of `emissions`, and the answer. */
+function turnPreparing(log: SessionLogBuilder, emissions: { [area: string]: LyteboatCardEmission }, answer: string): SessionLogBuilder {
+  const cards = Object.entries(emissions).map(([area, emission]) => cardOf(area, area, '1', emission))
+  return log.turnStart().stepStart().user('看看资产', asked(alice))
+    .assistant('', { calls: [{ id: 'c1', name: 'lookup', arguments: '{}' }] }).toolCall('c1', 'lookup', '{}')
+    .toolResult('c1', 'ok', { meta: { lyteboat: { cards } } })
+    .stepStart().assistant(answer)
+}
 
 describe('the session index\'s turn material', () => {
   it('lists a completed turn\'s items in log order, with the arguments parsed, the result whole, and the card\'s text', async () => {
@@ -433,5 +442,60 @@ describe('the session index\'s turn material', () => {
       expect(await material(agentId, sessionId, 1)).toBeUndefined()
     }
     expect(await material('beta', 's-beta', 1)).toMatchObject({ question: 'beta question', outcome: 'completed' })
+  })
+
+  it('leaves out a deferred_discard card no answer placed, from the turn\'s items and from the earlier turn\'s answer', async () => {
+    const index = await indexFixture()
+    await index.write('s-dropped', index.workdir('alpha'), log => turnPreparing(log, { offer: 'deferred_discard' }, '第一答').turnEnd()
+      .turnStart().stepStart().user('第二问', asked(alice)).assistant('第二答').turnEnd())
+
+    const dropped = await index.ctx.sessionIndex.turnMaterial({ agentId: 'alpha', sessionId: 's-dropped', turn: 1 }, noneAround)
+    const later = await index.ctx.sessionIndex.turnMaterial({ agentId: 'alpha', sessionId: 's-dropped', turn: 2 }, { prior: 1, nextQuestion: false })
+
+    expect(dropped?.items.map(item => item.kind)).toEqual(['user', 'tool', 'assistant'])
+    expect(later?.prior).toEqual([{ turn: 1, question: '看看资产', answer: '第一答' }])
+  })
+
+  it('lists a deferred_discard card only when an answer after it wrote its own area\'s marker', async () => {
+    const index = await indexFixture()
+    await index.write('s-placed', index.workdir('alpha'), log => turnPreparing(log, { offer: 'deferred_discard', notice: 'deferred_discard' }, '结论\n[[card:offer]]\n收尾').turnEnd()
+      .turnStart().stepStart().user('第二问', asked(alice)).assistant('第二答').turnEnd())
+    await index.write('s-early', index.workdir('alpha'), log => log.turnStart().stepStart().user('看看资产', asked(alice))
+      .assistant('[[card:offer]]', { calls: [{ id: 'c1', name: 'lookup', arguments: '{}' }] }).toolCall('c1', 'lookup', '{}')
+      .toolResult('c1', 'ok', { meta: { lyteboat: { cards: [cardOf('offer', 'offer', '1', 'deferred_discard')] } } })
+      .stepStart().assistant('收尾').turnEnd())
+
+    const placed = await index.ctx.sessionIndex.turnMaterial({ agentId: 'alpha', sessionId: 's-placed', turn: 1 }, noneAround)
+    const later = await index.ctx.sessionIndex.turnMaterial({ agentId: 'alpha', sessionId: 's-placed', turn: 2 }, { prior: 1, nextQuestion: false })
+    const early = await index.ctx.sessionIndex.turnMaterial({ agentId: 'alpha', sessionId: 's-early', turn: 1 }, noneAround)
+
+    expect(placed?.items.filter(item => item.kind === 'card')).toEqual([{ kind: 'card', seq: 5, callId: 'c1', area: 'offer', text: 'offer\n1' }])
+    expect(later?.prior).toEqual([{ turn: 1, question: '看看资产', answer: '结论\n[[card:offer]]\n收尾\noffer\n1' }])
+    expect(early?.items.filter(item => item.kind === 'card')).toEqual([])
+  })
+
+  it('lists the immediate and deferred cards of a completed turn whether or not an answer wrote their markers', async () => {
+    const index = await indexFixture()
+    const emissions = { now: 'immediate', later: 'deferred' } as const
+    const verdict = { by: 'scope-check', decision: 'reply' as const, text: '帮不了', cards: [cardOf('notice', 'notice', '1', 'deferred')] }
+    await index.write('s-unmarked', index.workdir('alpha'), log => turnPreparing(log, emissions, '总资产如上').turnEnd())
+    await index.write('s-marked', index.workdir('alpha'), log => turnPreparing(log, emissions, '[[card:now]]\n[[card:later]]').turnEnd())
+    await index.write('s-refused', index.workdir('alpha'), log => log.turnStart().stepStart().user('买股票', asked(alice, { intake: verdict })).assistant('帮不了', { byAdmission: true }).turnEnd())
+    const cardAreas = async (sessionId: string): Promise<string[] | undefined> => (await index.ctx.sessionIndex.turnMaterial({ agentId: 'alpha', sessionId, turn: 1 }, noneAround))?.items.flatMap(item => item.kind === 'card' ? [item.area] : [])
+
+    expect(await cardAreas('s-unmarked')).toEqual(['now', 'later'])
+    expect(await cardAreas('s-marked')).toEqual(['now', 'later'])
+    expect(await cardAreas('s-refused')).toEqual(['notice'])
+  })
+
+  it('leaves out a deferred card of a turn that did not complete unless an answer placed it', async () => {
+    const index = await indexFixture()
+    const emissions = { now: 'immediate', later: 'deferred', offer: 'deferred_discard' } as const
+    await index.write('s-stopped', index.workdir('alpha'), log => turnPreparing(log, emissions, '写到一半').turnEnd('aborted'))
+    await index.write('s-stopped-placed', index.workdir('alpha'), log => turnPreparing(log, emissions, '[[card:later]]\n写到一半').turnEnd('max-tokens'))
+    const cardAreas = async (sessionId: string): Promise<string[] | undefined> => (await index.ctx.sessionIndex.turnMaterial({ agentId: 'alpha', sessionId, turn: 1 }, noneAround))?.items.flatMap(item => item.kind === 'card' ? [item.area] : [])
+
+    expect(await cardAreas('s-stopped')).toEqual(['now'])
+    expect(await cardAreas('s-stopped-placed')).toEqual(['now', 'later'])
   })
 })

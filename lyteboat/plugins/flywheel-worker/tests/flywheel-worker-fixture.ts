@@ -9,8 +9,9 @@
  * keeps its log and the recorder writes its metric, as in the service that
  * runs agents.
  */
-import { appendFileSync, mkdirSync } from 'node:fs'
+import { appendFileSync, mkdirSync, rmdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { expect, vi } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
@@ -113,6 +114,18 @@ interface WorkerFixture {
   agentState(agentId?: string): Promise<FlywheelAgentState>
   /** Wait until `count` turn metrics of the agent's last day are on disk and a scan that started afterwards has finished. */
   scannedAfterMetrics(count: number, agentId?: string): Promise<void>
+  /** Wait until a scan that started at or after `time` has run every step: the scan after it has moved the agent's scan position. */
+  scanCompletedAfter(time: number, agentId?: string): Promise<void>
+  /**
+   * Take the database's write lock on a second connection, as a transaction of another process holds it.
+   * @returns the function that gives the lock back.
+   */
+  lockDatabase(): () => void
+  /**
+   * Make the turn metrics of one UTC day (`YYYY-MM-DD`) unreadable: a directory stands where the day's file belongs.
+   * @returns the function that removes it.
+   */
+  breakMetricsOf(day: string): () => void
 }
 
 /**
@@ -123,6 +136,7 @@ interface WorkerFixture {
 export async function workerFixture(script: { agents?: ModelScript; judge?: ModelScript }, agentIds?: string[]): Promise<WorkerFixture> {
   const root = lyteboatTempDir('flywheel-worker')
   const metricsDir = join(root, 'run-metrics')
+  const databaseFile = join(root, 'db', 'lyteboat.sqlite')
   const addedAgentsDir = join(root, 'agents')
   mkdirSync(addedAgentsDir)
   const agentModel = new MockAdapter(script.agents ?? [])
@@ -145,7 +159,7 @@ export async function workerFixture(script: { agents?: ModelScript; judge?: Mode
   await ctx.plugin(SessionIndexService)
   await ctx.plugin(TurnMetricsRecorder, { dir: metricsDir, heartbeatMs: 60_000 })
   await ctx.plugin(TurnMetricsReaderService, { dir: metricsDir })
-  await ctx.plugin(DatasourceSqlService, { file: join(root, 'db', 'lyteboat.sqlite'), lockWaitMs: 5_000 })
+  await ctx.plugin(DatasourceSqlService, { file: databaseFile, lockWaitMs: 5_000 })
   await ctx.plugin(FlywheelStoreService, { migrate: true, timeZone: 'Asia/Shanghai', probeIntervalMs: 5_000 })
   await ctx.plugin(FlywheelStoreAgentsService)
   await ctx.plugin(FlywheelStoreJobsService)
@@ -225,6 +239,27 @@ export async function workerFixture(script: { agents?: ModelScript; judge?: Mode
       await vi.waitFor(async () => { expect(await ctx.turnMetricsReader.records(Date.now() - DAY_MS, Date.now(), agentId)).toHaveLength(count) })
       const writtenBy = Date.now()
       await vi.waitFor(async () => { expect((await agentState(agentId)).scannedTo).toBeGreaterThan(writtenBy) })
+    },
+    scanCompletedAfter: async (time, agentId = 'desk') => {
+      let scannedTo = 0
+      await vi.waitFor(async () => {
+        scannedTo = (await agentState(agentId)).scannedTo
+        expect(scannedTo).toBeGreaterThanOrEqual(time)
+      })
+      await vi.waitFor(async () => { expect((await agentState(agentId)).scannedTo).toBeGreaterThan(scannedTo) })
+    },
+    lockDatabase: () => {
+      const otherConnection = new DatabaseSync(databaseFile)
+      otherConnection.exec('begin immediate')
+      return () => {
+        otherConnection.exec('commit')
+        otherConnection.close()
+      }
+    },
+    breakMetricsOf: (day) => {
+      const dayFile = join(metricsDir, `${day}.jsonl`)
+      mkdirSync(dayFile, { recursive: true })
+      return () => { rmdirSync(dayFile) }
     },
   }
 }

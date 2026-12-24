@@ -10,8 +10,9 @@
  * when its output fails validation, and, when the model says a groundedness
  * score needs a tool result it was shown only in part, a verification call
  * that reads that result at a larger limit, with a repair round of its own. A
- * model's failure is returned as data; a verification that fails leaves
- * groundedness unjudged and the judging stands.
+ * model's failure is returned as data. A verification that fails in a way
+ * another try can get past fails the judging as retryable; one that fails for
+ * good leaves groundedness unjudged, which makes the turn `uncertain`.
  * @module @lyteboat/flywheel-judge
  */
 
@@ -42,7 +43,8 @@ export type { FlywheelJudgeConfig } from './flywheel-judge-config.ts'
 export interface FlywheelJudge {
   /**
    * Judge one turn for automatic scoring. A turn that errored, or left
-   * neither text nor a card, scores 0 without a model call.
+   * neither text nor a card, scores 0 without a model call; a turn the
+   * admission turned away always goes to the model.
    * @param request - the turn's material, the agent's capabilities and diagnosis file, and the model.
    * @param signal - aborts the model calls.
    * @returns the judging, or why there is none; it never throws for a model's failure.
@@ -82,7 +84,7 @@ type FlywheelValidatedCall<Judged> = {
   read(raw: string, lastRound: boolean): FlywheelJudgeOutputReading<Judged>
 }
 
-/** How the verification step ended: with the capabilities' final scores, or with the caller's abort. */
+/** How the verification step ended: with the capabilities' final scores, or with a failure that ends the judging (the caller's abort, or one worth another try). */
 type FlywheelVerificationOutcome =
   | {
     kind: 'done'
@@ -93,7 +95,7 @@ type FlywheelVerificationOutcome =
     /** What was cut from the tool results the verification call read. */
     cuts: FlywheelTurnJudging['cuts']
   }
-  | { kind: 'aborted'; failure: FlywheelJudgeCallFailure }
+  | { kind: 'failed'; failure: FlywheelJudgeCallFailure }
 
 function handoffOf(material: FlywheelTurnMaterial, profile: FlywheelAgentProfile | undefined): string | undefined {
   if (material.outcome !== 'rejected') return undefined
@@ -135,18 +137,19 @@ export default class FlywheelJudgeService extends Service implements FlywheelJud
     const layout = layOutFlywheelTurn(material, this.judgeConfig)
     const cuts = [...profileSection.cuts, ...directory.cuts, ...layout.cuts]
     const capabilityNames = new Set(request.capabilities.filter(capability => capability.kind === 'built' && capability.enabled).map(capability => capability.name))
-    const itemSeqs = new Set(material.items.map(item => item.seq))
+    const itemSeqs = new Set(layout.payload.turn.items.map(item => item.seq))
+    const callIds = new Set(flywheelVerifiableToolsOf(material).keys())
     const scored = await this.callValidated<FlywheelJudgedTurn>({
       system: flywheelTurnSystemPrompt(profileSection.text, directory.text),
       repairSystem: FLYWHEEL_JUDGE_TURN_REPAIR_SYSTEM,
-      payload: layout.payload,
-      repairNames: { capability_names: [...capabilityNames], valid_evidence_seqs: [...itemSeqs], valid_call_ids: [...flywheelVerifiableToolsOf(material).keys()] },
-      read: (raw, lastRound) => readFlywheelTurnOutput(raw, { capabilityNames, itemSeqs, dropUnknownEvidence: lastRound }),
+      payload: { known_demands: directory.knownDemands, ...layout.payload },
+      repairNames: { capability_names: [...capabilityNames], valid_evidence_seqs: [...itemSeqs], valid_call_ids: [...callIds] },
+      read: (raw, lastRound) => readFlywheelTurnOutput(raw, { capabilityNames, itemSeqs, callIds, dropUnknown: lastRound }),
     }, model, signal, cost)
     if (!scored.ok) return { ok: false, failure: { ...scored.failure, ...cost } }
 
     const verified = await this.verifyGroundedness(request, layout, scored.judged, signal, cost)
-    if (verified.kind === 'aborted') return { ok: false, failure: { ...verified.failure, ...cost } }
+    if (verified.kind === 'failed') return { ok: false, failure: { ...verified.failure, ...cost } }
     cuts.push(...verified.cuts)
     const { judged } = scored
     const dimensionScores = flywheelDimensionScoresOf(verified.capabilities, FLYWHEEL_AUTO_DIMENSIONS)
@@ -157,7 +160,7 @@ export default class FlywheelJudgeService extends Service implements FlywheelJud
       capabilities: verified.capabilities,
       dimensionScores,
       score: flywheelTotalScoreOf(dimensionScores),
-      verdict: flywheelVerdictOf(dimensionScores, { boundary: judged.boundary, hasAttributions: verified.attributions.length > 0 }),
+      verdict: flywheelVerdictOf(dimensionScores, { boundary: judged.boundary, hasAttributions: verified.attributions.length > 0, requiredDimensions: FLYWHEEL_AUTO_DIMENSIONS }),
       verification: verified.verification,
       ...verified.verificationError === undefined ? {} : { verificationError: verified.verificationError },
       ...judged.contextLoss === undefined ? {} : { contextLoss: judged.contextLoss },
@@ -180,8 +183,9 @@ export default class FlywheelJudgeService extends Service implements FlywheelJud
 
   /**
    * Have a second call read the tool results the scoring call asked for, and
-   * take groundedness from it. A failure of that call leaves groundedness
-   * unjudged; only the caller's abort ends the judging.
+   * take groundedness from it. A failure of that call another try can get
+   * past ends the judging, as the caller's abort does, so the job runs again;
+   * any other failure leaves groundedness unjudged.
    */
   private async verifyGroundedness(
     request: FlywheelJudgeTurnRequest,
@@ -192,20 +196,19 @@ export default class FlywheelJudgeService extends Service implements FlywheelJud
   ): Promise<FlywheelVerificationOutcome> {
     const unverified = { kind: 'done' as const, capabilities: judged.capabilities, attributions: judged.attributions }
     if (judged.needsDetail.length === 0) return { ...unverified, cuts: [], verification: 'light_only' }
-    const verifiable = flywheelVerifiableToolsOf(request.material)
-    const requests = judged.detailRequests.filter(detailRequest => verifiable.has(detailRequest.callId))
-    if (requests.length === 0) return { ...unverified, cuts: [], verification: 'verification_failed', verificationError: FLYWHEEL_JUDGE_NO_DETAIL_REQUEST }
-    const verification = layOutFlywheelVerification(request.material, layout, { capabilities: judged.needsDetail, requests }, this.judgeConfig)
+    const { detailRequests } = judged
+    if (detailRequests.length === 0) return { ...unverified, cuts: [], verification: 'verification_failed', verificationError: FLYWHEEL_JUDGE_NO_DETAIL_REQUEST }
+    const verification = layOutFlywheelVerification(request.material, layout, { capabilities: judged.needsDetail, requests: detailRequests }, this.judgeConfig)
     const itemSeqs = new Set(verification.payload.items.map(item => item.seq))
     const checked = await this.callValidated({
       system: FLYWHEEL_JUDGE_VERIFICATION_SYSTEM,
       repairSystem: FLYWHEEL_JUDGE_VERIFICATION_REPAIR_SYSTEM,
       payload: verification.payload,
-      repairNames: { capability_names: judged.needsDetail, valid_evidence_seqs: [...itemSeqs], valid_call_ids: requests.map(detailRequest => detailRequest.callId) },
-      read: (raw, lastRound) => readFlywheelVerificationOutput(raw, { itemSeqs, dropUnknownEvidence: lastRound }, judged.needsDetail),
+      repairNames: { capability_names: judged.needsDetail, valid_evidence_seqs: [...itemSeqs], valid_call_ids: detailRequests.map(detailRequest => detailRequest.callId) },
+      read: (raw, lastRound) => readFlywheelVerificationOutput(raw, { itemSeqs, dropUnknown: lastRound }, judged.needsDetail),
     }, request.model, signal, cost)
     if (!checked.ok) {
-      if (checked.failure.code === 'aborted') return { kind: 'aborted', failure: checked.failure }
+      if (checked.failure.code === 'aborted' || checked.failure.retryable) return { kind: 'failed', failure: checked.failure }
       this.ctx.logger.warn(`lyteboat flywheel judge: the verification call failed (${checked.failure.code}); groundedness stays unjudged`)
       const verificationError = `${checked.failure.code}: ${checked.failure.message}`.slice(0, VERIFICATION_ERROR_MAX_CHARS)
       return { ...unverified, cuts: verification.cuts, verification: 'verification_failed', verificationError }
@@ -247,7 +250,7 @@ export default class FlywheelJudgeService extends Service implements FlywheelJud
       cost.modelCalls += 1
       cost.usedTokens += answer.usedTokens
       if (answer.kind === 'failed') {
-        return { ok: false, failure: { code: answer.code, message: answer.message.slice(0, FAILURE_MESSAGE_MAX_CHARS), retryable: answer.code === 'rate_limited' || answer.code === 'provider_error' } }
+        return { ok: false, failure: { code: answer.code, message: answer.message.slice(0, FAILURE_MESSAGE_MAX_CHARS), retryable: answer.retryable } }
       }
       cost.rawOutputs.push(answer.text)
       const lastRound = round >= this.judgeConfig.repairRounds

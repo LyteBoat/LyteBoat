@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto'
 import type { Kysely } from 'kysely'
 import type { FlywheelCapability } from '@lyteboat/contracts/flywheel'
 import type { DatasourceSql } from '@lyteboat/datasource-sql'
+import { assertFlywheelTextFits } from './flywheel-column-lengths.ts'
 import type { FlywheelCapabilitiesTable, FlywheelTables } from './flywheel-tables.ts'
 
 const CANDIDATE_LABEL_MAX_CHARS = 120
@@ -101,6 +102,7 @@ export async function ensureFlywheelCandidate(trx: Kysely<FlywheelTables>, datas
     created_at: now,
     updated_at: now,
   }
+  assertFlywheelTextFits('flywheel_capabilities', row)
   await datasource.upsert(trx, { table: 'flywheel_capabilities', row, key: ['agent_id', 'capability_id'], update: [] })
   return row
 }

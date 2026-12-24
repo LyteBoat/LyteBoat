@@ -54,9 +54,9 @@ export const FLYWHEEL_RUBRIC_VERSION = '1'
 /**
  * A turn's verdict. The boundary call decides first: a request wrongly turned
  * away or wrongly answered is `bad`, one rightly turned away is `good`. Then
- * the dimensions: `bad` on a floor breach, `uncertain` when nothing was
- * judged, `fair` under the good line or when a shortfall was attributed, else
- * `good`.
+ * the dimensions: `bad` on a floor breach, `uncertain` when a dimension the
+ * judging was to judge has no score, `fair` under the good line or when a
+ * shortfall was attributed, else `good`.
  */
 export const FLYWHEEL_VERDICTS = ['good', 'fair', 'bad', 'uncertain'] as const
 
@@ -108,7 +108,7 @@ export type FlywheelTurnRef = {
   turn: number
 }
 
-/** One thing a turn's log holds, in log order; `seq` is the event's, so a judge can cite it. */
+/** One thing a turn's log holds, in log order; `seq` is the event's, so a judge can cite it. Two items can share a `seq`: two cards of one tool result, or an admission's card and the question it rides on. */
 export type FlywheelTurnItem =
   | { kind: 'user'; seq: number; text: string }
   | { kind: 'assistant'; seq: number; text: string; /** The admission answered, not a model. */ byAdmission: boolean }
@@ -127,7 +127,7 @@ export type FlywheelTurnItem =
     /** The tool call that rendered it, or the human message an admission reply's card rides on. */
     callId: string
     area: string
-    /** The card's visible text in reading order: the answer a user saw there. */
+    /** The visible text, in reading order, of a card the turn showed its user; a card the log holds and the turn never showed is not listed. */
     text: string
   }
 
@@ -242,6 +242,16 @@ export const flywheelCapabilitySchema: z.ZodType<FlywheelCapability> = z.object(
   mergedInto: z.string().exactOptional(),
 })
 
+/**
+ * The built capability every agent has beside its skills: an answer no skill
+ * produced. Its id starts with a colon, which no skill name can.
+ */
+export const FLYWHEEL_GENERAL_CAPABILITY = {
+  capabilityId: ':general',
+  name: '通用回答',
+  description: '没有命中任何技能时，直接给出的答复',
+} as const
+
 /** The file of an agent directory that holds its {@link FlywheelAgentProfile}; the agent's digest leaves it out. */
 export const FLYWHEEL_AGENT_PROFILE_FILE = 'diagnosis.yml'
 
@@ -304,7 +314,7 @@ export type FlywheelTurnEvaluation = {
   /** One or two sentences on what happened. */
   summary: string
   capabilities: FlywheelCapabilityScores[]
-  /** Each judged dimension's score for the turn; a dimension no capability was judged on is absent. */
+  /** Each judged dimension's score for the turn; a dimension is absent when any capability has no score on it. */
   dimensionScores: { [dimension in FlywheelDimension]?: number }
   /** The weighted total over the judged dimensions, 0 to {@link FLYWHEEL_MAX_SCORE}; null when none was judged. */
   score: number | null
@@ -386,10 +396,10 @@ export type FlywheelTurnJudging = {
 /** A judge's failure to produce a judging, as data: the consumer of a judge reads `code`, never a class. */
 export type FlywheelJudgeFailure = {
   /**
-   * `rate_limited` and `provider_error` are worth another try later;
-   * `invalid_output` (the model's JSON failed its schema twice),
-   * `model_unavailable` (no provider answers for the model), and `aborted`
-   * (the caller's signal) are not.
+   * `rate_limited` is worth another try later, and a `provider_error` is
+   * when `retryable` says so; `invalid_output` (the model's JSON failed its
+   * schema twice), `model_unavailable` (no provider answers for the model),
+   * and `aborted` (the caller's signal) are not.
    */
   code: 'rate_limited' | 'provider_error' | 'invalid_output' | 'model_unavailable' | 'aborted'
   message: string
@@ -459,6 +469,9 @@ export type FlywheelJob = {
   errorCode?: string
 }
 
+/** The error code of a job given up on for its age: it was still queued, or its last lease had lapsed, when it outlived the time the queue keeps an unfinished job. */
+export const FLYWHEEL_JOB_EXPIRED_ERROR_CODE = 'expired'
+
 /**
  * A lease on one job. `fence` is the job's lease count when it was taken: a
  * write that names an older fence is refused, since a later lease owns the job.
@@ -478,6 +491,9 @@ export const FLYWHEEL_RATE_TIERS = ['adaptive', 'x2', 'x4'] as const
 
 /** One of {@link FLYWHEEL_RATE_TIERS}. */
 export type FlywheelRateTier = typeof FLYWHEEL_RATE_TIERS[number]
+
+/** What each rate tier multiplies the configured per-minute limit by. */
+export const FLYWHEEL_RATE_TIER_FACTORS: Readonly<Record<FlywheelRateTier, number>> = { adaptive: 1, x2: 2, x4: 4 }
 
 /** One agent's scoring state. */
 export type FlywheelAgentState = {

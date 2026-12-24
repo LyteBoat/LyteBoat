@@ -82,6 +82,12 @@ describe('datasourceSql.open', () => {
     expect(await datasource.open({ name: SAMPLE_OWNER, migrations: sampleMigrations, mode: 'existing' })).toMatchObject({ state: 'missing' })
   })
 
+  test('migrate mode refuses a database that stays out of WAL mode, as an in-memory one does', async () => {
+    const datasource = await mountDatasource(':memory:')
+
+    await expect(datasource.open({ name: SAMPLE_OWNER, migrations: sampleMigrations, mode: 'migrate' })).rejects.toThrow('cannot be switched to WAL mode (its journal mode is memory)')
+  })
+
   test('refuses an owner name that cannot be part of a table name', async () => {
     const datasource = await mountDatasource(sampleFile())
 

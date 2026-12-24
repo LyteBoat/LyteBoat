@@ -12,13 +12,13 @@
  * @module @lyteboat/a2ui/turn-parts
  */
 
-import type { LyteboatCard } from '@lyteboat/contracts'
+import { LYTEBOAT_CARD_MARKER_SOURCE, type LyteboatCard } from '@lyteboat/contracts'
 
 /** One piece of a turn as a client shows it. */
 export type LyteboatTurnPart = { kind: 'text'; text: string } | { kind: 'card'; card: LyteboatCard }
 
-/** `[[card:<area>]]`: an area of ASCII letters, digits, `_`, `-`, or CJK, at most 64 characters. */
-const CARD_MARKER = /\[\[card:([A-Za-z0-9_\-\u4e00-\u9fff]{1,64})\]\]/gu
+/** Every marker in a string ({@link LYTEBOAT_CARD_MARKER_SOURCE}). */
+const CARD_MARKER = new RegExp(LYTEBOAT_CARD_MARKER_SOURCE, 'gu')
 
 /**
  * The marker an answer writes where the cards of `area` should appear, for a

@@ -13,6 +13,7 @@ import { FLYWHEEL_ATTRIBUTIONS, FLYWHEEL_BOUNDARIES, FLYWHEEL_VERDICTS, FLYWHEEL
 import type { FlywheelEvaluationRecord, FlywheelStoredEvaluation, FlywheelTurnJudging, FlywheelTurnRef } from '@lyteboat/contracts/flywheel'
 import type { DatasourceSql } from '@lyteboat/datasource-sql'
 import { ensureFlywheelCandidate, FlywheelCapabilityDirectory, readFlywheelCapabilityRows } from './capability-rows.ts'
+import { assertFlywheelTextFits } from './flywheel-column-lengths.ts'
 import { flywheelDayOf } from './flywheel-day.ts'
 import type { FlywheelTables, FlywheelTurnEvaluationsTable, FlywheelTurnEvidenceTable } from './flywheel-tables.ts'
 
@@ -85,6 +86,7 @@ export async function writeFlywheelEvaluation(trx: Kysely<FlywheelTables>, datas
     revision: (earlier?.revision ?? 0) + 1,
     evaluated_at: stored.now,
   }
+  assertFlywheelTextFits('flywheel_turn_evaluations', row)
   await trx.deleteFrom('flywheel_turn_evaluations').where('id', '=', id).execute()
   await trx.insertInto('flywheel_turn_evaluations').values(row).execute()
   await trx.deleteFrom('flywheel_turn_evidence').where('evaluation_id', '=', id).execute()
