@@ -1,14 +1,14 @@
 {
-  "dsh": "0.2.2-rc.5",
-  "tag": "dsh-v0.2.2-rc.5",
-  "commit": "9c2670d3bce5275e0d1610272958121af87787bb",
+  "dsh": "0.3.0-rc.4",
+  "tag": "dsh-v0.3.0-rc.4",
+  "commit": "22a53e17f6b4c38096bfa655da76c46f2f9887b3",
   "repository": "https://github.com/deepseek-ai/deepseek-harness",
   "cordis": {
-    "@deepseek-ai/cordis": "4.1.0",
-    "@deepseek-ai/cordis-plugin-group": "1.1.0",
-    "@deepseek-ai/cordis-plugin-include": "1.1.0",
-    "@deepseek-ai/cordis-plugin-loader": "1.1.0",
-    "@deepseek-ai/cordis-plugin-timer": "1.2.0",
-    "@deepseek-ai/cosmokit": "1.9.0"
+    "@deepseek-ai/cordis": "4.2.1",
+    "@deepseek-ai/cordis-plugin-group": "1.2.1",
+    "@deepseek-ai/cordis-plugin-include": "1.2.1",
+    "@deepseek-ai/cordis-plugin-loader": "1.2.1",
+    "@deepseek-ai/cordis-plugin-timer": "1.3.1",
+    "@deepseek-ai/cosmokit": "1.10.1"
   }
 }

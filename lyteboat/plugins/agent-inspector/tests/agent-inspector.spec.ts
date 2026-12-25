@@ -111,7 +111,7 @@ describe('the agent inspector', () => {
     const ctx = await inspectorHost()
     await ctx.agentInspector.tools('counter')
 
-    expect(ctx.tools.schemas(undefined).map(schema => schema.name)).toEqual(['host_tool'])
+    expect(ctx.tools.getAll(undefined).map(schema => schema.name)).toEqual(['host_tool'])
     expect((await ctx.skills.list({})).map(skill => skill.name)).toEqual([])
   })
 })

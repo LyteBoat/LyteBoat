@@ -259,12 +259,12 @@ export class ToolPolicyService extends Service {
    * The tool names an agent started under a scope (a preset's standing scope)
    * sees before anything is activated, in registry order: its `auto` tools and,
    * with inherited tools hidden, every undeclared inherited tool, are left out.
-   * A running agent's current view is `ctx.tools.schemas(agent)`.
+   * A running agent's current view is `ctx.tools.getAll(agent)`.
    * @param scope - the standing scope a new agent inherits from.
    */
   visible(scope: ScopeKey): string[] {
     const denied = new Set(this.deniedFor(scope, scope, new Set()))
-    return this.ctx.tools.schemas(scope).map(schema => schema.name).filter(name => !denied.has(name))
+    return this.ctx.tools.getAll(scope).map(schema => schema.name).filter(name => !denied.has(name))
   }
 
   private stateOf(agent: Agent): AgentPolicyState {
@@ -294,7 +294,7 @@ export class ToolPolicyService extends Service {
     // The parent's view is what the agent inherits before its own restriction;
     // the PTC transport sits outside every restriction and is never named.
     const hiddenInherited = this.inheritedOf(scope) === 'hidden'
-      ? this.ctx.tools.schemas(inheritedView).map(schema => schema.name).filter(name => name !== RUN_CODE_NAME && !declaredNames.has(name))
+      ? this.ctx.tools.getAll(inheritedView).map(schema => schema.name).filter(name => name !== RUN_CODE_NAME && !declaredNames.has(name))
       : []
     return declared
       .filter(([name, meta]) => meta.visibility === 'auto' && !activated.has(name))

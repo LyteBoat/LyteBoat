@@ -17,6 +17,9 @@
  *   (`FiberState`, …): upstream compiles against cordis sources, where those
  *   enums exist at runtime; the published build erases them.
  * - Imports of files no published package ships resolve to shims.
+ * - A package lyteboat installs from npm whose shipped `src/` a test reaches
+ *   into resolves by name to that `src/` too, so the test's spies and the
+ *   package's code share one module instance.
  * - TypeScript sources with standard decorators are lowered before vite parses
  *   them, as upstream's `standardDecoratorPlugin` (vitest.shared.ts) does.
  * - Tests of upstream's repository scripts are excluded.
@@ -65,6 +68,24 @@ const SHIMS: Readonly<Record<string, string>> = {
   '@deepseek-ai/dsh-subagent/src/catalog.ts': 'shims/subagent-catalog.ts',
   '../../../client/ui-conversation/tests/continuation-fixture.ts': 'shims/continuation-fixture.ts',
   '../../../subagent/subagent/tests/working-directory-fixture.ts': 'shims/working-directory-fixture.ts',
+  '../../../session/session-persistence-sqlite/tests/fixtures/store.ts': 'shims/sqlite-store-fixture.ts',
+}
+
+/**
+ * npm packages whose shipped `src/` a test imports by a path into upstream's
+ * monorepo: the package name and that path both resolve to the package's `src/`.
+ */
+const SOURCE_PACKAGES: Readonly<Record<string, string>> = {
+  '@deepseek-ai/dsh-session-persistence-sqlite': '../../../session/session-persistence-sqlite/src/',
+}
+
+function sourcePackageFile(source: string): string | undefined {
+  for (const [name, monorepoPath] of Object.entries(SOURCE_PACKAGES)) {
+    const src = join(dirname(require.resolve(`${name}/package.json`)), 'src')
+    if (source === name) return join(src, 'index.ts')
+    if (source.startsWith(monorepoPath)) return join(src, source.slice(monorepoPath.length))
+  }
+  return undefined
 }
 
 const CORDIS_SHIM = '\0lyteboat-upstream-tests:cordis'
@@ -120,6 +141,8 @@ export function upstreamTestsPlugin(): Plugin {
       if (source === '@deepseek-ai/cordis') return importer === CORDIS_SHIM ? null : CORDIS_SHIM
       const shim = SHIMS[source]
       if (shim !== undefined) return join(shimDir, shim)
+      const sourceFile = sourcePackageFile(source)
+      if (sourceFile !== undefined) return sourceFile
       for (const entry of kernel) {
         if (source !== entry.name && !source.startsWith(`${entry.name}/`)) continue
         const subpath = source === entry.name ? '.' : `.${source.slice(entry.name.length)}`

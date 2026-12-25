@@ -133,9 +133,10 @@ export class ChatApiService extends Service {
     if (config.auth === 'shared-secret' && (config.credentialRef ?? '') === '') {
       throw new Error('chat-api: auth shared-secret needs a credentialRef, the environment variable that holds the secret')
     }
-    ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/chat', handler: (request, response) => this.chat(request, response) }), 'chat-api: /chat')
-    ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/health', handler: (_request, response) => { sendJson(response, 200, { status: 'ok' }) } }), 'chat-api: /health')
-    ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/agents', handler: (request, response) => this.agents(request, response) }), 'chat-api: /agents')
+    // The routes authenticate their callers themselves (`auth`), so the web server admits every request to them.
+    ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/chat', auth: 'anonymous', handler: (request, response) => this.chat(request, response) }), 'chat-api: /chat')
+    ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/health', auth: 'anonymous', handler: (_request, response) => { sendJson(response, 200, { status: 'ok' }) } }), 'chat-api: /health')
+    ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/agents', auth: 'anonymous', handler: (request, response) => this.agents(request, response) }), 'chat-api: /agents')
   }
 
   /**
@@ -291,7 +292,7 @@ export class ChatApiService extends Service {
       if (response.writableFinished) return
       aborted.abort()
       if (!watch.running) return
-      this.cancelTurn(agent, sessionId).catch((error: unknown) => {
+      this.cancelTurn(agent, sessionId, messageId).catch((error: unknown) => {
         this.ctx.logger.warn(`chat-api: cancelling ${sessionId} after the caller left failed: ${error instanceof Error ? error.message : String(error)}`)
       })
     }
@@ -313,6 +314,7 @@ export class ChatApiService extends Service {
       }
       const ended = await Promise.race([watch.result, new Promise<undefined>((resolve) => { aborted.signal.addEventListener('abort', () => { resolve(undefined) }) })])
       if (ended === undefined) return
+      if (ended.outcome === 'errored') dropReturnedPrompt(agent, messageId)
       if (writer === undefined) {
         sendJson(response, 200, this.body(sessionId, messageId, ended))
       } else {
@@ -335,11 +337,14 @@ export class ChatApiService extends Service {
    * Cancel the running turn of a caller that left. dsh's cancel keeps the
    * queue but parks it until the next wake, and every message queued behind
    * the cancelled one has a caller waiting for its turn: once the agent is
-   * idle, the parked messages are queued again, in order, which wakes it.
+   * idle, the parked messages are queued again, in order, which wakes it. A
+   * turn cancelled before its step started returns the caller's own message to
+   * the queue; it is taken out first, so the re-queue does not send it again.
    */
-  private async cancelTurn(agent: Agent, sessionId: SessionId): Promise<void> {
+  private async cancelTurn(agent: Agent, sessionId: SessionId, messageId: string): Promise<void> {
     this.ctx.sessionController.cancel({ sessionId })
     await agent.whenIdle()
+    dropReturnedPrompt(agent, messageId)
     if (agent.status !== 'idle') return
     // A removed message is recorded as cancelled, so each returns under a new identity.
     for (const { id: _cancelled, role: _role, ...message } of agent.inbox.splice('next-turn', 0, Infinity, [])) agent.followup(createUserMessage(message))
@@ -388,3 +393,19 @@ export class ChatApiService extends Service {
 }
 
 export default ChatApiService
+
+/**
+ * Take a request's message out of the queue once `/chat` is done with it. A
+ * turn that ends before its step starts returns the claimed message to the
+ * head of the queue, where every later wake claims it first: a failed one
+ * fails again, a cancelled one is answered for a caller that left. `/chat`
+ * has answered the request errored, or its caller is gone, so the message is
+ * not retried.
+ * @param agent - the session's agent.
+ * @param messageId - the request's message id, the message's `rpcId`.
+ */
+function dropReturnedPrompt(agent: Agent, messageId: string): void {
+  for (const message of [...agent.inbox.nextTurn, ...agent.inbox.nextStep]) {
+    if (message.source.kind === 'user' && 'rpcId' in message.source && message.source.rpcId === messageId) agent.inbox.remove(message.id)
+  }
+}

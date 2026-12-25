@@ -3,13 +3,13 @@
 > 本文把参考实现的能力逐项对到 lyteboat 的代码上：lyteboat 有没有这项能力、在哪个包哪个文件；只有一部分的，缺什么。然后写下决定能力怎样落进 lyteboat 的设计规则，以及接下来引入能力的顺序。
 >
 > **基线**
-> - lyteboat：本仓库的代码。内核是 dsh 0.2.2-rc.5（tag `dsh-v0.2.2-rc.5`，`dsh.upstream.json`）的 16 个包，带三项登记过的扩展；dsh-base 另带一项发行版策略。
+> - lyteboat：本仓库的代码。内核是 dsh 0.3.0-rc.4（tag `dsh-v0.3.0-rc.4`，`dsh.upstream.json`）的 17 个包，带三项登记过的扩展；dsh-base 另带一项发行版策略。
 > - 参考实现：它的 master 分支。
 >
 > **路径约定**
 > - 不带前缀的路径从 lyteboat 仓库根算起，例如 `lyteboat/plugins/tool-policy/src/state.ts`；内核包引用 lyteboat 里的源码路径，例如 `dsh/core/agent-loop/src/agent.ts`。
 > - `ref:` 指参考实现的 Python 包根目录，例如 `ref:core/runtime/base_agent.py`；`ref 仓库:` 指参考实现的仓库根。参考实现只按文件路径引用。
-> - `dsh:` 指 dsh 0.2.0-rc.2 上游 monorepo 的根，例如 `dsh:packages/preset/agent-preset-registry/README.md`。行号取自 `dsh-v0.2.0-rc.2`（提交 `639ed015`）的 checkout；当前跟踪版本是 0.2.2-rc.5，见 `dsh.upstream.json`。
+> - `dsh:` 指 dsh 0.2.0-rc.2 上游 monorepo 的根，例如 `dsh:packages/preset/agent-preset-registry/README.md`。行号取自 `dsh-v0.2.0-rc.2`（提交 `639ed015`）的 checkout；当前跟踪版本是 0.3.0-rc.4，见 `dsh.upstream.json`。
 > - `CLAUDE.md` 按节标题和规则名引用，例如 `CLAUDE.md`「Architecture boundaries」的 "Outside the kernel first"；`.claude/rules/` 下的细则按文件名和规则名引用，例如 `.claude/rules/kernel.md` 的 "Promotion"。
 >
 > **数据说明**
@@ -21,7 +21,7 @@
 
 ## 0. 摘要
 
-- **怎样落地。** lyteboat 有两个底座。原生底座（`lyteboat web`、`lyteboat headless`）原样启动 dsh 自己的 profile 模板，跑 dsh 的编码 agent 和个人助理。业务底座把参考实现的运行时事实重新表达为 dsh 接缝上的 Cordis 插件：八个能力插件（tool-policy、skill-router、a2ui、model-side-call、request-context、turn-outcome、request-admission、history-import）和发行版标记 distro 由业务底座 `@lyteboat/base` 挂上；两种业务模式（serve、eval）都带它，agent 只拿到它自己声明的能力；Studio 工作台（studio）、`lyteboat inspect` 和飞轮的打分进程（flywheel）也带它，看到的 agent 和业务模式里的一样。内核带五项登记过的扩展，dsh-base 另按发行版策略关掉三项上传，16 个内核包里 11 个的上游文件没有改动。
+- **怎样落地。** lyteboat 有两个底座。原生底座（`lyteboat web`、`lyteboat headless`）原样启动 dsh 自己的 profile 模板，跑 dsh 的编码 agent 和个人助理。业务底座把参考实现的运行时事实重新表达为 dsh 接缝上的 Cordis 插件：八个能力插件（tool-policy、skill-router、a2ui、model-side-call、request-context、turn-outcome、request-admission、history-import）和发行版标记 distro 由业务底座 `@lyteboat/base` 挂上；两种业务模式（serve、eval）都带它，agent 只拿到它自己声明的能力；Studio 工作台（studio）、`lyteboat inspect` 和飞轮的打分进程（flywheel）也带它，看到的 agent 和业务模式里的一样。内核带三项登记过的扩展，dsh-base 另按发行版策略关掉三项上传，17 个内核包里 14 个的上游文件没有改动。
 - **能力对照（第 3 节）。**
   - **有**：工具可见性；业务 agent 只拿到自己声明的工具与能力；请求记下类型化的发起者；技能加载与模型路由，路由过的会话能重开、能续聊；A2UI 模板卡片，工具直接出卡、一个结果多张卡、按标记和出卡模式排进一轮，也能边跑边排；终态卡结束本轮；每轮第一步的准入，reply 的判定和卡片记在请求上；请求上下文；旁路模型调用留痕；每轮的结局从日志折一次，`/chat`、评测、指标、会话页共用；外部历史经 `/chat` 按 trace id 并入新会话或已有会话；数据层单例；目录形态、一份声明（`lyteboatAgentDef`）写成的业务 agent；`/chat` 的同步与 SSE（enterprise 帧、帧装饰器、断连取消），一个进程服务多个 agent；评测（YAML 用例、逐轮的确定性检查、真实模型录制与免 key 回放、两次运行比较）；Studio 工作台 `lyteboat studio`（自己的账户与 admin、editor、viewer 三种角色，全部 agent 和单个 agent 的概览，技能与工具，会话的列表、查找与时间线，试 agent 的对话栏，评测的用例、运行、对比，editor 及以上起停评测运行，admin 热修已有技能的 SKILL.md）；每轮一行的轮次指标（serve 写，概览读）；`lyteboat inspect` 按业务模式的样子挂上一个 agent，打印它的工具、技能与每个技能的检查、用例文件。
   - **部分**：LLM 准入分类（没有 friction 计数和授权回流后的刷新）；会话状态（深合并，整份给模型看，没有可见键）；trace id（记在请求上，Studio 能在一个 agent 最近的会话里按它查找，`/chat` 带来的外部历史按它去重；还没有按它检索的会话目录）；幂等与并发（重复的 `message_id` 拒绝，同一会话排队）；业务 agent 的模型可见面（还剩三处宿主痕迹，见 3.4）；按角色选模型（只有旁路调用能选路由）；线上轮次的自动评分（打分进程 `lyteboat flywheel`、SQLite 数据源、评分表和任务队列已有，业务洞察页面与日报、深度复盘与转评测用例、MySQL 还没有，见 6.6）。
@@ -44,7 +44,7 @@
 
 **工作区包。** 每层一个目录，层就是目录（`CLAUDE.md`「Repository layout」）；各包是什么、做什么，见 README 的[项目结构](../README.md#项目结构)。金融智能体 `@lyteboat/agent-finance` 是唯一的示例 agent。
 
-**内核。** `dsh/kernel.json` 列出 16 个 dsh 包：llm、session、system-prompt、tools、skill、agent、agent-loop；session-projection、session-persistence、session-persistence-jsonl；compaction、compaction-basic；agent-loop-testkit；api-session-controller；两个 bundle 包 base（dsh-base）和 headless（dsh-headless）。dsh-base 在内核里，因为发行版要改它的默认组合；dsh-headless 在内核里，因为它带着扩展 `headless-hooks`。其余 dsh 包从 npm 安装，版本按 `dsh.upstream.json` 精确钉住。
+**内核。** `dsh/kernel.json` 列出 17 个 dsh 包：llm、session、session-store、system-prompt、tools、skill、agent、agent-loop；session-projection、session-persistence、session-persistence-jsonl；compaction、compaction-basic；agent-loop-testkit；api-session-controller；两个 bundle 包 base（dsh-base）和 headless（dsh-headless）。dsh-base 在内核里，因为发行版要改它的默认组合；dsh-headless 在内核里，因为它带过扩展 `headless-hooks`（已退役）。其余 dsh 包从 npm 安装，版本按 `dsh.upstream.json` 精确钉住。
 
 **内核扩展（`dsh-compat/contract/extensions.yml`）。**
 
@@ -147,11 +147,11 @@
 - **当数据读，用 schema 校验。** `lyteboatRequestOf(source)`（`lyteboat/plugins/request-context/src/request-projection.ts`）先看 kind 是不是 `'user'`，再把 `lyteboatRequest` 字段取出来用 `lyteboatRequestSchema` 校验，不合 schema 就抛错；不用 `'lyteboatRequest' in source` 这类能力探测（`.claude/rules/typescript.md`的 "No capability probing"）。插件之间只能 `import type`，a2ui 用同样的读法取判定里的卡片（`cardsOfRequest`，`lyteboat/plugins/a2ui/src/cards-projection.ts`）。
 - **上下文只落日志，不给模型看。** 调用方给的上下文原样记在 `context` 上，工具经 `ctx.requestContext.contextOf(agent)` 读取；凭证不放进上下文（`lyteboat/plugins/request-context/src/index.ts` 的模块注释）。实跑：金融智能体几次运行的所有请求体（准入分类、路由、主循环）里都没有 `lyteboatRequest` 字段，也没有上下文里的客户名。
 
-### 2.3 工具集变化按 dsh 0.2.2-rc.5 的工具更新走
+### 2.3 工具集变化按 dsh 0.3.0-rc.4 的工具更新走
 
 - tool-policy 在每次 `lyteboat/pre-assemble` 之后重算 agent 的 `restrict`，被拒的名单变了才重发（`reconcile`，`lyteboat/plugins/tool-policy/src/index.ts`）。技能切换就是一次工具集变化。
 - 内核把两次请求之间的工具集变化记成一条 `developer/message`：source 是 `tool-registry`，内容是 `tool-addition`、`tool-removal`，`headerSeq` 指向变化后的那条 `request/header`。
-- 路由声明了 `toolUpdate` 时，工具变化不开新的请求序列。dsh 默认的 `deepseek-flash` 是 `addition-only`（`dsh:packages/llm/llm-deepseek/src/models.ts:13`）。路由没声明 `toolUpdate`（例如同一目录里的 `deepseek-v4-pro`）时，工具变化开一个新序列：`request/header` 带 `startsSeries`，系统提示替换（`dsh/core/agent-loop/src/agent.ts` `ReactLoopAgent.step`）。请求带 `toolHistory`（同文件 `ReactLoopAgent.buildRequest`）。
+- 工具变化本身不开新的请求序列，路由声明没声明 `toolUpdate` 都一样。只有 surface 的内容变了（系统提示被 `replace` 改写，或消息被重新投影），或被接纳的一步要求时，`request/header` 才带 `startsSeries`（`dsh/core/agent-loop/src/agent.ts` `ReactLoopAgent.buildRequest`）。dsh 默认的 `deepseek-flash` 是 `addition-only`（`dsh:packages/llm/llm-deepseek/src/models.ts:13`）。路由没声明 `toolUpdate` 时，工具声明按当前可见的直接给出，`developer/message` 不发给模型（`dsh/llm/llm/src/content.ts` `projectToolUpdates`）。请求带 `toolHistory`（`ReactLoopAgent.buildRequest`）。
 - `addition-only` 路由上，只增不减的变化保住请求前缀：新工具带 `defer_loading` 声明，由新 user 轮之后的一个 `tool_addition` 块启用。有工具被移除，或者往空工具集里新增时，声明重建：当前可用的工具完整声明，`tool_addition` 块不再发，前缀改变（`dsh/llm/llm/src/content.ts` `rebaseAdditionOnlyHistory`）。
 - 切换技能通常既加又减，所以动态路由切换技能会改掉前缀，只是不开新序列、系统提示不重写。两种路由都在 G4 里；lyteboat 这边由 `lyteboat/plugins/tool-policy/tests/tool-policy.spec.ts` 和 `examples/agents/finance/tests/finance.composite.ts` 覆盖，实跑见 5.4。
 
@@ -200,8 +200,8 @@
 | llm | `dsh/llm/llm` | dsh-base 的 `llm`、`llm-deepseek`、`llm-pi-ai` 行 | 有，用 dsh；默认模型是 dsh-base `agent-default-model` 行的 `deepseek-official` / `deepseek-flash` |
 | tool | `dsh/core/tools` | dsh-base 的 `tools` 行 | 有，用 dsh |
 | skill | `dsh/skill/skill` | dsh-base 的 `skill`、`skill-filesystem`、`tool-skill` 行；agent 的 `lyteboatAgentDef` 挂自己的技能目录（`skillDirs`，缺省是 `assets/skills`） | 有，用 dsh |
-| session | `dsh/core/session` 与持久化 seam | dsh-base 的 `session-persistence-jsonl` 行 | 有，只有 JSONL |
-| memory | dsh 0.2.2-rc.5 的 `packages/` 下没有记忆分组 | lyteboat 自有 seam | 无（6.3） |
+| session | `dsh/core/session`、`dsh/core/session-store` 与持久化 seam | dsh-base 的 `session-persistence-jsonl` 行 | 有，只有 JSONL |
+| memory | dsh 0.3.0-rc.4 的 `packages/` 下没有记忆分组 | lyteboat 自有 seam | 无（6.3） |
 
 规则：
 - **seam 一直在，策略可以关。** 参考实现的记忆由 `ENABLE_MEMORY` 控制，默认关（`ref 仓库:.env-sample`）；lyteboat 让记忆 seam 在每个业务 profile 里都挂着，由 agent 决定开不开记忆策略，这样各业务 profile 的启动行为一致。
@@ -468,7 +468,7 @@
 
 **参考实现。** 每个 (agent, user) 有一份按标题组织的 MEMORY.md（`ref:plugins/memory/manager.py`）。会话开始时冻结一份截断后的快照，注入 `<memory_context>`，并声明它不是当前用户输入（`ref:plugins/memory/prompts.py`）。每轮结束后用一次模型调用抽取要写回的内容，另外定期做 dream 整理。资产诊断 agent 的「外部资产」小节由诊断工具在代码里独占读写；它的模块注释写明，会话末的抽取轮虽然被告知不要动这个标题，模型仍会去「整理」它（加空格、改单位、换全角括号），读取时只好放宽正则。
 
-**dsh。** dsh 0.2.2-rc.5 的 `packages/` 下没有记忆分组。最接近的是 agent-instructions：它把用户级和项目级的 AGENTS.md 类文件作为带来源的 user/message 注入，被压缩遮蔽后重新注入（`dsh:packages/context/agent-instructions/README.md`「Summary」）；这是人写的静态说明，不会自己学习。session-query 能检索历史会话，dsh-base 默认不打开它的全文检索。
+**dsh。** dsh 0.3.0-rc.4 的 `packages/` 下没有记忆分组。最接近的是 agent-instructions：它把用户级和项目级的 AGENTS.md 类文件作为带来源的 user/message 注入，被压缩遮蔽后重新注入（`dsh:packages/context/agent-instructions/README.md`「Summary」）；这是人写的静态说明，不会自己学习。session-query 能检索历史会话，dsh-base 默认不打开它的全文检索。
 
 **社区插件。** npm 上有多个 dsh 记忆插件。G5 金丝雀之一 `@zzerx/dsh-plugin-memory` 0.4.2（`dsh-compat/tests/canaries/canaries.yml`）在 lyteboat 内核上原样可用，但它按「全局」和「项目（以工作区目录为键）」两个作用域存记忆（它的 README「能做什么」），面向编码助手，不按业务用户分区，也没有多实例存储；它发布自己的服务，没有可以挂 provider 的公共 seam。
 
@@ -756,7 +756,7 @@ flowchart TB
   end
   NATIVE["原生底座<br/>dsh 的 web、headless 模板"]
   CT["@lyteboat/contracts"]
-  K["内核 dsh/：16 包，含 dsh-base（发行版策略）与 dsh-headless<br/>agent-loop-intake · agent-loop-pre-assemble · session-controller-prompt-source"]
+  K["内核 dsh/：17 包，含 dsh-base（发行版策略）与 dsh-headless<br/>agent-loop-intake · agent-loop-pre-assemble · session-controller-prompt-source"]
   CLI --> NATIVE
   NATIVE --> K
   CLI --> BASE

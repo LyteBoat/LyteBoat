@@ -22,8 +22,8 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { load, type LoadOptions } from 'js-yaml'
-import { entryListSchema } from '@deepseek-ai/cordis-plugin-include'
+import { load } from 'js-yaml'
+import { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
 import { entryListProblem, type PresetDefinition } from '@deepseek-ai/dsh-agent-preset-registry'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { lyteboatAgentDefIdentitySchema, lyteboatAgentManifestSchema, type LyteboatAgentDefIdentity, type LyteboatAgentManifest, type LyteboatAgentModel } from '@lyteboat/contracts'
@@ -92,9 +92,9 @@ export function locateAgents(roots: readonly string[], include: readonly string[
   return ids.map(id => ({ id, dir: join(found.get(id) ?? '', id) }))
 }
 
-function readYaml(path: string, options?: LoadOptions): unknown {
+function readYaml(path: string, parse: (text: string) => unknown = text => load(text)): unknown {
   try {
-    return load(readFileSync(path, 'utf8'), options)
+    return parse(readFileSync(path, 'utf8'))
   } catch (error: unknown) {
     throw new Error(`agent-catalog: cannot read ${path}: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
   }
@@ -136,7 +136,7 @@ function isRelativeModule(moduleName: string): boolean {
 function readAgentRows(id: string, dir: string): { rows: PresetDefinition['plugins']; agentDefSource: AgentDefSource } {
   const compositionPath = join(dir, AGENT_COMPOSITION_FILE)
   if (existsSync(compositionPath)) {
-    const rows: unknown = readYaml(compositionPath, { schema: entryListSchema })
+    const rows: unknown = readYaml(compositionPath, parseEntryYaml)
     const problem = entryListProblem(rows, compositionPath)
     if (problem !== undefined || !Array.isArray(rows)) throw new Error(`agent-catalog: ${problem ?? `${compositionPath} must be a list of plugin rows`}`)
     // Checked by the registry's own entry-list check above.

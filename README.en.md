@@ -41,7 +41,7 @@ lyteboat turns that last mile into a reusable chassis for vertical agents. A tea
   - Import of external conversation history: `/chat` imports only the rounds a session lacks by trace id, each as a turn of its own answered without a model call (`@lyteboat/history-import`).
 - **One business agent is one directory.** Write its composition file, skills, tools, and card templates under `examples/agents/<id>/`.
 - **A business agent gets only what it declares.** The five business modes, `serve`, `eval`, `studio`, `inspect`, and `flywheel`, all list the business base (`@lyteboat/base`): no coding tools, no sandbox, no human approval; no host persona, no working-directory AGENTS.md, and no list of the installed packages in model requests. The dsh tools an agent uses, and its skills, are written in its own composition.
-- **Compatible with the dsh ecosystem.** lyteboat is a distribution of dsh: it owns the source of dsh's 16 kernel packages under their published names (`dsh/`), so official packages and community plugins run on lyteboat's implementation unchanged. It keeps the protocol, interfaces, and behavior of the dsh release it tracks, and six gates, G1–G6, prove it ([`dsh-compat/`](dsh-compat/README.md)).
+- **Compatible with the dsh ecosystem.** lyteboat is a distribution of dsh: it owns the source of dsh's 17 kernel packages under their published names (`dsh/`), so official packages and community plugins run on lyteboat's implementation unchanged. It keeps the protocol, interfaces, and behavior of the dsh release it tracks, and six gates, G1–G6, prove it ([`dsh-compat/`](dsh-compat/README.md)).
 - **Traceable.** Everything a model sees is reconstructable from the session log, and every fact lyteboat records rides an envelope dsh already knows.
 - **Served turns scored automatically.** `lyteboat flywheel` is a standing process beside `serve`: it reads the session logs, has a model score each ended turn on four dimensions into a verdict of good, fair, bad, or uncertain, and keeps the scores in a SQLite database on the machine. Scoring writes no session, and each agent has a token budget of its own.
 
@@ -49,7 +49,7 @@ lyteboat turns that last mile into a reusable chassis for vertical agents. A tea
 
 ### Requirements
 
-- Node.js 24.9+
+- Node.js 24.22.3+ (or 26.13.1+)
 - pnpm 11.7 (`corepack enable` picks up the version pinned in `package.json`)
 
 ### Install and build
@@ -247,7 +247,7 @@ The guides are written in Chinese.
 ## Repository layout
 
 ```
-dsh/                  the kernel: the 16 dsh packages dsh/kernel.json lists, under their @deepseek-ai/* names
+dsh/                  the kernel: the 17 dsh packages dsh/kernel.json lists, under their @deepseek-ai/* names
 lyteboat/             lyteboat's 32 packages, one directory per layer
   apps/               processes: the lyteboat launcher
   bundles/            compositions: base (the business base, in every business profile) and one each behind serve, eval, studio, inspect, and flywheel
@@ -328,8 +328,8 @@ Syncing a new dsh release, promoting a package into the kernel, and running G3 a
 
 ## Status and roadmap
 
-- Tracks dsh **0.2.2-rc.5** (`dsh.upstream.json`). The kernel is its import plus lyteboat's three registered extensions (`agent-loop-intake`, `agent-loop-pre-assemble`, `session-controller-prompt-source`) and dsh-base's one distribution policy (the three uploads off, COMPAT §8), and every gate above passes against it.
-- Provides nine commands: the native base's `lyteboat web` (dsh's web app) and `headless` (a one-shot task dsh's own agent answers); the business base's `serve` (the `/chat` service), `eval` (eval cases), `release` (the release gate and lock), `inspect` (what an agent is made of), `studio` (the Studio workshop), and `flywheel` (scores served turns); and `config dump` (any profile's composed plugin tree), with the capability plugins behind them, the finance agent, the distribution tooling and the 16-package kernel, and the compatibility gates G1–G6. The [CHANGELOG](CHANGELOG.md) has the full list.
+- Tracks dsh **0.3.0-rc.4** (`dsh.upstream.json`). The kernel is its import plus lyteboat's three registered extensions (`agent-loop-intake`, `agent-loop-pre-assemble`, `session-controller-prompt-source`) and dsh-base's one distribution policy (the three uploads off, COMPAT §8), and every gate above passes against it.
+- Provides nine commands: the native base's `lyteboat web` (dsh's web app) and `headless` (a one-shot task dsh's own agent answers); the business base's `serve` (the `/chat` service), `eval` (eval cases), `release` (the release gate and lock), `inspect` (what an agent is made of), `studio` (the Studio workshop), and `flywheel` (scores served turns); and `config dump` (any profile's composed plugin tree), with the capability plugins behind them, the finance agent, the distribution tooling and the 17-package kernel, and the compatibility gates G1–G6. The [CHANGELOG](CHANGELOG.md) has the full list.
 - The flywheel is built in four steps, and the first is done: the scoring process `lyteboat flywheel`, the SQL datasource (SQLite), the evaluation tables and the job queue, the judge, and the worker. Still to come, in order: the business-insight pages and the daily report; deep review and turning a turn into an eval case; MySQL. Scoring quality has not yet been checked with a real model.
 - Known limitations:
   - A business mode's model requests still carry a few traces of the host: dsh's skill-invocation message names the skill's absolute directory; the compaction summarizer's instructions are written for a coding assistant; every loop request carries a working-directory runtime context holding the absolute path of the agent's working directory on the server. A persona can no longer use `{{cwd}}`: dsh no longer provides the variable, and a persona that keeps it fails before the request. The launcher also still reads a `.env` in the directory it starts in (kept for the operator's deployment settings).

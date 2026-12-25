@@ -152,7 +152,8 @@ export default class StudioWebPages {
       response.writeHead(200, { ...STUDIO_PAGE_HEADERS, 'content-type': CONTENT_TYPES['.html'] ?? 'text/html', 'content-length': index.byteLength, 'cache-control': 'no-cache' })
       response.end(request.method === 'HEAD' ? undefined : index)
     }
-    ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: STUDIO_WEB_PREFIX, handler }), 'studio-web: /studio')
-    ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/', handler: (_request, response) => { sendStudioText(response, 302, 'the Studio is at /studio/', { location: `${STUDIO_WEB_PREFIX}/` }) } }), 'studio-web: /')
+    // The pages carry no data: the app signs in against /api/studio, so the web server admits every request here.
+    ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: STUDIO_WEB_PREFIX, auth: 'anonymous', handler }), 'studio-web: /studio')
+    ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/', auth: 'anonymous', handler: (_request, response) => { sendStudioText(response, 302, 'the Studio is at /studio/', { location: `${STUDIO_WEB_PREFIX}/` }) } }), 'studio-web: /')
   }
 }

@@ -14,30 +14,31 @@
  * are provided to the tree through `ctx.cmdlineArgs`.
  *
  * Adapted from deepseek-ai/deepseek-harness apps/cli/src/profile-boot.ts
- * @ dsh-v0.2.2-rc.5 (9c2670d3), MIT — see THIRD_PARTY_NOTICES.md. Changes:
+ * @ dsh-v0.3.0-rc.4 (22a53e17), MIT — see THIRD_PARTY_NOTICES.md. Changes:
  * lyteboat's own template table replaces dsh's shipped-profile initialization,
  * `--from-default-profile` and the application-owned profile runtime are
  * dropped, a skipped bundle the profile's lyteboat template lists fails the
  * boot instead of being reported, the launcher's own overlays (`--plugin`)
- * sit above the `--patch` overlays, a startup failure is left to the process
+ * are written to a temporary file that sits above the `--patch` overlays, a startup failure is left to the process
  * exit instead of disposing the tree and the proxy first (the launcher is the
  * only caller, and its process ends on the error), and `FiberState` reads go
  * through `FIBER_STATE` (`fiber-state.ts`).
  * @module @lyteboat/cli/profile-boot
  */
 
-import { existsSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
-import type { PatchOptions } from '@deepseek-ai/cordis-plugin-include'
+import { stringifyEntryYaml, type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 import {
   boot,
   createRuntimeResolution,
   initProfile,
   installFailLoud,
-  loadOverlayPatches,
   loadProfile,
+  reportBundlePluginWarnings,
   reportSkippedBundles,
   PluginPackages,
   PROFILE_PATCH_FILENAME,
@@ -180,8 +181,23 @@ interface ComposedProfile {
   profile: Profile
   /** The installation's package resolution, computed before any plugin imports. */
   resolution: RuntimeResolution
-  /** Layers above the user layers: `--patch` overlays, then the launcher's own. */
-  overlays: PatchOptions[]
+  /** Overlay files above the user layers, in order: `--patch` files, then the launcher's own. */
+  overlayPaths: string[]
+}
+
+/**
+ * Write the launcher's in-memory layers to a file of their own: dsh reads
+ * overlays from `ProfileContext.overlayPaths` on every composition, so the
+ * file lives as long as the process.
+ * @param overlays - the launcher's layers.
+ * @returns the file's absolute path.
+ */
+function writeLauncherOverlay(overlays: readonly PatchOptions[]): string {
+  const dir = mkdtempSync(join(tmpdir(), 'lyteboat-launcher-'))
+  const path = join(dir, PROFILE_PATCH_FILENAME)
+  writeFileSync(path, stringifyEntryYaml(overlays))
+  process.once('exit', () => { rmSync(dir, { recursive: true, force: true }) })
+  return path
 }
 
 /**
@@ -189,7 +205,7 @@ interface ComposedProfile {
  * @param name - the profile name.
  * @param patchFiles - `--patch` overlay paths, in argv order.
  * @param launcherOverlays - in-memory layers the launcher derives from its own flags.
- * @returns the profile, its package resolution, and its overlays.
+ * @returns the profile, its package resolution, and its overlay files.
  */
 async function composeProfile(
   name: string,
@@ -198,10 +214,12 @@ async function composeProfile(
 ): Promise<ComposedProfile> {
   const profile = prepareProfile(name, true)
   const resolution = await createRuntimeResolution({ installAnchor: INSTALL_ANCHOR, profile })
+  reportBundlePluginWarnings(NAME, resolution)
   // Launcher-generated layers (`--plugin` rows) sit above every file overlay so a
   // user file can never displace them.
-  const overlays = [...patchFiles.flatMap(file => loadOverlayPatches(NAME, resolve(file))), ...launcherOverlays]
-  return { profile, resolution, overlays }
+  const overlayPaths = patchFiles.map(file => resolve(file))
+  if (launcherOverlays.length > 0) overlayPaths.push(writeLauncherOverlay(launcherOverlays))
+  return { profile, resolution, overlayPaths }
 }
 
 /** Options for {@link runProfile}. */
@@ -274,7 +292,7 @@ export async function runProfile(options: RunProfileOptions): Promise<{ ctx: Con
     startedBundles: composed.profile.layers.map(layer => layer.packageName),
     cwd: process.cwd(),
     home: resolveDshHome(),
-    overlays: composed.overlays,
+    overlayPaths: composed.overlayPaths,
     telemetryDisabledEnv: process.env['DSH_TELEMETRY_DISABLED'],
   }
   let exitRequested = false

@@ -61,7 +61,8 @@ describe('G5: community canaries run the same on the official release and on lyt
 
   it.each(canaries.map(canary => [`${canary.name}@${canary.version} (${canary.risk})`, canary] as const))('%s', async (_label, canary) => {
     const slug = canary.name.replace(/[@/]/gu, '_')
-    const official = await runCanary(vanilla, canary, root, `${slug}-vanilla`)
+    // The two labels have the same length: a plugin that cuts text by length, the run directory's path included, then cuts it at the same place in both runs.
+    const official = await runCanary(vanilla, canary, root, `${slug}-official`)
     const ours = await runCanary(lyteboat, canary, root, `${slug}-lyteboat`)
     expect(official.code, official.stderr).toBe(0)
     expect(official.stderr).not.toContain('did not activate')

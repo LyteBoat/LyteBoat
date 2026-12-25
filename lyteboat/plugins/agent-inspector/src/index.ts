@@ -116,7 +116,7 @@ export class AgentInspectorService extends Service {
       for (const tool of skill.requiredTools) requiredBy.set(tool, [...requiredBy.get(tool) ?? [], skill.name])
     }
     const visible = new Set(this.ctx.toolPolicy.visible(lookup.scope))
-    return this.ctx.tools.schemas(lookup.scope).map((schema): StudioTool => {
+    return this.ctx.tools.getAll(lookup.scope).map((schema): StudioTool => {
       const meta = this.ctx.toolPolicy.metaOf(schema.name, lookup.scope)
       // A declaration without a visibility is `always`, the policy's default.
       const declared: StudioToolDeclaration = meta === undefined ? 'inherited' : meta.visibility ?? 'always'
