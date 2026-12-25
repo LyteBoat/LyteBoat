@@ -1,0 +1,57 @@
+{
+  "name": "@lyteboat/flywheel-worker",
+  "version": "0.1.1",
+  "license": "MIT",
+  "description": "lyteboat's flywheel worker: the standing process that finds ended turns in the turn metrics, queues and leases scoring jobs within each agent's token budget, and purges what outlived its retention",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lyteboat/lyteboat.git",
+    "directory": "lyteboat/plugins/flywheel-worker"
+  },
+  "homepage": "https://github.com/lyteboat/lyteboat#readme",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@lyteboat/source": "./src/index.ts",
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    }
+  },
+  "files": [
+    "lib"
+  ],
+  "dependencies": {
+    "@lyteboat/agent-catalog": "workspace:*",
+    "@lyteboat/agent-inspector": "workspace:*",
+    "@lyteboat/contracts": "workspace:*",
+    "@lyteboat/flywheel-judge": "workspace:*",
+    "@lyteboat/flywheel-store": "workspace:*",
+    "@lyteboat/session-index": "workspace:*",
+    "@lyteboat/turn-metrics": "workspace:*",
+    "@deepseek-ai/schemastery": "catalog:"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "catalog:cordis"
+  },
+  "devDependencies": {
+    "@lyteboat/datasource-sql": "workspace:*",
+    "@lyteboat/distro": "workspace:*",
+    "@lyteboat/model-side-call": "workspace:*",
+    "@lyteboat/skill-router": "workspace:*",
+    "@lyteboat/testkit": "workspace:*",
+    "@lyteboat/tool-policy": "workspace:*",
+    "@lyteboat/turn-outcome": "workspace:*",
+    "@deepseek-ai/cordis": "catalog:cordis",
+    "@deepseek-ai/cordis-plugin-loader": "catalog:cordis",
+    "@deepseek-ai/dsh-agent": "workspace:*",
+    "@deepseek-ai/dsh-agent-default-model": "catalog:dsh",
+    "@deepseek-ai/dsh-agent-preset-registry": "catalog:dsh",
+    "@deepseek-ai/dsh-llm": "workspace:*",
+    "@deepseek-ai/dsh-session": "workspace:*",
+    "@deepseek-ai/dsh-session-persistence-jsonl": "workspace:*",
+    "@deepseek-ai/dsh-skill": "workspace:*"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -7,7 +7,7 @@
  * dsh's `loadProfile` only knows dsh's own shipped names, so lyteboat initializes
  * these itself before handing the directory over. Whether the user layers
  * reload live is the composition's call: dsh-base's `hmr` row reloads them,
- * and dsh-headless, `@lyteboat/serve`, `@lyteboat/eval`, `@lyteboat/studio`, and `@lyteboat/inspect` disable it.
+ * and dsh-headless, `@lyteboat/serve`, `@lyteboat/eval`, `@lyteboat/studio`, `@lyteboat/inspect`, and `@lyteboat/flywheel` disable it.
  * @module @lyteboat/cli/templates
  */
 
@@ -48,6 +48,9 @@ export const LYTEBOAT_PROFILE_TEMPLATES: Readonly<Record<string, LyteboatProfile
   inspect: {
     bundles: ['@deepseek-ai/dsh-base', '@lyteboat/base', '@lyteboat/inspect'],
   },
+  flywheel: {
+    bundles: ['@deepseek-ai/dsh-base', '@lyteboat/base', '@lyteboat/flywheel'],
+  },
 }
 
 /** The profile `lyteboat web` boots when `--profile` is absent. */
@@ -67,3 +70,6 @@ export const DEFAULT_STUDIO_PROFILE = 'studio'
 
 /** The profile `lyteboat inspect` boots when `--profile` is absent. */
 export const DEFAULT_INSPECT_PROFILE = 'inspect'
+
+/** The profile `lyteboat flywheel` boots when `--profile` is absent. */
+export const DEFAULT_FLYWHEEL_PROFILE = 'flywheel'

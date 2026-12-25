@@ -1,0 +1,38 @@
+{
+  "name": "@lyteboat/datasource-sql",
+  "version": "0.1.1",
+  "license": "MIT",
+  "description": "lyteboat's SQL datasource: it opens the deployment's database (SQLite through node:sqlite), runs each owner's migrations under one lock, and hides the dialect differences behind the datasourceSql service; it knows no table of its own",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lyteboat/lyteboat.git",
+    "directory": "lyteboat/plugins/datasource-sql"
+  },
+  "homepage": "https://github.com/lyteboat/lyteboat#readme",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@lyteboat/source": "./src/index.ts",
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    }
+  },
+  "files": [
+    "lib"
+  ],
+  "dependencies": {
+    "@deepseek-ai/dsh-home-paths": "catalog:dsh",
+    "@deepseek-ai/schemastery": "catalog:",
+    "kysely": "catalog:"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "catalog:cordis"
+  },
+  "devDependencies": {
+    "@lyteboat/testkit": "workspace:*",
+    "@deepseek-ai/cordis": "catalog:cordis"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

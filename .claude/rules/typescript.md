@@ -41,7 +41,7 @@ A boundary between packages is a declared contract, never a concrete class: a ty
 A name tells the reader what the thing is and whom it belongs to, without reading its body. A name that needs a comment to explain it gets renamed.
 
 - **Owner first.** Types, services, events, projection keys, and exported functions carry their owner: `LyteboatToolMeta` not `Meta`, `SkillRouterSettings` not `Settings`, `lyteboatActiveSkill` not `activeSkill`, `lyteboatAgentDef`. Services publish under an unambiguous key (`toolPolicy`, `skillRouter`, `a2ui`, `historyImport`); log nodes and events are `lyteboat/<noun>`; projection keys are `lyteboat<Noun>`.
-- **Packages say what they do.** A package is `<object>-<role>`: the object a noun from the harness vocabulary (agent, session, turn, request, tool, skill, model, card, history, eval, studio), the role a word from the role table at the end of this section. A reader tells what the package does from its name alone. No mechanism or filler words (`guard`, `manager`, `handler`, `record`, `util`, `common`, `misc`) and no in-house abbreviations (`aux`, `def`); `api`, `http`, `llm`, `ui`, `id` are fine. A public protocol may name its package (`a2ui`).
+- **Packages say what they do.** A package is `<object>-<role>`: the object a noun from the harness vocabulary (agent, session, turn, request, tool, skill, model, card, history, eval, flywheel, studio), the role a word from the role table at the end of this section. A reader tells what the package does from its name alone. No mechanism or filler words (`guard`, `manager`, `handler`, `record`, `util`, `common`, `misc`) and no in-house abbreviations (`aux`, `def`); `api`, `http`, `llm`, `ui`, `id` are fine. A public protocol may name its package (`a2ui`).
 - **One concept, one word.** The service is the package name in camelCase (`turn-outcome` → `turnOutcome`); a second service in the package is `<service><Subpath>`; its projection is `lyteboat` + the noun (`lyteboatTurnOutcomes`); its types use the same noun (`LyteboatTurnOutcome`). A role word means one thing everywhere; a new one goes into the table with its meaning before it is used.
 - **Tiers and implementations.** Parts of one feature take a tier suffix (`studio-web`, `studio-api`, `studio-auth`); implementations of one service are `<service>-<implementation>`.
 - **Written names stay.** Event types and envelope fields in session logs, on-disk paths and file fields, and services third-party plugins inject (`lyteboatDistro`) keep their spelling when a package is renamed.
@@ -71,6 +71,10 @@ Role words:
 | `inspector` | reads what something is made of without running it | `agent-inspector` |
 | `runner` | executes a batch | `eval-runner` |
 | `index` | lists and searches stored items | `session-index` |
+| `datasource` | connects one kind of storage | `datasource-sql` |
+| `store` | owns a set of tables and every query on them | `flywheel-store` |
+| `judge` | has a model give a verdict | `flywheel-judge` |
+| `worker` | a standing process that leases queued jobs | `flywheel-worker` |
 | `api`, `web`, `auth` | tiers: HTTP interface, browser pages, sign-in | `chat-api`, `studio-*` |
 
 ## Comments and docstrings

@@ -63,6 +63,16 @@ describe('agentDigest', () => {
     expect(Object.keys(base.files)).toEqual(['agent.cordis.yml', 'src/tests/case.ts'])
   })
 
+  it('is the same with and without the top-level diagnosis file, which a deeper file of that name still changes', () => {
+    const base = agentDigest(tree({ 'agent.cordis.yml': '[]\n', 'lib/agent.js': 'x' }))
+
+    const withProfile = agentDigest(tree({ 'agent.cordis.yml': '[]\n', 'lib/agent.js': 'x', 'diagnosis.yml': 'intakeScope: accounts only\n' }))
+    const nested = agentDigest(tree({ 'agent.cordis.yml': '[]\n', 'lib/agent.js': 'x', 'assets/diagnosis.yml': 'intakeScope: accounts only\n' }))
+
+    expect(withProfile).toEqual(base)
+    expect(nested.digest).not.toBe(base.digest)
+  })
+
   it('refuses a symbolic link outside the excluded entries', () => {
     const dir = tree({ 'agent.cordis.yml': '[]\n', 'assets/real.md': 'a' })
     symlinkSync(join(dir, 'assets', 'real.md'), join(dir, 'assets', 'link.md'))

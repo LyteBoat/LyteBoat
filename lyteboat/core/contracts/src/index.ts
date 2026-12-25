@@ -132,6 +132,13 @@ export const lyteboatSkillMetaSchema: z.ZodType<LyteboatSkillMeta> = z.strictObj
  */
 export type LyteboatCardEmission = 'immediate' | 'deferred' | 'deferred_discard'
 
+/**
+ * The source of the regular expression that reads a card marker in answer
+ * text, its one group the area. `[[card:<area>]]`: an area of ASCII letters,
+ * digits, `_`, `-`, or CJK, at most 64 characters.
+ */
+export const LYTEBOAT_CARD_MARKER_SOURCE = /\[\[card:([A-Za-z0-9_\-\u4e00-\u9fff]{1,64})\]\]/u.source
+
 /** One rendered A2UI card, as a tool result's `meta.lyteboat.cards` carries it (a type, so it is JSON). */
 export type LyteboatResultCard = {
   surfaceId: string

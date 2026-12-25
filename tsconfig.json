@@ -102,6 +102,18 @@
       "path": "./lyteboat/plugins/turn-metrics"
     },
     {
+      "path": "./lyteboat/plugins/datasource-sql"
+    },
+    {
+      "path": "./lyteboat/plugins/flywheel-store"
+    },
+    {
+      "path": "./lyteboat/plugins/flywheel-judge"
+    },
+    {
+      "path": "./lyteboat/plugins/flywheel-worker"
+    },
+    {
       "path": "./lyteboat/plugins/studio-auth"
     },
     {
@@ -121,6 +133,9 @@
     },
     {
       "path": "./lyteboat/bundles/studio"
+    },
+    {
+      "path": "./lyteboat/bundles/flywheel"
     },
     {
       "path": "./lyteboat/apps/cli"

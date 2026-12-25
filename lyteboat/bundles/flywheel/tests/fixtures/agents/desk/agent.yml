@@ -1,0 +1,4 @@
+name: Desk
+description: 回答订单在哪、怎么退货的测试 agent。
+version: 0.1.0
+model: { provider: deepseek-official, model: deepseek-flash }

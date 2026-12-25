@@ -36,7 +36,7 @@ describe('lyteboat profile templates', () => {
 
   test('a business profile is dsh-base, the business base, and one mode bundle', () => {
     const business = Object.entries(LYTEBOAT_PROFILE_TEMPLATES).filter(([, template]) => template.bundles.includes('@lyteboat/base'))
-    expect(business.map(([name]) => name).sort()).toEqual(['eval', 'inspect', 'serve', 'studio'])
+    expect(business.map(([name]) => name).sort()).toEqual(['eval', 'flywheel', 'inspect', 'serve', 'studio'])
     for (const [name, { bundles }] of business) {
       expect(bundles, name).toEqual(['@deepseek-ai/dsh-base', '@lyteboat/base', `@lyteboat/${name}`])
     }

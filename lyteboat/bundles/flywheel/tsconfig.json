@@ -1,0 +1,39 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib"
+  },
+  "include": [
+    "src"
+  ],
+  "references": [
+    {
+      "path": "../../core/contracts"
+    },
+    {
+      "path": "../../plugins/agent-catalog"
+    },
+    {
+      "path": "../../plugins/agent-inspector"
+    },
+    {
+      "path": "../../plugins/datasource-sql"
+    },
+    {
+      "path": "../../plugins/flywheel-judge"
+    },
+    {
+      "path": "../../plugins/flywheel-store"
+    },
+    {
+      "path": "../../plugins/flywheel-worker"
+    },
+    {
+      "path": "../../plugins/session-index"
+    },
+    {
+      "path": "../../plugins/turn-metrics"
+    }
+  ]
+}

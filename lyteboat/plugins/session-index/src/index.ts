@@ -6,7 +6,8 @@
  * bounds when that turn started); a bounded search (the 500 newest sessions
  * the same filters leave) by session id, human message, or trace id; one
  * session folded into its timeline, with the state its tools accumulated;
- * and one session as stored. Only end
+ * one session as stored; and what a judge reads of one ended turn
+ * (`session-turn-material.ts`). Only end
  * users' and operators' sessions are listed: an eval run, owner kind
  * `system`, is not, nor a session no request owns. How a turn counts is one
  * rule (`turnStatusOf`), which the figures drawn from turn metrics use too.
@@ -22,6 +23,7 @@ import type { SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-se
 import { SessionPersistenceNotFoundError, type SessionHandle, type SessionPersistenceRevision, type SessionPersistenceSnapshot } from '@deepseek-ai/dsh-session-persistence'
 import type { AgentCatalogEntry } from '@lyteboat/agent-catalog'
 import type { JsonValue, LyteboatRequestOwner } from '@lyteboat/contracts'
+import type { FlywheelTurnMaterial, FlywheelTurnRef } from '@lyteboat/contracts/flywheel'
 import type {
   StudioSessionDetail,
   StudioSessionFindAnswer,
@@ -34,6 +36,7 @@ import type {
 import type {} from '@lyteboat/tool-policy'
 import type {} from '@lyteboat/turn-outcome'
 import { foldSession, type SessionSearchFacts } from './session-fold.ts'
+import { sessionTurnMaterialOf } from './session-turn-material.ts'
 import { sessionTurnStatusOf, type SessionTurn, type SessionTurnFacts, type SessionTurnStatus } from './session-turn-status.ts'
 
 export type { SessionTurnStatus } from './session-turn-status.ts'
@@ -173,6 +176,21 @@ export class SessionIndexService extends Service {
   }
 
   /**
+   * Everything a judge reads of one ended turn.
+   * @param turn - the agent, the session, and dsh's turn number.
+   * @param around - how many earlier exchanges to include, and whether to include the next turn's question.
+   * @returns the material; undefined when the session is not the agent's or is unknown, when the log does not hold the turn's end yet, or when the turn is imported history.
+   * @throws when the session's log cannot be read.
+   */
+  async turnMaterial(turn: FlywheelTurnRef, around: { prior: number; nextQuestion: boolean }): Promise<FlywheelTurnMaterial | undefined> {
+    const stored = await this.storedOf(turn.agentId, turn.sessionId, 'thrown')
+    if (stored === undefined) return undefined
+    const outcomes = this.ctx.turnOutcome.fold(stored.inheritedEventCount, stored.events)
+    const folded = foldSession(stored.header, stored.inheritedEventCount, stored.events, outcomes)
+    return this.belongs(folded, turn.agentId) ? sessionTurnMaterialOf(turn, around, { events: stored.events, outcomes, timeline: folded.items }) : undefined
+  }
+
+  /**
    * How an ended turn counts for the Studio, by the rule the `statuses` filter uses.
    * @param turn - its outcome kind and tool calls, as its metric line has them.
    */
@@ -242,20 +260,22 @@ export class SessionIndexService extends Service {
     return session
   }
 
-  private async storedOf(agentId: string, sessionId: string): Promise<StoredSession | undefined> {
+  private async storedOf(agentId: string, sessionId: string, unopenable: 'skipped' | 'thrown' = 'skipped'): Promise<StoredSession | undefined> {
     const entry = await this.entryOf(agentId)
     if (entry === undefined) return undefined
-    const stored = await this.read(sessionId as SessionId)
+    const stored = await this.read(sessionId as SessionId, unopenable)
     return stored?.header.cwd === entry.workdir ? stored : undefined
   }
 
-  private async read(sessionId: SessionId): Promise<StoredSession | undefined> {
+  private async read(sessionId: SessionId, unopenable: 'skipped' | 'thrown' = 'skipped'): Promise<StoredSession | undefined> {
     let handle: SessionHandle
     try {
       handle = await this.ctx.sessionPersistence.open(sessionId, 'read')
     } catch (error: unknown) {
-      // A session removed since the listing, or an id that never existed, reads as none; anything else is logged and skipped.
-      if (!(error instanceof SessionPersistenceNotFoundError)) this.ctx.logger.warn(`lyteboat session index: cannot read ${sessionId}: ${error instanceof Error ? error.message : String(error)}`)
+      // A session removed since the listing, or an id that never existed, reads as none; anything else is logged and skipped, or thrown to a caller that must tell it from none.
+      if (error instanceof SessionPersistenceNotFoundError) return undefined
+      if (unopenable === 'thrown') throw error
+      this.ctx.logger.warn(`lyteboat session index: cannot read ${sessionId}: ${error instanceof Error ? error.message : String(error)}`)
       return undefined
     }
     try {

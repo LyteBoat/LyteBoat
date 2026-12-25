@@ -1,0 +1,198 @@
+/**
+ * The flywheel composition in process (dsh-base, @lyteboat/base,
+ * @lyteboat/flywheel) over the sessions a serve composition wrote, with the
+ * scripted model: the scoring process finds the turns that ended since it
+ * first saw the agent, judges each once, and stores the scores; a second start finds
+ * nothing new and judges nothing again; `status` reads the database, `score`
+ * judges one turn on request, and `db export` prints the tables' DDL. The
+ * scoring process never writes a session log.
+ */
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { fileURLToPath } from 'node:url'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import type { LyteboatFlywheelStatus } from '@lyteboat/contracts/cli'
+import { postChat } from '@lyteboat/testkit/chat-client'
+import { LYTEBOAT_FLYWHEEL_BUNDLES, LYTEBOAT_SERVE_BUNDLES, bootComposition, startComposition, type CompositionRun, type PatchOptions } from '@lyteboat/testkit/composition'
+import { createLyteboatScratch } from '@lyteboat/testkit/scratch'
+import { findSessionLogs, waitForSessionLog } from '@lyteboat/testkit/session-log'
+import { scriptedModelEnv, startScriptedModel, withTitle, type RecordedRequest, type ScriptedModel, type ScriptedReply } from '@lyteboat/testkit/scripted-model'
+
+const AGENTS = fileURLToPath(new URL('./fixtures/agents', import.meta.url))
+
+/** Short waits, so the worker scans and polls within milliseconds. */
+const FAST_WORKER: PatchOptions = { id: 'flywheel-worker', config: { scanIntervalMs: 50, pollIntervalMs: 20, materialRetryMs: 50 } }
+
+/** What the judge answers for a turn's prompt: every dimension 5 on `order-status`, citing the turn's last answer. */
+function judging(request: RecordedRequest): string {
+  const { turn } = JSON.parse(request.latestMessage) as { turn: { items: { seq: number; kind: string }[] } }
+  const scored = { status: 'assessable', score: 5, reason: '答复给出了订单的位置', evidence: [turn.items.findLast(item => item.kind === 'assistant')?.seq ?? -1] }
+  return JSON.stringify({
+    boundary: 'in_scope',
+    summary: '助手说明了订单在哪。',
+    capabilities: [{ capability: 'order-status', task_resolution: scored, groundedness: scored, skill_match: scored }],
+    context_loss: { detected: false, reason: null },
+    clarification: { triggered: false, capability: null, gap: null },
+    new_demand: { detected: false, label: null, goal: null },
+    attributions: {},
+    detail_requests: [],
+  })
+}
+
+/** The agent answers `OK:<the message>`; the judge answers a judging. */
+const script = (request: RecordedRequest): ScriptedReply => ({ text: request.purpose === 'judge' ? judging(request) : `OK:${request.latestMessage}` })
+
+describe('lyteboat flywheel (in process, scripted model)', () => {
+  const scratch = createLyteboatScratch('flywheel')
+  let model: ScriptedModel
+  let home: string
+  let workspace: string
+  let sessionId: string
+
+  const judgeRequests = (): RecordedRequest[] => model.requests.filter(request => request.purpose === 'judge')
+  const flywheel = (args: readonly string[]): Promise<CompositionRun> =>
+    bootComposition({ bundles: LYTEBOAT_FLYWHEEL_BUNDLES, args, cwd: workspace, home, env: scriptedModelEnv(model) })
+  const status = async (): Promise<LyteboatFlywheelStatus> => JSON.parse((await flywheel(['status', '--result', 'json'])).stdout) as LyteboatFlywheelStatus
+
+  /** What the database holds: how many agents, and how many scoring jobs done; nothing before it exists. */
+  function stored(): { agents: number; doneJobs: number } {
+    let database: DatabaseSync
+    try {
+      database = new DatabaseSync(join(home, 'db', 'lyteboat.sqlite'), { readOnly: true })
+    } catch {
+      // No database file yet: the scoring process has not started.
+      return { agents: 0, doneJobs: 0 }
+    }
+    try {
+      const count = (sql: string): number => Number(database.prepare(sql).get()?.['n'] ?? 0)
+      return { agents: count('select count(*) as n from flywheel_agents'), doneJobs: count('select count(*) as n from flywheel_jobs where status = \'done\'') }
+    } catch {
+      // The tables are being created.
+      return { agents: 0, doneJobs: 0 }
+    } finally {
+      database.close()
+    }
+  }
+
+  /** Run the scoring process until it knows the agent and `doneJobs` jobs are done, then stop it. */
+  async function scoreUntil(doneJobs: number): Promise<CompositionRun> {
+    const running = startComposition({ bundles: LYTEBOAT_FLYWHEEL_BUNDLES, args: ['--agents', AGENTS], patches: [FAST_WORKER], cwd: workspace, home, env: scriptedModelEnv(model), timeoutMs: 100_000 })
+    await running.waitForStdout(/^lyteboat flywheel: scoring desk \(deepseek-official\/deepseek-flash\)$/mu)
+    await vi.waitFor(() => { expect(stored()).toEqual({ agents: 1, doneJobs }) }, { timeout: 60_000, interval: 50 })
+    return running.stop()
+  }
+
+  beforeAll(async () => {
+    model = await startScriptedModel(withTitle(script), { apiKey: 'mock-key' })
+    ;({ home, workspace } = scratch.run('flywheel'))
+  })
+
+  /** Serve the desk agent, ask it three questions in two sessions, and stop. */
+  async function serveThreeTurns(): Promise<void> {
+    const serve = startComposition({
+      bundles: LYTEBOAT_SERVE_BUNDLES,
+      args: ['--agents', AGENTS, '--port', '0'],
+      patches: [{ id: 'chat-api', config: { auth: 'none' } }],
+      cwd: workspace,
+      home,
+      env: scriptedModelEnv(model),
+      timeoutMs: 100_000,
+    })
+    const chat = (await serve.waitForStdout(/^lyteboat serve: (http:\/\/127\.0\.0\.1:\d+\/chat) /mu))[1] ?? ''
+    const first = await postChat(chat, { agent_id: 'desk', user_id: 'u-1', message: '订单 17 到哪了' })
+    sessionId = (first.body as { session_id: string }).session_id
+    await postChat(chat, { agent_id: 'desk', user_id: 'u-1', session_id: sessionId, message: '那订单 18 呢' })
+    await postChat(chat, { agent_id: 'desk', user_id: 'u-2', message: '订单 19 到哪了' })
+    await waitForSessionLog(home, sessionId, log => log.filter(record => record['type'] === 'turn/end').length === 2)
+    const served = await serve.stop()
+    expect(served.code, served.stderr).toBe(0)
+  }
+
+  afterAll(async () => {
+    await model.close()
+    scratch.remove()
+  })
+
+  it('reports a missing database before any scoring process ran, and creates nothing', async () => {
+    const run = await flywheel(['status'])
+
+    expect(run.code).toBe(1)
+    expect(run.stdout).toContain('the database is not usable (missing)')
+    expect(stored()).toEqual({ agents: 0, doneJobs: 0 })
+  })
+
+  it('scores nothing that was answered before it first saw the agent, and creates the database', async () => {
+    const run = await scoreUntil(0)
+
+    expect(run.code, run.stderr).toBe(0)
+    const after = await status()
+    expect(after.database).toEqual({ available: true, schemaVersion: expect.any(String) as string })
+    expect(after.agents).toEqual([expect.objectContaining({ agentId: 'desk', enabled: true, paused: false, timeZone: 'Asia/Shanghai' })])
+    expect(after.jobs?.evaluate).toEqual({ queued: 0, running: 0, done: 0, failed: 0, cancelled: 0 })
+  })
+
+  it('judges every turn serve answered since once, stores the scores, and leaves the session logs as they were', async () => {
+    await serveThreeTurns()
+    const logsBefore = findSessionLogs(home).map(file => readFileSync(file))
+
+    const run = await scoreUntil(3)
+
+    expect(run.code, run.stderr).toBe(0)
+    expect(judgeRequests()).toHaveLength(3)
+    const after = await status()
+    expect(after.agents[0]?.usedTokensToday).toBeGreaterThan(0)
+    expect(after.jobs?.evaluate).toEqual({ queued: 0, running: 0, done: 3, failed: 0, cancelled: 0 })
+    expect(findSessionLogs(home).map(file => readFileSync(file))).toEqual(logsBefore)
+  })
+
+  it('queues and judges nothing again when the scoring process starts a second time', async () => {
+    const running = startComposition({ bundles: LYTEBOAT_FLYWHEEL_BUNDLES, args: ['--agents', AGENTS], patches: [FAST_WORKER], cwd: workspace, home, env: scriptedModelEnv(model), timeoutMs: 100_000 })
+    await running.waitForStdout(/^lyteboat flywheel: scoring desk /mu)
+    // Several scans and polls of the fast worker.
+    await new Promise(resolve => setTimeout(resolve, 500))
+    const run = await running.stop()
+
+    expect(run.code, run.stderr).toBe(0)
+    expect(judgeRequests()).toHaveLength(3)
+    expect((await status()).jobs?.evaluate).toMatchObject({ queued: 0, done: 3 })
+  })
+
+  it('judges one turn on request with the model named on the command line, and prints the judging', async () => {
+    const run = await flywheel(['--agents', AGENTS, '--model', 'deepseek-official/deepseek-pro', 'score', '--agent', 'desk', '--session', sessionId, '--turn', '2'])
+
+    expect(run.code, run.stderr).toBe(0)
+    expect(run.stdout).toContain(`lyteboat flywheel: desk ${sessionId} turn 2: good 5 (in_scope, light_only)`)
+    expect(run.stdout).toContain('  scores: task_resolution 5  groundedness 5  skill_match 5')
+    expect(run.stdout).toContain('  capabilities: order-status')
+    expect(run.stdout).toContain('judged by deepseek-official/deepseek-pro')
+    expect(run.stdout).toContain('not stored')
+    const prompt = JSON.parse(judgeRequests().at(-1)?.latestMessage ?? '{}') as { prior: { question: string }[]; turn: { items: { kind: string; text?: string }[] } }
+    expect(prompt.prior.map(exchange => exchange.question)).toEqual(['订单 17 到哪了'])
+    expect(prompt.turn.items.filter(item => item.kind === 'user').map(item => item.text)).toEqual(['那订单 18 呢'])
+    expect(judgeRequests().at(-1)?.systemText).toContain('只回答订单在哪、怎么退货')
+  })
+
+  it('answers 1 with the reason when the turn asked for does not exist', async () => {
+    const run = await flywheel(['--agents', AGENTS, 'score', '--agent', 'desk', '--session', sessionId, '--turn', '9', '--result', 'json'])
+
+    expect(run.code).toBe(1)
+    expect(JSON.parse(run.stdout)).toMatchObject({ scored: false, reason: 'turn_missing' })
+  })
+
+  it('prints the DDL of its tables without a database', async () => {
+    const run = await flywheel(['db', 'export'])
+
+    expect(run.code, run.stderr).toBe(0)
+    for (const table of ['flywheel_agents', 'flywheel_capabilities', 'flywheel_turn_evaluations', 'flywheel_turn_evidence', 'flywheel_jobs']) {
+      expect(run.stdout).toContain(`create table if not exists "${table}"`)
+    }
+  })
+
+  it('is a usage error to run the scoring process without an agents directory', async () => {
+    const run = await flywheel([])
+
+    expect(run.code).toBe(2)
+    expect(run.stderr).toContain('at least one --agents directory is required')
+  })
+})

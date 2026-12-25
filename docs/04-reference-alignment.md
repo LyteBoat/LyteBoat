@@ -21,10 +21,10 @@
 
 ## 0. 摘要
 
-- **怎样落地。** lyteboat 有两个底座。原生底座（`lyteboat web`、`lyteboat headless`）原样启动 dsh 自己的 profile 模板，跑 dsh 的编码 agent 和个人助理。业务底座把参考实现的运行时事实重新表达为 dsh 接缝上的 Cordis 插件：八个能力插件（tool-policy、skill-router、a2ui、model-side-call、request-context、turn-outcome、request-admission、history-import）和发行版标记 distro 由业务底座 `@lyteboat/base` 挂上；两种业务模式（serve、eval）都带它，agent 只拿到它自己声明的能力；Studio 工作台（studio）和 `lyteboat inspect` 也带它，看到的 agent 和业务模式里的一样。内核带五项登记过的扩展，dsh-base 另按发行版策略关掉三项上传，16 个内核包里 11 个的上游文件没有改动。
+- **怎样落地。** lyteboat 有两个底座。原生底座（`lyteboat web`、`lyteboat headless`）原样启动 dsh 自己的 profile 模板，跑 dsh 的编码 agent 和个人助理。业务底座把参考实现的运行时事实重新表达为 dsh 接缝上的 Cordis 插件：八个能力插件（tool-policy、skill-router、a2ui、model-side-call、request-context、turn-outcome、request-admission、history-import）和发行版标记 distro 由业务底座 `@lyteboat/base` 挂上；两种业务模式（serve、eval）都带它，agent 只拿到它自己声明的能力；Studio 工作台（studio）、`lyteboat inspect` 和飞轮的打分进程（flywheel）也带它，看到的 agent 和业务模式里的一样。内核带五项登记过的扩展，dsh-base 另按发行版策略关掉三项上传，16 个内核包里 11 个的上游文件没有改动。
 - **能力对照（第 3 节）。**
   - **有**：工具可见性；业务 agent 只拿到自己声明的工具与能力；请求记下类型化的发起者；技能加载与模型路由，路由过的会话能重开、能续聊；A2UI 模板卡片，工具直接出卡、一个结果多张卡、按标记和出卡模式排进一轮，也能边跑边排；终态卡结束本轮；每轮第一步的准入，reply 的判定和卡片记在请求上；请求上下文；旁路模型调用留痕；每轮的结局从日志折一次，`/chat`、评测、指标、会话页共用；外部历史经 `/chat` 按 trace id 并入新会话或已有会话；数据层单例；目录形态、一份声明（`lyteboatAgentDef`）写成的业务 agent；`/chat` 的同步与 SSE（enterprise 帧、帧装饰器、断连取消），一个进程服务多个 agent；评测（YAML 用例、逐轮的确定性检查、真实模型录制与免 key 回放、两次运行比较）；Studio 工作台 `lyteboat studio`（自己的账户与 admin、editor、viewer 三种角色，全部 agent 和单个 agent 的概览，技能与工具，会话的列表、查找与时间线，试 agent 的对话栏，评测的用例、运行、对比，editor 及以上起停评测运行，admin 热修已有技能的 SKILL.md）；每轮一行的轮次指标（serve 写，概览读）；`lyteboat inspect` 按业务模式的样子挂上一个 agent，打印它的工具、技能与每个技能的检查、用例文件。
-  - **部分**：LLM 准入分类（没有 friction 计数和授权回流后的刷新）；会话状态（深合并，整份给模型看，没有可见键）；trace id（记在请求上，Studio 能在一个 agent 最近的会话里按它查找，`/chat` 带来的外部历史按它去重；还没有按它检索的会话目录）；幂等与并发（重复的 `message_id` 拒绝，同一会话排队）；业务 agent 的模型可见面（还剩三处宿主痕迹，见 3.4）；按角色选模型（只有旁路调用能选路由）。
+  - **部分**：LLM 准入分类（没有 friction 计数和授权回流后的刷新）；会话状态（深合并，整份给模型看，没有可见键）；trace id（记在请求上，Studio 能在一个 agent 最近的会话里按它查找，`/chat` 带来的外部历史按它去重；还没有按它检索的会话目录）；幂等与并发（重复的 `message_id` 拒绝，同一会话排队）；业务 agent 的模型可见面（还剩三处宿主痕迹，见 3.4）；按角色选模型（只有旁路调用能选路由）；线上轮次的自动评分（打分进程 `lyteboat flywheel`、SQLite 数据源、评分表和任务队列已有，业务洞察页面与日报、深度复盘与转评测用例、MySQL 还没有，见 6.6）。
   - **无**：对外服务的其余部分（其他出口协议、会话目录、推荐问、步数上限）；记忆；OpenAI 兼容的业务模型适配器；多实例存储；评测的 LLM judge、校准、调优、profile 与出口帧断言；Studio 的 Meta-Agent、用例的编辑与从会话导入；子任务与委派；工作流状态机；引用与终答前纠错；主动服务。
   - **不移植**：回调容器；Bootstrap、AppContext 与 `ENABLE_*` 开关；checkout/flush 与乐观锁；三档压缩视图；把兜底话术写进会话；单轮工具调用数截断；Studio 整体回写与会话编辑；Studio 的 MCP、沙箱、warm pool 与人工审批页面；技能资格过滤；read_reference；工具级沙箱；调用前的人工确认；portal 反馈墙。
 - **设计规则（第 2 节）。** 能力先落在 lyteboat 插件上，内核只在接缝确实不够时扩展；lyteboat 的事实放在 dsh 已有的日志信封里，唯一的自有记录是可忽略的旁路调用审计；框架包不含业务词汇；示例 agent 只用公开知识、保持最小。
@@ -34,7 +34,7 @@
   3. 记忆与外部历史：记忆 seam 与本地 provider、OpenAI 兼容的模型适配器。外部历史经 `/chat` 并入已有会话已经做到。
   4. 第二个领域 agent，并据此决定要不要 agent kit。
   5. 多实例部署。
-  6. 评测的 LLM judge 与上游化。
+  6. 评测的 LLM judge 与上游化，以及飞轮的其余部分。
 
 ---
 
@@ -56,7 +56,7 @@
 
 `pnpm run dist:delta`：上游文件有改动的只有 agent-loop、session、session-controller、headless、base 五个包（session-controller 的改动里有重新生成的 Typert 文件；base 的改动只是发行版策略在 `cordis.patch.yml` 末尾追加的三条 `disabled: true`），其余 11 个包的上游文件没有改动；逐包的文件数与行数以 `pnpm run dist:delta` 跑出来的为准。lyteboat 自己的逻辑和测试放在各包的 `src/lyteboat/`、`tests/lyteboat/` 下。`pnpm run contract:check` 报 `0 failure(s)`：每处契约差异都登记了。
 
-**两个底座。** 原生底座是 dsh 自己的 profile 模板 `web`、`headless`，原样跑在 lyteboat 的内核上（`lyteboat web`、`lyteboat headless "任务"`）。业务底座 `@lyteboat/base` 插入 distro 和八个能力插件的服务行，在 serve、eval、studio、inspect 四个 profile 里关掉编码工具、沙箱、审批和把本机带进模型请求的行，不挂宿主的默认技能目录，也不加宿主的 persona 和 harness 身份段。三项上传（随请求附带的会话日志、插件清单、用户反馈后导出的会话遥测）由内核的 dsh-base 按发行版策略关掉，两个底座都一样（`dsh-compat/COMPAT.md` §8）。两个底座的现状见 3.8。逐行的说明见 [01-architecture.md §2.4](01-architecture.md#24-lyteboat-怎么覆盖-dsh) 第 2 行，对 agent 作者意味着什么见 [03-agent-development.md §4.11](03-agent-development.md#411-业务模式要什么就声明什么)。
+**两个底座。** 原生底座是 dsh 自己的 profile 模板 `web`、`headless`，原样跑在 lyteboat 的内核上（`lyteboat web`、`lyteboat headless "任务"`）。业务底座 `@lyteboat/base` 插入 distro 和八个能力插件的服务行，在 serve、eval、studio、inspect、flywheel 五个 profile 里关掉编码工具、沙箱、审批和把本机带进模型请求的行，不挂宿主的默认技能目录，也不加宿主的 persona 和 harness 身份段。三项上传（随请求附带的会话日志、插件清单、用户反馈后导出的会话遥测）由内核的 dsh-base 按发行版策略关掉，两个底座都一样（`dsh-compat/COMPAT.md` §8）。两个底座的现状见 3.8。逐行的说明见 [01-architecture.md §2.4](01-architecture.md#24-lyteboat-怎么覆盖-dsh) 第 2 行，对 agent 作者意味着什么见 [03-agent-development.md §4.11](03-agent-development.md#411-业务模式要什么就声明什么)。
 
 **示例 agent。** `examples/agents/finance`（金融智能体）只用公开理财常识，刻意做到最小：三个路由技能（asset-overview、allocation-diagnosis、investor-education），三个工具（`asset_overview`、`allocation_diagnosis`、`lookup_knowledge`），四张卡（asset_overview、allocation_diagnosis、allocation_plan、unauthorized），每轮第一步的准入，temperature 0。客户由请求上下文的 `customer` 指明，数据来自 `assets/sample-data/customers/` 的四个夹具。`evals/` 里有 6 个评测用例和一次真实模型运行录下的基线（6 个用例、30 项检查全部通过），组合测试不带 key 回放它。第 5 节拿它对照参考实现的资产诊断 agent。
 
@@ -253,7 +253,7 @@
 | 跨 POD 运行锁，冲突时返回 409 / session_busy | `ref:core/storage/database/sql/session.py`、`ref:plugins/api/errors.py` | `open('write')` 独占写；`SessionOwnershipLostError` 已声明，内置后端从不抛它（`dsh/session/session-persistence/src/errors.ts`） | **部分**：JSONL 后端的文件锁，只在单机上可靠 | SQL provider 与租约（6.5） |
 | seq 原子分配、预计算计数 | `ref:core/storage/database/sql/session.py` | append 要求 seq 连续 | **无** | SQL provider 加会话目录读模型（6.5） |
 | 存储 Protocol：文件和 SQL 两种后端，按 agent 隔离 | `ref:core/storage/protocols/session.py` | `SessionPersistence` 抽象类（`dsh/session/session-persistence/src/index.ts`） | **部分**：只有 dsh-base 的 JSONL，按工作目录分目录；`/chat` 和评测的会话都在 agent 自己的工作目录 `$LYTEBOAT_HOME/agent-workdirs/<id>` 下，所以按 agent 分开 | 第二个 provider（6.5） |
-| Datasource、方言、alembic、DDL 导出、托管密码 | `ref:core/storage/datasource.py`、`ref:core/storage/dialect.py`、`ref:core/storage/database/migrate.py` | credentials seam | **无** | `@lyteboat/datasource-sql`（6.5） |
+| Datasource、方言、alembic、DDL 导出、托管密码 | `ref:core/storage/datasource.py`、`ref:core/storage/dialect.py`、`ref:core/storage/database/migrate.py` | credentials seam | **部分**：`@lyteboat/datasource-sql`（`lyteboat/plugins/datasource-sql/src/index.ts`）打开部署的数据库，在一把锁下跑各表拥有者的迁移，导出 DDL（`lyteboat flywheel db export`），把方言差异收在 `datasourceSql` 服务后面；现在只有 SQLite（`node:sqlite` 加 Kysely，`$LYTEBOAT_HOME/db/lyteboat.sqlite`，WAL），飞轮是第一个使用方。缺：MySQL 方言、托管密码 | MySQL 是飞轮的最后一步（6.6）；托管密码随多实例部署（6.5） |
 | (agent_id, session_id) 复合唯一，session_id 由调用方指定 | `ref:core/storage/database/models.py`、`ref:core/runtime/base_agent.py` | SessionId 全局唯一 | **部分**：`/chat` 的 `session_id` 只续写已存在的会话，并核对会话记下的发起者和 agent preset（`ChatApiService.sessionFor`，`lyteboat/plugins/chat-api/src/index.ts`）；新会话的 id 由 lyteboat 生成 | 会话目录（6.2） |
 | 会话列表、搜索、摘要 | `ref:core/storage/protocols/session.py` | session-query 不做调用方授权（`dsh:packages/session-query/session-query/README.md:150`） | **部分**：面向操作者的有：`@lyteboat/session-index` 用 `sessionPersistence` 的读句柄读一个 agent 工作目录下的会话（不拿写所有权，和写它们的 serve 进程并行），按时间窗与发起者列出、在时间窗内最新的 500 个里按会话 id、用户消息、trace id 查找、折成时间线（`lyteboat/plugins/session-index/src/index.ts`），Studio 的会话页和概览读它，登录的任何角色都看得到全部会话，不按终端用户过滤。面向终端用户、按归属过滤的会话目录还没有 | 会话目录的读模型（6.2） |
 | state 命名空间 `user:`、`temp:`、`meta:` | `ref:plugins/api/chat.py`、`ref:core/types.py` | user/message 的 source 可以扩展 | **部分**：请求上下文单独记在 `source.lyteboatRequest`，不进提示；`lyteboatState` 只折叠工具的增量，按点路径深合并，整份渲染进 `lyteboat:state`（`lyteboat/plugins/tool-policy/src/index.ts` `ToolPolicyService`）；没有命名空间和按键的可见性 | 状态按真实需求再设计（6.1） |
@@ -318,6 +318,7 @@
 | 辅助模型调用（guard、推荐问、路由） | 资产诊断 agent 的定义文件 | 先例是 `session/title-llm-request` | **有**：`@lyteboat/model-side-call`。`ctx.modelSideCall.generate` 带自己的 deadline，调用结束后追加一条可忽略的 `plugin:lyteboat/aux-llm-call`（purpose、route、system、prompt、maxTokens、temperature、reasoningEffort、回答或失败原因、耗时）；在 `maxTokens` 处截断算失败（`lyteboat/plugins/model-side-call/src/index.ts`）；宿主行的 `reasoningEffort` 配置旁路调用的推理强度。路由和金融智能体的准入分类都走它。缺：重试；JSON 容错解析留给调用方 | 推荐问也走它（6.2） |
 | Evals 回放、白盒 grader、种子 | `ref:plugins/evals/replay_runner.py`、`ref:plugins/evals/grader_service.py`、`ref:plugins/evals/seed.py` | llm-replay、session-snapshot | **有**：`@lyteboat/eval-runner` 加 `@lyteboat/eval`（`lyteboat eval`）。用例是 agent 目录 `evals/` 下的 YAML，严格校验；每个用例一个新会话，每轮经 session-controller 提交，从会话读出技能（`lyteboatActiveSkill`）、调用的工具、`turnParts` 排出的卡片与正文、结局和循环的模型调用次数，做确定性检查（`lyteboat/plugins/eval-runner/src/eval-check.ts`）；real 录下会话，replay 用 `llm/stream` 监听按会话 id 从录音作答，循环调用取 dsh-llm-replay 推出的脚本，旁路调用取 `plugin:lyteboat/aux-llm-call` 记录（`eval-replay.ts`）；`lyteboat eval compare` 列出两次运行间变了的检查。金融智能体的用例和真实模型基线在 `examples/agents/finance/evals/`，组合测试在 CI 里不带 key 回放它（`tests/finance-eval.composite.ts`）。`run.json` 记下 agent 的身份和录下的循环请求用的模型。`--case <id>` 只跑这些用例，`--run-id <id>` 指定运行目录名；Studio 的评测页读这些运行，editor 及以上从页面起运行（3.6） | — |
 | （lyteboat 自身）agent 的版本、身份与发布锁 | — | preset 定义没有版本和模型字段 | **有**：清单 `agent.yml` 声明 `version` 和 `model`；agent 的身份（id、版本、目录摘要）记在 `/chat` 和 eval 的每条人类消息上；serve 和 eval 拒绝声明了别的模型的 agent；`lyteboat release` 检查基线的身份与模型、在当前构建上回放，通过就写发布锁 `agent.release.json`；`lyteboat serve --release` 按锁只服务这个 agent，内容、版本、模型或内核的 dsh 版本不对就不起（`lyteboat/plugins/eval-runner/src/eval-release.ts`，`lyteboat/plugins/agent-catalog/src/index.ts` `AgentCatalogService.pinProblem`、`AgentCatalogService.modelProblem`）。锁不覆盖框架代码，要用发布它的同一个构建去 serve（[02-distribution.md](02-distribution.md) §9.3）。Studio 读 agent 旁边的锁，目录摘要和锁不同时在左栏标为「偏离发布」（`lyteboat/plugins/studio-api/src/studio-agents.ts`） | — |
+| 线上轮次的自动评分（飞轮） | `ref:plugins/flywheel/flywheel_turn_analysis.py`、`ref:plugins/flywheel/flywheel_prompts.py`、`ref:core/diagnostics/scoring_rubric.py` | 无 | **部分**：`lyteboat flywheel` 是和 serve 并列的常驻进程（`@lyteboat/flywheel`）。`@lyteboat/flywheel-worker` 从轮次指标里发现真人用户新结束的轮次并排队，在每个 agent 的每日和每分钟 token 预算内领任务；`@lyteboat/flywheel-judge` 把一轮的内容（`sessionIndex.turnMaterial`）、agent 的能力目录和 `diagnosis.yml` 交给模型，按四个维度判定，校验输出，算出分数和 good、fair、bad、uncertain 的结论；`@lyteboat/flywheel-store` 把评分、任务队列和 agent 的打分状态存进 `@lyteboat/datasource-sql` 的数据库。打分只读会话日志，模型调用不进会话日志，用量和原始输出记在数据库里（[01 §1.6](01-architecture.md#16-飞轮打分进程只读会话分数进数据库)）。缺：业务洞察页面与日报；深度复盘与转评测用例；MySQL；评分质量还没有用真模型对照 | 6.6 |
 | callback_event 断言（对比客户端收到的帧） | `ref:plugins/evals/callback_event_grader.py`、`ref:plugins/evals/replay_event_collector.py` | 无 | **无** | grader 读出口层推导出的帧（6.6） |
 | LLM judge、judge 校准、prompt 调优、变体、从会话导入用例 | `ref:plugins/evals/judge_service.py`、`judge_calibration_store.py`、`tune_service.py`、`variant_builder.py`、`session_case_importer.py` | 无 | **无**；Studio 的评测页也没有 judge、校准、调优、profile 和从会话导入 | judge、校准、调优与 profile 在 F9；从会话导入用例的先后未定（6.6） |
 
@@ -400,6 +401,8 @@
 | `@lyteboat/turn-outcome` | RunOutcome：每轮的结局只从日志折一次，出口、评测、指标、会话页共用 |
 | `@lyteboat/turn-metrics` | 每个 run 一行轮次指标（记录器在 serve，读取器在 Studio） |
 | `@lyteboat/eval-runner/records` | 原 Studio 的评测界面读的运行与用例 |
+| `@lyteboat/flywheel` 加 `@lyteboat/flywheel-worker`、`@lyteboat/flywheel-judge`、`@lyteboat/flywheel-store` | 线上轮次的自动评分：发现轮次、排队与预算、模型判定、评分的存储与清理 |
+| `@lyteboat/datasource-sql` | Datasource、方言、迁移、DDL 导出（现在只有 SQLite） |
 | `@lyteboat/inspect` | 不接手参考实现的能力：lyteboat 自己的检查命令，按业务模式挂上 agent，打印它的组成与每个技能的检查 |
 | agent 层（`examples/agents/finance`） | 数据层单例；准入分类的规则与话术；卡片模板；digest 格式；评测用例 |
 | dsh 原样 | Bootstrap、AppContext；checkout/flush；三档视图；两层重试；@timed |
@@ -728,7 +731,7 @@ $ curl -s 127.0.0.1:<端口>/chat -H 'content-type: application/json' \
 ```mermaid
 flowchart TB
   subgraph APPS["apps"]
-    CLI["@lyteboat/cli<br/>web · headless · serve · eval · release · inspect · studio · config dump"]
+    CLI["@lyteboat/cli<br/>web · headless · serve · eval · release · inspect · studio · flywheel · config dump"]
     CLIN["五项服务核对"]
   end
   subgraph BUNDLES["bundles"]
@@ -737,17 +740,19 @@ flowchart TB
     EVAL["@lyteboat/eval"]
     STUDIO["@lyteboat/studio<br/>/studio · /api/studio"]
     INSPECT["@lyteboat/inspect"]
+    FLY["@lyteboat/flywheel"]
   end
   subgraph AGENTS["agents"]
     FIN["finance"]
     AG2["第二个领域 agent"]
   end
   subgraph PLUGINS["plugins"]
-    HAVE["tool-policy · skill-router · a2ui<br/>model-side-call · request-context · request-admission<br/>history-import · distro · agent-catalog · agent-definition<br/>chat-api · eval-runner<br/>agent-inspector · session-index · turn-metrics<br/>studio-auth · studio-api · studio-web"]
+    HAVE["tool-policy · skill-router · a2ui<br/>model-side-call · request-context · request-admission<br/>history-import · distro · agent-catalog · agent-definition<br/>chat-api · eval-runner<br/>agent-inspector · session-index · turn-metrics<br/>studio-auth · studio-api · studio-web<br/>datasource-sql（SQLite）· flywheel-store · flywheel-judge · flywheel-worker"]
     WIRE["其余出口协议 · suggestion · step-budget<br/>session-directory"]
     JUDGE["LLM judge · 校准 · 调优 · profile（F9）"]
+    INSIGHT["业务洞察页面与日报 · 深度复盘与转用例"]
     MEM["memory · memory-store-local<br/>llm-openai-compat · model-routes<br/>compaction-business"]
-    MULTI["session-persistence-sql · datasource-sql<br/>lease · telemetry-traces（F8）"]
+    MULTI["session-persistence-sql · datasource-sql 的 MySQL<br/>lease · telemetry-traces（F8）"]
   end
   NATIVE["原生底座<br/>dsh 的 web、headless 模板"]
   CT["@lyteboat/contracts"]
@@ -759,19 +764,22 @@ flowchart TB
   CLI --> EVAL
   CLI --> STUDIO
   CLI --> INSPECT
+  CLI --> FLY
   CLIN -.-> CLI
   SERVE -.-> WIRE
   EVAL -.-> JUDGE
+  FLY -.-> INSIGHT
   FIN --> HAVE
   AG2 -.-> HAVE
   HAVE --> CT
   WIRE -.-> CT
   JUDGE -.-> CT
+  INSIGHT -.-> CT
   MEM -.-> CT
   MULTI -.-> CT
   CT --> K
   classDef planned stroke-dasharray: 5 5
-  class CLIN,AG2,WIRE,JUDGE,MEM,MULTI planned
+  class CLIN,AG2,WIRE,JUDGE,INSIGHT,MEM,MULTI planned
 ```
 
 ### 6.1 继续验证金融智能体
@@ -885,7 +893,7 @@ sequenceDiagram
 ### 6.5 多实例部署
 
 - **存储。** `@lyteboat/session-persistence-sql` 继承 `SessionPersistence`：租约、心跳和 fencing 都在 provider 内部，append 要求首个 seq 等于 next_seq，这一条同时起 fencing 作用；丢了租约的旧句柄抛 `SessionOwnershipLostError`。dsh 的持久化契约套件 `runPersistenceContract`（`dsh/session/session-persistence/tests/contract.ts`）是上游的测试文件，不对外导出；复制一份到 `@lyteboat/testkit`（测试不按相对路径伸进别的包的 `tests/`，`CLAUDE.md`「Testing」），provider 在 sqlite 和 mysql 上都跑它。
-- **数据源。** `@lyteboat/datasource-sql`：方言、迁移、DDL 导出、托管密码经 credentials seam。
+- **数据源。** `@lyteboat/datasource-sql` 已有 SQLite、迁移和 DDL 导出（3.2）；还差 MySQL 方言，以及托管密码经 credentials seam。
 - **SQL 版的其他 seam。** 会话目录、记忆存储各出一个 SQL provider；SQL 模式下，归属列和会话行在同一个事务里写入。`@lyteboat/lease` 给需要单实例的后台任务选主。
 - **会话删除与保留期。** 会话目录的 purge，覆盖子代理产生的子会话。
 - **观测。** `@lyteboat/telemetry-traces` 从 session-telemetry 的 ledger 派生 span；运行摘要表每轮一行。每轮一行的轮次指标已经有了（`@lyteboat/turn-metrics`），写在每台机器自己的 `$LYTEBOAT_HOME/run-metrics/` 下，Studio 只读本机的这一份。
@@ -898,6 +906,11 @@ sequenceDiagram
 - 现状：`lyteboat eval` 的用例、确定性检查、真实模型录制与免 key 回放、`compare`，以及 Studio 的评测界面，见 3.5、3.6。检查读日志和投影，不读出口帧，参考实现的 callback_event 断言还不能照搬；等 6.2 的其余出口协议做了，再加帧上的检查。
 - 还没做：LLM judge 与 judge 校准、提示调优、profile（F9），变体；编辑用例和从会话导入用例，先后未定。
 - G6 加一个变体：带 lyteboat 记录（插件记录 `plugin:lyteboat/aux-llm-call`、`source.lyteboatRequest`）的会话，由官方版续写一轮，结果与 lyteboat 去掉这些记录后续写的相同。
+
+**线上打分（飞轮）。**
+- 现状：打分进程 `lyteboat flywheel`、SQLite 数据源、评分表与任务队列、judge 和 worker，见 3.5 和 [01 §1.6](01-architecture.md#16-飞轮打分进程只读会话分数进数据库)。线上打分的模型判定已经在这里做了；评测里的 LLM judge 仍归 F9。
+- 还没做，按顺序：业务洞察页面和日报；飞轮的深度复盘和转评测用例；MySQL。
+- 评分质量还没有用真模型对照过。
 
 **上游化。** dsh 不接受外部 PR，需求经 GitHub Discussions 提：
 - 组装前就能直接作答的 waterfall（`agent-loop-intake`、`agent-loop-pre-assemble` 的退出条件）；

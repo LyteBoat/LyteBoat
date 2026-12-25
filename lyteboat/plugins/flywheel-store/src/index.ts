@@ -1,0 +1,226 @@
+/**
+ * @lyteboat/flywheel-store — the flywheel's tables, behind three services:
+ * `flywheelStore` (this module: judged turns), `flywheelStoreAgents`
+ * (`./agents`: each agent's scoring state, capabilities, and token budget),
+ * and `flywheelStoreJobs` (`./jobs`: the job queue). Every query on the
+ * flywheel's tables is in this package; table types do not leave it. Every
+ * write is one transaction, and no method calls a model or reads a file.
+ * @module @lyteboat/flywheel-store
+ */
+
+import { Context, Service } from '@deepseek-ai/cordis'
+import z from '@deepseek-ai/schemastery'
+import type { FlywheelEvaluationRecord, FlywheelJobClaim, FlywheelStoredEvaluation, FlywheelTurnRef, FlywheelVerdict } from '@lyteboat/contracts/flywheel'
+import type {} from '@lyteboat/datasource-sql'
+import { FlywheelDatabase, flywheelDatabase } from './flywheel-database.ts'
+import { FLYWHEEL_TABLES_OWNER, flywheelMigrations } from './flywheel-migrations.ts'
+import { flywheelDayOf } from './flywheel-day.ts'
+import type { FlywheelTurnEvidenceTable } from './flywheel-tables.ts'
+import { chargeFlywheelJobAttempt, endFlywheelJobAttempt, isFlywheelJobClaimCurrent } from './job-rows.ts'
+import { flywheelEvaluationId, storedFlywheelEvaluationOf, writeFlywheelEvaluation } from './turn-evaluation-rows.ts'
+
+/** Whether this process can use the flywheel's tables, and why not. */
+export type FlywheelStoreAvailability =
+  | { available: true; /** The last migration applied. */ schemaVersion: string }
+  | {
+    available: false
+    /**
+     * `missing` (no database yet: no scoring process ever ran), `older` (the
+     * tables predate this build and this process does not migrate), `newer`
+     * (a later build migrated them), `read_only` (the database cannot be
+     * written), `time_zone` (its days are cut in another time zone than this
+     * process is configured for).
+     */
+    reason: 'missing' | 'older' | 'newer' | 'read_only' | 'time_zone'
+    message: string
+  }
+
+/** Which evaluations a listing covers, newest question first. */
+export interface FlywheelEvaluationQuery {
+  agentId: string
+  /** Only turns asked at or after this time, and before `until` (epoch ms). */
+  since?: number
+  until?: number
+  sessionId?: string
+  verdicts?: FlywheelVerdict[]
+  capabilityId?: string
+  /** Page size and how many to skip. */
+  limit: number
+  offset?: number
+  /** Read each evaluation's long text too. */
+  withEvidence?: boolean
+}
+
+/** How a judged turn is written. */
+export interface FlywheelEvaluationWrite {
+  /** The lease the judging was made under; absent for a judging made outside the queue. */
+  claim?: FlywheelJobClaim
+  now: number
+  /** How long the attempt ran, for the job. */
+  durationMs?: number
+}
+
+/** What one purge removed. */
+export interface FlywheelPurgeCounts {
+  evidence: number
+  jobs: number
+}
+
+/** The `flywheelStore` service. */
+export interface FlywheelStore {
+  /** @returns whether the tables are usable by this process; a process that migrates never sees `older`. */
+  availability(): FlywheelStoreAvailability
+  /**
+   * Store one judged turn in one transaction: its evaluation row (replacing
+   * the turn's earlier one, with the next revision), its long text, the
+   * capability its new demand is counted under, the prior capability and the
+   * clarification outcome of this turn and of the session's judged turns
+   * around it, and, under a claim, the job's end with the judging's token use
+   * settled against the agent's budget. Of two judgings of one turn the one
+   * written later stays, whichever was made later.
+   * @param record - the turn and its judging.
+   * @param write - the lease, the time, and the attempt's duration.
+   * @returns false, with nothing written but the tokens the judging used, when the claim's fence is no longer the job's.
+   * @throws with nothing written, when a value of the turn or its judging is longer than its column holds.
+   */
+  recordEvaluation(record: FlywheelEvaluationRecord, write: FlywheelEvaluationWrite): Promise<boolean>
+  /**
+   * @param query - which evaluations.
+   * @returns one page and the count of all that match.
+   */
+  listEvaluations(query: FlywheelEvaluationQuery): Promise<{ evaluations: FlywheelStoredEvaluation[]; total: number }>
+  /**
+   * @param turn - the turn.
+   * @returns its current evaluation with its long text, or undefined when it was never judged.
+   */
+  readEvaluation(turn: FlywheelTurnRef): Promise<FlywheelStoredEvaluation | undefined>
+  /**
+   * Remove what outlived its retention: evaluations' long text and ended
+   * jobs; the evaluation rows stay.
+   * @param now - the time (epoch ms).
+   * @param retentionDays - how many days long text is kept.
+   * @returns how many rows of each table were removed.
+   */
+  purgeExpired(now: number, retentionDays: number): Promise<FlywheelPurgeCounts>
+  /** @returns the DDL of the flywheel's tables, for a database account that may not create them; it reads no database. */
+  exportDdl(): Promise<string>
+}
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    flywheelStore: FlywheelStore
+  }
+}
+
+export interface Config {
+  /** Whether this process creates the database and migrates the flywheel's tables; only the scoring process does. Default false. */
+  migrate?: boolean
+  /** The IANA time zone days are cut in; the database records it, and a process configured for another cannot use the tables. Default `Asia/Shanghai`. */
+  timeZone?: string
+  /** How often a process that does not migrate reads again whether the tables are usable; default 5000. */
+  probeIntervalMs?: number
+}
+
+const DEFAULT_TIME_ZONE = 'Asia/Shanghai'
+const DEFAULT_PROBE_INTERVAL_MS = 5000
+
+const Config: z<Config> = z.object({
+  migrate: z.boolean().default(false),
+  timeZone: z.string().default(DEFAULT_TIME_ZONE),
+  probeIntervalMs: z.natural().min(100).default(DEFAULT_PROBE_INTERVAL_MS),
+})
+
+/** Host service: the judged turns, and the database handle the package's other services share. */
+export default class FlywheelStoreService extends Service implements FlywheelStore {
+  static inject = ['datasourceSql']
+  // The loader applies a class plugin's static Config, not the module's.
+  static Config = Config
+  /** The handle the package's other services share; they reach it through this key, which the package does not export. */
+  readonly [flywheelDatabase]: FlywheelDatabase
+
+  constructor(ctx: Context, private readonly flywheelStoreConfig: Config = {}) {
+    super(ctx, 'flywheelStore')
+    const timeZone = flywheelStoreConfig.timeZone ?? DEFAULT_TIME_ZONE
+    // An unknown time zone fails here, at load, and not at the first judged turn.
+    flywheelDayOf(0, timeZone)
+    this[flywheelDatabase] = new FlywheelDatabase(ctx.datasourceSql, { migrate: flywheelStoreConfig.migrate === true, timeZone })
+  }
+
+  async [Service.init](): Promise<void> {
+    const database = this[flywheelDatabase]
+    await database.probe()
+    // A process that migrates has brought the tables up or failed to start; the others wait for it to.
+    if (this.flywheelStoreConfig.migrate === true) return
+    this.ctx.effect(() => {
+      const probing = setInterval(() => {
+        database.probe().catch((error: unknown) => { this.ctx.logger.warn(`lyteboat flywheel store: reading the tables' state failed: ${String(error)}`) })
+      }, this.flywheelStoreConfig.probeIntervalMs ?? DEFAULT_PROBE_INTERVAL_MS)
+      probing.unref()
+      return () => { clearInterval(probing) }
+    }, 'flywheel-store: availability probe')
+  }
+
+  availability(): FlywheelStoreAvailability {
+    return this[flywheelDatabase].availability
+  }
+
+  recordEvaluation(record: FlywheelEvaluationRecord, write: FlywheelEvaluationWrite): Promise<boolean> {
+    const database = this[flywheelDatabase]
+    const { claim, now } = write
+    const { usedTokens } = record.judging
+    return database.handle().transaction().execute(async (trx) => {
+      if (claim !== undefined && !await isFlywheelJobClaimCurrent(trx, claim)) {
+        await chargeFlywheelJobAttempt(trx, claim, usedTokens, now)
+        return false
+      }
+      await writeFlywheelEvaluation(trx, database.datasource, record, { now, timeZone: database.timeZone })
+      if (claim !== undefined) await endFlywheelJobAttempt(trx, claim, { status: 'done', now, usedTokens, ...(write.durationMs === undefined ? {} : { durationMs: write.durationMs }) })
+      return true
+    })
+  }
+
+  async listEvaluations(query: FlywheelEvaluationQuery): Promise<{ evaluations: FlywheelStoredEvaluation[]; total: number }> {
+    const db = this[flywheelDatabase].handle()
+    // No dialect agrees on an empty `in ()`; no verdict matches none.
+    if (query.verdicts?.length === 0) return { evaluations: [], total: 0 }
+    let matching = db.selectFrom('flywheel_turn_evaluations').where('agent_id', '=', query.agentId)
+    if (query.since !== undefined) matching = matching.where('asked_at', '>=', query.since)
+    if (query.until !== undefined) matching = matching.where('asked_at', '<', query.until)
+    if (query.sessionId !== undefined) matching = matching.where('session_id', '=', query.sessionId)
+    if (query.verdicts !== undefined) matching = matching.where('verdict', 'in', query.verdicts)
+    if (query.capabilityId !== undefined) matching = matching.where('capability_id', '=', query.capabilityId)
+    const { total } = await matching.select(({ fn }) => fn.countAll<number>().as('total')).executeTakeFirstOrThrow()
+    const rows = await matching.selectAll()
+      .orderBy('asked_at', 'desc').orderBy('session_id').orderBy('turn', 'desc')
+      .limit(query.limit).offset(query.offset ?? 0)
+      .execute()
+    const evidence = new Map<string, FlywheelTurnEvidenceTable>()
+    if (query.withEvidence === true && rows.length > 0) {
+      const kept = await db.selectFrom('flywheel_turn_evidence').selectAll().where('evaluation_id', 'in', rows.map(row => row.id)).execute()
+      for (const row of kept) evidence.set(row.evaluation_id, row)
+    }
+    return { evaluations: rows.map(row => storedFlywheelEvaluationOf(row, evidence.get(row.id))), total: Number(total) }
+  }
+
+  async readEvaluation(turn: FlywheelTurnRef): Promise<FlywheelStoredEvaluation | undefined> {
+    const db = this[flywheelDatabase].handle()
+    const id = flywheelEvaluationId(turn)
+    const row = await db.selectFrom('flywheel_turn_evaluations').selectAll().where('id', '=', id).executeTakeFirst()
+    if (row === undefined) return undefined
+    const evidence = await db.selectFrom('flywheel_turn_evidence').selectAll().where('evaluation_id', '=', id).executeTakeFirst()
+    return storedFlywheelEvaluationOf(row, evidence)
+  }
+
+  exportDdl(): Promise<string> {
+    return this.ctx.datasourceSql.exportDdl(FLYWHEEL_TABLES_OWNER, flywheelMigrations)
+  }
+
+  purgeExpired(now: number, retentionDays: number): Promise<FlywheelPurgeCounts> {
+    const before = now - retentionDays * 86_400_000
+    return this[flywheelDatabase].handle().transaction().execute(async (trx) => {
+      const evidence = await trx.deleteFrom('flywheel_turn_evidence').where('evaluated_at', '<', before).executeTakeFirst()
+      const jobs = await trx.deleteFrom('flywheel_jobs').where('status', 'in', ['done', 'failed', 'cancelled']).where('ended_at', '<', before).executeTakeFirst()
+      return { evidence: Number(evidence.numDeletedRows), jobs: Number(jobs.numDeletedRows) }
+    })
+  }
+}
