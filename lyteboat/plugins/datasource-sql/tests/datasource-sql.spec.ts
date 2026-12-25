@@ -2,8 +2,10 @@
  * The SQL datasource in one process: what each open mode finds and does,
  * insert-or-update, taking one row, and the DDL an owner's migrations run.
  */
-import { existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, mkdirSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { describe, expect, test } from 'vitest'
 import type { Kysely } from 'kysely'
 import { sql } from 'kysely'
@@ -80,6 +82,22 @@ describe('datasourceSql.open', () => {
     await expect(datasource.open({ name: SAMPLE_OWNER, migrations: failing, mode: 'migrate' })).rejects.toThrow('step two failed')
 
     expect(await datasource.open({ name: SAMPLE_OWNER, migrations: sampleMigrations, mode: 'existing' })).toMatchObject({ state: 'missing' })
+  })
+
+  test('migrate mode waits and then opens when another connection has the database to itself for a moment, as a process switching it to WAL has', async () => {
+    const file = sampleFile()
+    mkdirSync(dirname(file), { recursive: true })
+    const other = new DatabaseSync(file)
+    other.exec('create table other_rows (id integer primary key)')
+    other.exec('begin exclusive')
+    const datasource = await mountDatasource(file)
+
+    const opening = datasource.open<SampleTables>({ name: SAMPLE_OWNER, migrations: sampleMigrations, mode: 'migrate' })
+    await sleep(120)
+    other.exec('commit')
+    other.close()
+
+    expect(await opening).toMatchObject({ state: 'ready', version: '0001' })
   })
 
   test('migrate mode refuses a database that stays out of WAL mode, as an in-memory one does', async () => {

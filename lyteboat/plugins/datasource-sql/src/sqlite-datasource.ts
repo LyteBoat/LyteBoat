@@ -37,6 +37,9 @@ function isWritable(path: string): boolean {
 /** The SQLite datasource. */
 export class SqliteDatasource implements DatasourceSqlDialect {
   private readonly connections = new Map<string, SqliteKyselyConnection>()
+  /** The opens that still wait for the database, by owner: a second caller joins the first one's. */
+  private readonly opening = new Map<string, Promise<SqliteKyselyConnection>>()
+  private closed = false
 
   constructor(private readonly settings: SqliteDatasourceSettings) {}
 
@@ -50,7 +53,7 @@ export class SqliteDatasource implements DatasourceSqlDialect {
       throw new Error(`lyteboat datasource sql: ${file} cannot be written, so the tables of "${request.name}" cannot be migrated`)
     }
     if (request.mode === 'migrate') mkdirSync(dirname(file), { recursive: true })
-    const connection = this.connection(request.name)
+    const connection = await this.connection(request.name)
     const state = request.mode === 'migrate'
       ? await this.migrate(connection, request)
       : await readOwnerMigrationState(connection.kysely, request.name, request.migrations)
@@ -104,16 +107,27 @@ export class SqliteDatasource implements DatasourceSqlDialect {
   }
 
   close(): void {
+    this.closed = true
     for (const connection of this.connections.values()) connection.raw.close()
     this.connections.clear()
   }
 
-  private connection(owner: string): SqliteKyselyConnection {
+  private connection(owner: string): Promise<SqliteKyselyConnection> {
     const open = this.connections.get(owner)
-    if (open !== undefined) return open
-    const connection = openSqliteKysely(this.settings.file, this.settings.lockWaitMs)
-    this.connections.set(owner, connection)
-    return connection
+    if (open !== undefined) return Promise.resolve(open)
+    const underWay = this.opening.get(owner)
+    if (underWay !== undefined) return underWay
+    const opening = openSqliteKysely(this.settings.file, this.settings.lockWaitMs).then((connection) => {
+      // Closed while this open waited for a lock: nothing would close the connection later.
+      if (this.closed) {
+        connection.raw.close()
+        throw new Error(`lyteboat datasource sql: ${this.settings.file} was closed while the tables of "${owner}" were being opened`)
+      }
+      this.connections.set(owner, connection)
+      return connection
+    }).finally(() => { this.opening.delete(owner) })
+    this.opening.set(owner, opening)
+    return opening
   }
 
   private async migrate(connection: SqliteKyselyConnection, request: DatasourceSqlOpenRequest): Promise<OwnerMigrationState> {
