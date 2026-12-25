@@ -2468,7 +2468,7 @@ editor 及以上可以在「能力雷达」里把一条新需求并入另一项�
 
 editor 及以上可以在「日报」标签页重新生成。Studio 只排任务，日报由打分进程写：打分进程没在跑时，页头徽标显示「评分服务没有运行」，已排队的日报写着「排队中…」，等打分进程启动后接着生成；写失败了，页面按失败码显示中文原因，失败的原文只给 editor 和 admin 看。还没开始的日子不能生成。
 
-日报的配置分在三行上。`flywheel-worker` 行没有 `timeZone`，两个时刻按 agent 的时区算，也就是 `flywheel-store` 行的 `timeZone`（默认 `Asia/Shanghai`）：
+日报的配置分在三行上。`flywheel-worker` 行没有 `timeZone`，写了加载时报错；两个时刻按 agent 的时区算，也就是 `flywheel-store` 行的 `timeZone`（默认 `Asia/Shanghai`）：
 
 | 行 | 配置 | 默认 | 作用 |
 |---|---|---|---|
@@ -2478,6 +2478,8 @@ editor 及以上可以在「日报」标签页重新生成。Studio 只排任务
 | `flywheel-judge` | `reportMaterialMaxChars` | 32000 | 交给模型的材料最多多少字符；超了从末尾去掉样本轮次，统计不动 |
 | `flywheel-judge` | `reportMaxOutputTokens`、`reportCallTimeoutMs` | 8192、300000 | 写日报那次调用的输出上限和超时 |
 | `studio-api`（Studio 的组合） | `flywheelWorkerStaleMs` | 120000 | agent 的心跳多久没更新，就算打分进程没在跑 |
+
+patch 里一行的 `config` 整个换掉原来那一行的，不合并。`flywheel-worker`、`flywheel-judge`、`flywheel-store` 三行可以只写要改的项。`studio-api` 行不行：它的 `config` 里还有启动器填的六项（[`lyteboat/bundles/studio/cordis.patch.yml`](../lyteboat/bundles/studio/cordis.patch.yml) 里那一行），改 `flywheelWorkerStaleMs` 时要把这六项原样抄上，否则 Studio 照常启动，却丢了可信主机名、版本号和发起评测用的启动器路径。
 
 **预算与保留期。** 每个 agent 有自己的 token 预算，默认每天 2000 万、每分钟 20 万，打分和写日报共用。排队超过两天还没轮到的任务放弃，以 `expired` 失败（`jobMaxAgeMs`）。评分的长文本（问题摘录、证据、模型原始输出）、日报的正文和引用、已结束的任务默认留 90 天，到期清理；分数和结论留着。日报按它写的是哪一天算。这些都是 `flywheel-worker` 行的配置（`lyteboat/plugins/flywheel-worker/src/flywheel-worker-config.ts`），用 `--patch` 改：
 

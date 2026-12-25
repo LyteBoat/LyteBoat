@@ -97,11 +97,15 @@ export const flywheelWorkerConfigSchema: z<Partial<FlywheelWorkerConfig>, Flywhe
 const DAY_MS = 24 * 3_600_000
 
 /**
- * Refuse settings that pass the schema one by one and contradict each other.
+ * Refuse settings the schema lets through: a key it does not know, and ones that pass one by one and contradict each other.
  * @param flywheelWorkerConfig - the validated config.
- * @throws when no job could ever be claimed within the token budgets, when ended jobs are purged while a scan still reads their turns, or when the report's deadline is before the time it is first asked for.
+ * @throws when a key is unknown, when no job could ever be claimed within the token budgets, when ended jobs are purged while a scan still reads their turns, or when the report's deadline is before the time it is first asked for.
  */
 export function assertFlywheelWorkerConfigCoherent(flywheelWorkerConfig: FlywheelWorkerConfig): void {
+  // schemastery passes unknown keys through; a misspelt or removed one must not be ignored.
+  const known = Object.keys(flywheelWorkerConfigSchema.dict ?? {})
+  const unknown = Object.keys(flywheelWorkerConfig).filter(key => !known.includes(key))
+  if (unknown.length > 0) throw new Error(`lyteboat flywheel worker: unknown config key ${unknown.map(key => JSON.stringify(key)).join(', ')}; allowed: ${known.join(', ')}`)
   const { dailyTokenLimit, minuteTokenLimit, retentionDays, lookbackMs, reportAfter, reportDeadline } = flywheelWorkerConfig
   const highestMinuteLimit = minuteTokenLimit * Math.max(...Object.values(FLYWHEEL_RATE_TIER_FACTORS))
   for (const reservation of ['reserveTokensPerJob', 'reserveTokensPerReport'] as const) {

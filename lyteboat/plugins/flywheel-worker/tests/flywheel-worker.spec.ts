@@ -519,6 +519,7 @@ describe('the flywheel worker', () => {
     ['a report reservation over the daily token budget', { reserveTokensPerReport: 500, dailyTokenLimit: 499, reserveTokensPerJob: 100 }, 'reserveTokensPerReport'],
     ['a report time that is not a time of day', { reportAfter: '0:05' }, 'reportAfter'],
     ['a report deadline before the time the report is first asked for', { reportAfter: '02:00', reportDeadline: '01:59' }, 'reportDeadline'],
+    ['a key it does not know, as the time zone it once had', { timeZone: 'America/New_York' }, 'unknown config key "timeZone"'],
   ])('refuses %s when it loads', async (_what, config, problem) => {
     const fixture = await workerFixture({})
 

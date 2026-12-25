@@ -8,7 +8,7 @@
  * @module @lyteboat/studio-web/client/studio-insight-report-tab
  */
 
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { StudioFlywheelReport } from '@lyteboat/contracts/studio-flywheel'
 import { studioApi, studioErrorCode, studioErrorMessage } from './studio-api-client.ts'
 import { useStudioPolling } from './studio-call-state.ts'
@@ -29,7 +29,7 @@ function StudioInsightReportDocument({ agentId, markdown, references }: { agentI
 }
 
 function StudioInsightDayReport({ workspace, day }: { workspace: StudioInsightWorkspace; day: string }) {
-  const { agentId, editable } = workspace
+  const { agentId, editable, reload: reloadPage } = workspace
   const alert = useStudioAlert()
   const [starting, setStarting] = useState(false)
   const reading = useStudioInsightReading(useCallback(() => studioApi.flywheelReport(agentId, day), [agentId, day]), workspace.refreshKey)
@@ -42,6 +42,15 @@ function StudioInsightDayReport({ workspace, day }: { workspace: StudioInsightWo
 
   useStudioPolling(answer !== null && isStudioInsightReportAwaited(answer), reload, REPORT_POLL_MS)
 
+  // The header's badge was read with the page: when a later reading of the report finds the scoring process gone or back, the page reads again so the two agree.
+  const served = answer?.served ?? null
+  const servedBefore = useRef(served)
+  useEffect(() => {
+    const before = servedBefore.current
+    servedBefore.current = served
+    if (before !== null && served !== null && before !== served) reloadPage()
+  }, [served, reloadPage])
+
   async function generate(expectedRevision: number): Promise<void> {
     setStarting(true)
     try {
@@ -51,6 +60,8 @@ function StudioInsightDayReport({ workspace, day }: { workspace: StudioInsightWo
       const message = studioInsightGenerateErrorText(studioErrorCode(error), studioErrorMessage(error))
       if (message === null) await reload()
       else await alert({ title: '生成日报失败', message, tone: 'danger' })
+      // Refused because no scoring process serves the agent: the badge may still show the state the page was opened in.
+      if (studioErrorCode(error) === 'precondition_failed') reloadPage()
     } finally {
       setStarting(false)
     }
