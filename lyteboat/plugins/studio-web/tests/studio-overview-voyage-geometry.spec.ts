@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest'
-import { studioBoatKeyframes, studioVoyagePath, studioVoyagePoint, studioVoyageRiver, studioVoyageShare } from '../src/client/studio-overview-voyage-geometry.ts'
+import {
+  studioBoatKeyframes, studioVoyagePath, studioVoyagePoint, studioVoyagePortPlace, studioVoyageRiver, studioVoyageShare, studioVoyageStretches,
+} from '../src/client/studio-overview-voyage-geometry.ts'
 
 describe('the river', () => {
   test('runs from its first bend to its last, stretched sideways with the width', () => {
@@ -48,4 +50,32 @@ test('the boat\'s keyframes turn it where the river doubles back, and leave it h
 
 test('a boat starts at the size nano draws it', () => {
   expect(studioBoatKeyframes(studioVoyageRiver(1440))).toMatch(/^@keyframes overview-boat-size\{0\.00%\{transform:scale\(0\.867\)/u)
+})
+
+describe('the ports', () => {
+  test('lie along the river in the order evals, agents, 业务洞察, where the drawing has them', () => {
+    const river = studioVoyageRiver(1440)
+
+    const [evals, agents, insight] = (['evals', 'agents', 'insight'] as const).map(portId => studioVoyagePortPlace(river, portId))
+
+    expect([evals?.share, agents?.share, insight?.share]).toEqual([0.116, 0.536, 0.872])
+    expect(insight).toMatchObject(studioVoyagePoint(river, 0.872))
+    expect((insight?.x ?? 0) > (evals?.x ?? 0)).toBe(true)
+  })
+
+  test('keep their height and their proportional x at another width', () => {
+    const [design, narrow] = [studioVoyageRiver(1440), studioVoyageRiver(1080)]
+
+    const drawn = studioVoyagePortPlace(design, 'insight')
+    const placed = studioVoyagePortPlace(narrow, 'insight')
+
+    expect(placed.x).toBeCloseTo(drawn.x * 0.75, 6)
+    expect(placed.y).toBeCloseTo(drawn.y, 6)
+  })
+
+  test('cut the river into a stretch more than there are ports, from its spring to its mouth', () => {
+    expect(studioVoyageStretches([0.1, 0.5, 0.9])).toEqual([{ from: 0, to: 0.1 }, { from: 0.1, to: 0.5 }, { from: 0.5, to: 0.9 }, { from: 0.9, to: 1 }])
+    expect(studioVoyageStretches([0.1, 0.5])).toHaveLength(3)
+    expect(studioVoyageStretches([])).toEqual([{ from: 0, to: 1 }])
+  })
 })

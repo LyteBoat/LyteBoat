@@ -1,8 +1,9 @@
 /**
  * The flywheel judge's settings: how much of each part of a turn, and of the
  * turn as a whole, a model is shown, how long its answer may be, and how often
- * a rejected answer is sent back for repair. The model is not a setting: it
- * arrives with each request.
+ * a rejected answer is sent back for repair; and, for a daily report, how
+ * much material the model reads and how long it may write. The model is not a
+ * setting: it arrives with each request.
  * @module @lyteboat/flywheel-judge/flywheel-judge-config
  */
 
@@ -39,11 +40,17 @@ export interface FlywheelJudgeConfig {
   repairRounds: number
   /** How long one model call may take before it counts as a provider error. */
   callTimeoutMs: number
+  /** The most characters of a daily report's material; over it, sample turns are left out from the end, the statistics never. */
+  reportMaterialMaxChars: number
+  /** The output-token ceiling of the call that writes a daily report, and how long that call may take. */
+  reportMaxOutputTokens: number
+  reportCallTimeoutMs: number
+  /** The temperature of every call, a report's included. */
   temperature: number
   /**
    * The reasoning effort every call requests, an id the route's adapter
    * defines. Absent: the route's default, whose thinking spends from
-   * `maxOutputTokens`.
+   * `maxOutputTokens` (from `reportMaxOutputTokens` for a report).
    */
   reasoningEffort?: string
 }
@@ -65,6 +72,9 @@ export const flywheelJudgeConfigSchema: z<Partial<FlywheelJudgeConfig>, Flywheel
   maxOutputTokens: z.natural().min(1).default(2_048),
   repairRounds: z.natural().default(1),
   callTimeoutMs: z.natural().min(1).default(120_000),
+  reportMaterialMaxChars: z.natural().min(1).default(32_000),
+  reportMaxOutputTokens: z.natural().min(1).default(8_192),
+  reportCallTimeoutMs: z.natural().min(1).default(300_000),
   temperature: z.number().min(0).default(0),
   reasoningEffort: z.string().min(1),
 })

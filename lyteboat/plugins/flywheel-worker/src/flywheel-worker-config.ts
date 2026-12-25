@@ -2,7 +2,9 @@
  * The flywheel worker's settings: the judging model, how often it looks for
  * ended turns and for jobs, the lease and the token budgets a claim is made
  * within, how a failed attempt is retried, when a waiting job is given up,
- * and what is purged when.
+ * when yesterday's report is asked for and what it reads, and what is purged
+ * when. It holds no time zone: the worker reads days and times of day in the
+ * time zones the flywheel store records.
  * @module @lyteboat/flywheel-worker/flywheel-worker-config
  */
 
@@ -47,13 +49,21 @@ export interface FlywheelWorkerConfig {
   retryMaxMs: number
   /** How much of the question is kept beside the evaluation. */
   questionExcerptChars: number
-  /** How many days an evaluation's long text and ended jobs are kept. */
+  /** The time of day (`HH:MM` in the agent's time zone, as the store records it) after which yesterday's report is asked for, once yesterday's scoring is finished. */
+  reportAfter: string
+  /** The time of day (`HH:MM` in the agent's time zone) from which yesterday's report is asked for even while scoring is unfinished; not before `reportAfter`. */
+  reportDeadline: string
+  /** The most judged turns a report may quote. */
+  reportSampleLimit: number
+  /** Tokens set aside from the agent's budget when a report job is claimed: an estimate, settled in full when the job ends, as for a scoring job. */
+  reserveTokensPerReport: number
+  /** How many days an evaluation's long text, a report's text, and ended jobs are kept. */
   retentionDays: number
-  /** The time of day (`HH:MM` in `timeZone`) after which the daily purge runs. */
+  /** The time of day (`HH:MM` in the time zone the database's days are cut in) after which the daily purge runs. */
   purgeAfter: string
-  /** The IANA time zone `purgeAfter` is read in. */
-  timeZone: string
 }
+
+const TIME_OF_DAY = /^(?:[01]\d|2[0-3]):[0-5]\d$/u
 
 /** The schema of {@link FlywheelWorkerConfig}: it takes any part of the config and fills in the defaults. */
 export const flywheelWorkerConfigSchema: z<Partial<FlywheelWorkerConfig>, FlywheelWorkerConfig> = z.object({
@@ -75,26 +85,41 @@ export const flywheelWorkerConfigSchema: z<Partial<FlywheelWorkerConfig>, Flywhe
   retryBaseMs: z.natural().min(1).default(30_000),
   retryMaxMs: z.natural().min(1).default(15 * 60_000),
   questionExcerptChars: z.natural().default(200),
+  reportAfter: z.string().pattern(TIME_OF_DAY).default('00:05'),
+  reportDeadline: z.string().pattern(TIME_OF_DAY).default('06:00'),
+  reportSampleLimit: z.natural().default(30),
+  // One call: the day's material (32,000 characters by the judge's default) and the report it writes.
+  reserveTokensPerReport: z.natural().default(40_000),
   retentionDays: z.natural().default(90),
-  purgeAfter: z.string().pattern(/^(?:[01]\d|2[0-3]):[0-5]\d$/u).default('23:30'),
-  timeZone: z.string().default('Asia/Shanghai'),
+  purgeAfter: z.string().pattern(TIME_OF_DAY).default('23:30'),
 })
 
 const DAY_MS = 24 * 3_600_000
 
 /**
- * Refuse settings that pass the schema one by one and contradict each other.
+ * Refuse settings the schema lets through: a key it does not know, and ones that pass one by one and contradict each other.
  * @param flywheelWorkerConfig - the validated config.
- * @throws when no job could ever be claimed within the token budgets, or when ended jobs are purged while a scan still reads their turns.
+ * @throws when a key is unknown, when no job could ever be claimed within the token budgets, when ended jobs are purged while a scan still reads their turns, or when the report's deadline is before the time it is first asked for.
  */
 export function assertFlywheelWorkerConfigCoherent(flywheelWorkerConfig: FlywheelWorkerConfig): void {
-  const { reserveTokensPerJob, dailyTokenLimit, minuteTokenLimit, retentionDays, lookbackMs } = flywheelWorkerConfig
-  if (reserveTokensPerJob > dailyTokenLimit) {
-    throw new Error(`lyteboat flywheel worker: reserveTokensPerJob (${String(reserveTokensPerJob)}) is more than dailyTokenLimit (${String(dailyTokenLimit)}), so no job could ever be claimed`)
-  }
+  // schemastery passes unknown keys through; a misspelt or removed one must not be ignored.
+  const known = Object.keys(flywheelWorkerConfigSchema.dict ?? {})
+  const unknown = Object.keys(flywheelWorkerConfig).filter(key => !known.includes(key))
+  if (unknown.length > 0) throw new Error(`lyteboat flywheel worker: unknown config key ${unknown.map(key => JSON.stringify(key)).join(', ')}; allowed: ${known.join(', ')}`)
+  const { dailyTokenLimit, minuteTokenLimit, retentionDays, lookbackMs, reportAfter, reportDeadline } = flywheelWorkerConfig
   const highestMinuteLimit = minuteTokenLimit * Math.max(...Object.values(FLYWHEEL_RATE_TIER_FACTORS))
-  if (reserveTokensPerJob > highestMinuteLimit) {
-    throw new Error(`lyteboat flywheel worker: reserveTokensPerJob (${String(reserveTokensPerJob)}) is more than minuteTokenLimit at the highest rate tier (${String(highestMinuteLimit)}), so no job could ever be claimed`)
+  for (const reservation of ['reserveTokensPerJob', 'reserveTokensPerReport'] as const) {
+    const reserved = flywheelWorkerConfig[reservation]
+    if (reserved > dailyTokenLimit) {
+      throw new Error(`lyteboat flywheel worker: ${reservation} (${String(reserved)}) is more than dailyTokenLimit (${String(dailyTokenLimit)}), so no job could ever be claimed`)
+    }
+    if (reserved > highestMinuteLimit) {
+      throw new Error(`lyteboat flywheel worker: ${reservation} (${String(reserved)}) is more than minuteTokenLimit at the highest rate tier (${String(highestMinuteLimit)}), so no job could ever be claimed`)
+    }
+  }
+  // Both are `HH:MM`, which sorts as text the way it sorts as time.
+  if (reportDeadline < reportAfter) {
+    throw new Error(`lyteboat flywheel worker: reportDeadline (${reportDeadline}) is before reportAfter (${reportAfter}); the report waits for unfinished scoring from reportAfter until reportDeadline`)
   }
   // A turn is queued once because its job's row is still there; a job purged inside the lookback would be queued and scored again after a restart.
   if (retentionDays * DAY_MS < lookbackMs) {

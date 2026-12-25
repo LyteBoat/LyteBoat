@@ -1,7 +1,7 @@
 /**
- * The river on the upper half of the overview and the boat's course on it.
- * Drawn for a width of 1440; other widths stretch it sideways only. A place on
- * the river is a share of its length, from 0 to 1.
+ * The river on the upper half of the overview, the ports on it, and the
+ * boat's course. Drawn for a width of 1440; other widths stretch it sideways
+ * only. A place on the river is a share of its length, from 0 to 1.
  * @module @lyteboat/studio-web/client/studio-overview-voyage-geometry
  */
 
@@ -24,6 +24,18 @@ interface StudioVoyageSpan {
   to: StudioDrawingPoint
   startsAt: number
   endsAt: number
+}
+
+/** A page that is a port on the river. */
+export type StudioVoyagePortId = 'evals' | 'agents' | 'insight'
+
+/** Where the ports lie, as shares of the river's length in the 1440 drawing: evaluated before release, on to the agents, and last what their conversations tell. */
+const PORT_DESIGN_SHARES: Readonly<Record<StudioVoyagePortId, number>> = { evals: 0.116, agents: 0.536, insight: 0.872 }
+
+/** A stretch of the river between two places, as shares of its length. */
+export interface StudioVoyageStretch {
+  from: number
+  to: number
 }
 
 /** The river as spans short enough to read as a curve. */
@@ -93,6 +105,20 @@ export function studioVoyageShare(river: StudioVoyageRiver, designShare: number)
 export function studioVoyagePoint(river: StudioVoyageRiver, share: number): { x: number; y: number } {
   const { span: { from, to }, part } = placeAt(river, positionOf(river, Math.min(Math.max(share, 0), 1)))
   return { x: from[0] + (to[0] - from[0]) * part, y: from[1] + (to[1] - from[1]) * part }
+}
+
+/** Where a port lies on `river`: its share of the length, and the point. */
+export function studioVoyagePortPlace(river: StudioVoyageRiver, portId: StudioVoyagePortId): { share: number; x: number; y: number } {
+  const share = studioVoyageShare(river, PORT_DESIGN_SHARES[portId])
+  return { share, ...studioVoyagePoint(river, share) }
+}
+
+/**
+ * @param portShares - the ports' places, in the river's order.
+ * @returns the river cut at every port: from its spring to the first, port to port, and from the last to its mouth.
+ */
+export function studioVoyageStretches(portShares: readonly number[]): StudioVoyageStretch[] {
+  return [...portShares, 1].map((to, index) => ({ from: portShares[index - 1] ?? 0, to }))
 }
 
 /** The river from one share to another, as a path's `d`. */

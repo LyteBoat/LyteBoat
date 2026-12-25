@@ -18,8 +18,11 @@ import type {} from '@lyteboat/turn-metrics/reader'
 import type { FlywheelWorkerConfig } from './flywheel-worker-config.ts'
 import type { FlywheelServedAgent } from './served-agents.ts'
 
-/** Whether a turn is scored: an end user asked it (an operator's turn from the Studio is a test), and the user did not cancel it. */
-function isScoredTurn(metric: LyteboatTurnMetric): boolean {
+/**
+ * @param metric - a turn's metric.
+ * @returns whether the turn is scored: an end user asked it (an operator's turn from the Studio is a test), and the user did not cancel it.
+ */
+export function isFlywheelScoredTurn(metric: LyteboatTurnMetric): boolean {
   return metric.owner?.kind === 'user' && metric.outcome !== 'aborted'
 }
 
@@ -62,7 +65,7 @@ export class FlywheelTurnDiscovery {
       if (startedAt < from) queued.delete(turnKey)
     }
     const found = (await this.ctx.turnMetricsReader.records(from, now, state.agentId))
-      .filter(metric => metric.startedAt >= state.startedAt && isScoredTurn(metric) && !queued.has(`${metric.sessionId}\n${String(metric.turn)}`))
+      .filter(metric => metric.startedAt >= state.startedAt && isFlywheelScoredTurn(metric) && !queued.has(`${metric.sessionId}\n${String(metric.turn)}`))
     if (found.length === 0) return
     const targets = found.map((metric): FlywheelJobTarget => ({ kind: 'evaluate', agentId: metric.agentId, sessionId: metric.sessionId, turn: metric.turn }))
     const added = await this.ctx.flywheelStoreJobs.enqueue(targets, now)

@@ -2303,7 +2303,7 @@ lyteboat studio: agents finance
 - 概览里的一天按哪个时区算，不是命令行参数，是 `studio-api` 行的 `timeZone` 配置，默认 `Asia/Shanghai`；写了不存在的时区，加载时就报错。用 profile patch 改它时，patch 替换整行 `config`，要把这一行原有的配置一起写上（`lyteboat/bundles/studio/cordis.patch.yml`）。
 - 用哪个 `LYTEBOAT_HOME` 起它很要紧：要看 serve 的会话和指标，就用 serve 的那一个。
 
-**每个页面看什么。** 顶栏「Lyteboat Studio」有四项：「概览」看全部 agent，「轻舟」看单个 agent，「评测」，以及还是占位页的「山海图」。右上角切换深浅主题、打开系统抽屉和账号菜单。「轻舟」和「评测」的左栏是 agent 列表，可以搜索；有发布锁而目录已经和锁不同的标「偏离发布」，挂不上的标「挂载失败」。
+**每个页面看什么。** 顶栏「Lyteboat Studio」有四项：「概览」看全部 agent，「轻舟」看单个 agent，「评测」，以及还是占位页的「山海图」。打分进程建过数据库时，「评测」和「山海图」之间多一项「业务洞察」（§4.18）。右上角切换深浅主题、打开系统抽屉和账号菜单。「轻舟」和「评测」的左栏是 agent 列表，可以搜索；有发布锁而目录已经和锁不同的标「偏离发布」，挂不上的标「挂载失败」。
 
 | 页面 | 地址 | 看什么 |
 |---|---|---|
@@ -2313,6 +2313,7 @@ lyteboat studio: agents finance
 | 工具 | `/studio/agents/<id>/tools?tool=<名字>` | agent 够得着的每个工具：何时可见（一直可见、激活后可见、不可见）、哪些技能要求它、描述和参数 |
 | 会话 | `/studio/agents/<id>/sessions?session=<id>` | 见下「读会话」 |
 | 评测 | `/studio/evals/<id>/…` | 见下「用 Studio 跑评测用例」 |
+| 业务洞察 | `/studio/business/<id>/<标签页>` | 打分进程给这个 agent 的轮次打的分和日报，见 §4.18「分数在哪里看」 |
 | 系统抽屉 | 顶栏的齿轮；`/studio/system`、`/studio/users` 也打开它 | 运行环境（机器、Node.js、lyteboat 构建和它的数据目录）、环境变量（密钥按名字和值的样子打码）；admin 还有「用户」，在这里授予、修改、撤销角色 |
 
 **在对话栏里试 agent。** 对话栏在 agent 各页的右边，editor 和 admin 看得到。它把一句话发给 `POST /api/studio/agents/<id>/chat`，流式显示思考、工具调用、正文和卡片；每次回答末尾写着用的技能、结局和耗时，点「看过程」打开这个会话。可以续最近的 20 个历史会话，也可以给请求带上下文：选一个评测用例的，或手填 JSON。这样的会话发起者是 `operator:<用户 id>`，和业务会话存在一起；它不写轮次指标，概览的数字不含它。
@@ -2404,7 +2405,7 @@ eval case files (1):
 
 ### 4.18 给线上对话打分：`lyteboat flywheel` 与 `diagnosis.yml`
 
-`lyteboat flywheel` 是和 serve 并列的常驻进程，给 serve 答完的轮次逐轮打分。它用 `flywheel` profile（dsh-base + `@lyteboat/base` + `@lyteboat/flywheel`），和 serve 共用一个 `$LYTEBOAT_HOME`：从 serve 写的轮次指标里发现新结束的轮次，只读会话日志取出这一轮的内容，交给模型判定，结果存进 `$LYTEBOAT_HOME/db/lyteboat.sqlite`。它不建 agent 实例，不写会话；打分的模型调用也不进会话日志，用量和模型的原始输出记在数据库里。
+`lyteboat flywheel` 是和 serve 并列的常驻进程，给 serve 答完的轮次逐轮打分。它用 `flywheel` profile（dsh-base + `@lyteboat/base` + `@lyteboat/flywheel`），和 serve 共用一个 `$LYTEBOAT_HOME`：从 serve 写的轮次指标里发现新结束的轮次，只读会话日志取出这一轮的内容，交给模型判定，结果存进 `$LYTEBOAT_HOME/db/lyteboat.sqlite`。它不建 agent 实例，不写会话；打分的模型调用也不进会话日志，用量和模型的原始输出记在数据库里。分数和日报在 Studio 里看。
 
 **怎样开打分。** agent 的代码不用改，三件事齐了就会被打分：
 
@@ -2446,7 +2447,41 @@ node lyteboat/apps/cli/lib/bin.js flywheel score --agents ./examples/agents --ag
 
 judge 还会按 agent 的技能记下这一轮用到了哪些能力（一个技能是一项能力，另有一项「通用回答」），以及丢失上下文、向用户澄清、新需求、转出去向这几个信号。
 
-**预算与保留期。** 每个 agent 有自己的 token 预算，默认每天 2000 万、每分钟 20 万。排队超过两天还没轮到的任务放弃，以 `expired` 失败（`jobMaxAgeMs`）。评分的长文本（问题摘录、证据、模型原始输出）和已结束的任务默认留 90 天，到期清理；分数和结论留着。这些都是 `flywheel-worker` 行的配置（`lyteboat/plugins/flywheel-worker/src/flywheel-worker-config.ts`），用 `--patch` 改：
+**分数在哪里看。** 用和打分进程同一个 `$LYTEBOAT_HOME` 起 Studio（§4.16），agent 不用改。打分进程建过数据库以后，Studio 有三处带分数：
+
+- **「业务洞察」页**（`/studio/business/<id>/<标签页>`），一次看一个 agent，日子最长选 366 天。四个标签页见下表。
+- **概览**（`/studio/`）。河面按分数给每个技能的轮次分色，右边多一列「自动评分」：3 分及以上、低于 3 分、没评分。
+- **会话页**。评过分的轮次旁边有徽章，如「自动 4.2」；点开那一轮，详情里有「自动评分」（各维度的分数）和「评语」。
+
+| 标签页 | 地址里的名字 | 看什么 |
+|---|---|---|
+| 总览 | `overview` | 请求到评分的漏斗、待关注的事、近 14 天的走势 |
+| 能力雷达 | `radar` | 已建能力按使用量和分数分象限，没受理的请求，新需求，转出 |
+| 用户心智 | `mind` | 会话在能力之间怎么流动，高频路径，会话怎么结束 |
+| 日报 | `report` | 所选日子最后一天的日报 |
+
+editor 及以上可以在「能力雷达」里把一条新需求并入另一项能力。合并不改已有的评分，统计在读的时候归并，所以已评的轮次也算到目标能力上。
+
+没跑过打分进程的部署没有这个数据库，这三处都不出现，Studio 也不替它建库。数据库在但 Studio 用不了时（表比这个构建旧或新、库只读、时区和打分进程不一致），入口同样不出现，系统抽屉的运行环境里有一行「飞轮不可用」写着原因。
+
+**日报。** 打分进程每天过了 `reportAfter`（默认 00:05）给每个 agent 写前一天的日报。前一天的轮次还有没评完的就等，等到 `reportDeadline`（默认 06:00）按已评的部分写。今天的轮次没评完不耽误它。细则见 [01 §1.6](01-architecture.md#16-飞轮打分进程只读会话分数进数据库)。日报标着覆盖范围，如「已评 38 / 40 轮 · 还有 2 轮没评完」，正文里的引用 `[Q1]` 点回会话页的那一轮。
+
+editor 及以上可以在「日报」标签页重新生成。Studio 只排任务，日报由打分进程写：打分进程没在跑时，页头徽标显示「评分服务没有运行」，已排队的日报写着「排队中…」，等打分进程启动后接着生成；写失败了，页面按失败码显示中文原因，失败的原文只给 editor 和 admin 看。还没开始的日子不能生成。
+
+日报的配置分在三行上。`flywheel-worker` 行没有 `timeZone`，写了加载时报错；两个时刻按 agent 的时区算，也就是 `flywheel-store` 行的 `timeZone`（默认 `Asia/Shanghai`）：
+
+| 行 | 配置 | 默认 | 作用 |
+|---|---|---|---|
+| `flywheel-worker` | `reportAfter`、`reportDeadline` | `00:05`、`06:00` | 什么时候开始写、最晚等到什么时候；后者早于前者，加载时报错 |
+| `flywheel-worker` | `reportSampleLimit` | 30 | 一份日报最多引用多少个评过分的轮次 |
+| `flywheel-worker` | `reserveTokensPerReport` | 40000 | 领日报任务时从 agent 的预算里预留的 token |
+| `flywheel-judge` | `reportMaterialMaxChars` | 32000 | 交给模型的材料最多多少字符；超了从末尾去掉样本轮次，统计不动 |
+| `flywheel-judge` | `reportMaxOutputTokens`、`reportCallTimeoutMs` | 8192、300000 | 写日报那次调用的输出上限和超时 |
+| `studio-api`（Studio 的组合） | `flywheelWorkerStaleMs` | 120000 | agent 的心跳多久没更新，就算打分进程没在跑 |
+
+patch 里一行的 `config` 整个换掉原来那一行的，不合并。`flywheel-worker`、`flywheel-judge`、`flywheel-store` 三行可以只写要改的项。`studio-api` 行不行：它的 `config` 里还有启动器填的六项（[`lyteboat/bundles/studio/cordis.patch.yml`](../lyteboat/bundles/studio/cordis.patch.yml) 里那一行），改 `flywheelWorkerStaleMs` 时要把这六项原样抄上，否则 Studio 照常启动，却丢了可信主机名、版本号和发起评测用的启动器路径。
+
+**预算与保留期。** 每个 agent 有自己的 token 预算，默认每天 2000 万、每分钟 20 万，打分和写日报共用。排队超过两天还没轮到的任务放弃，以 `expired` 失败（`jobMaxAgeMs`）。评分的长文本（问题摘录、证据、模型原始输出）、日报的正文和引用、已结束的任务默认留 90 天，到期清理；分数和结论留着。日报按它写的是哪一天算。这些都是 `flywheel-worker` 行的配置（`lyteboat/plugins/flywheel-worker/src/flywheel-worker-config.ts`），用 `--patch` 改：
 
 ```yaml
 # flywheel.patch.yml：lyteboat flywheel --agents ./agents --patch ./flywheel.patch.yml

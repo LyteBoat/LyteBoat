@@ -13,6 +13,10 @@
  * model's failure is returned as data. A verification that fails in a way
  * another try can get past fails the judging as retryable; one that fails for
  * good leaves groundedness unjudged, which makes the turn `uncertain`.
+ *
+ * It also writes an agent's daily report from the day's statistics and the
+ * turns the report may quote, under the same rules: one model, nothing read
+ * or written, a failure returned as data.
  * @module @lyteboat/flywheel-judge
  */
 
@@ -20,8 +24,8 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-llm'
 import { FLYWHEEL_AUTO_DIMENSIONS, FLYWHEEL_RUBRIC_VERSION } from '@lyteboat/contracts/flywheel'
 import type {
-  FlywheelAgentProfile, FlywheelCapabilityScores, FlywheelJudgeFailure, FlywheelJudgeModel, FlywheelJudgeOutcome, FlywheelJudgeTurnRequest,
-  FlywheelTurnEvaluation, FlywheelTurnJudging, FlywheelTurnMaterial,
+  FlywheelAgentProfile, FlywheelCapabilityScores, FlywheelJudgeFailure, FlywheelJudgeModel, FlywheelJudgeOutcome, FlywheelJudgeReportOutcome,
+  FlywheelJudgeReportRequest, FlywheelJudgeTurnRequest, FlywheelTurnEvaluation, FlywheelTurnJudging, FlywheelTurnMaterial,
 } from '@lyteboat/contracts/flywheel'
 import { readFlywheelAgentProfile } from './agent-profile.ts'
 import { flywheelJudgeConfigSchema, type FlywheelJudgeConfig } from './flywheel-judge-config.ts'
@@ -32,6 +36,9 @@ import {
   FLYWHEEL_JUDGE_NO_DETAIL_REQUEST, FLYWHEEL_JUDGE_PROMPT_VERSION, FLYWHEEL_JUDGE_TURN_REPAIR_SYSTEM, FLYWHEEL_JUDGE_VERIFICATION_REPAIR_SYSTEM,
   FLYWHEEL_JUDGE_VERIFICATION_SYSTEM, flywheelCapabilityDirectory, flywheelProfileSection, flywheelTurnSystemPrompt,
 } from './judge-prompt.ts'
+import { readFlywheelReportCitations } from './report-citations.ts'
+import { layOutFlywheelDailyReport } from './report-layout.ts'
+import { FLYWHEEL_REPORT_CUT_OFF_NOTICE, FLYWHEEL_REPORT_PROMPT_VERSION, FLYWHEEL_REPORT_SYSTEM, flywheelReportWithoutTurns } from './report-prompt.ts'
 import { flywheelItemExcerpt, flywheelVerifiableToolsOf, layOutFlywheelTurn, layOutFlywheelVerification } from './turn-layout.ts'
 import type { FlywheelTurnLayout } from './turn-layout.ts'
 import { flywheelDimensionScoresOf, flywheelTotalScoreOf, flywheelVerdictOf } from './turn-scoring.ts'
@@ -50,6 +57,17 @@ export interface FlywheelJudge {
    * @returns the judging, or why there is none; it never throws for a model's failure.
    */
   evaluateTurn(request: FlywheelJudgeTurnRequest, signal: AbortSignal): Promise<FlywheelJudgeOutcome>
+  /**
+   * Write one agent's report of one day, in Markdown, from the day's
+   * statistics and sample turns. The text quotes a sample by its mark in
+   * square brackets (`[Q3]`); a mark the material does not hold is taken out
+   * of the text. A day whose material holds no judged turn gets a report that
+   * says so, without a model call.
+   * @param request - the day's material and the model.
+   * @param signal - aborts the model call.
+   * @returns the report and the marks it cites, or why there is none; it never throws for a model's failure.
+   */
+  writeDailyReport(request: FlywheelJudgeReportRequest, signal: AbortSignal): Promise<FlywheelJudgeReportOutcome>
   /**
    * @param agentDir - an agent's directory.
    * @returns its diagnosis file, or undefined when it has none.
@@ -179,6 +197,37 @@ export default class FlywheelJudgeService extends Service implements FlywheelJud
         cuts,
       },
     }
+  }
+
+  async writeDailyReport(request: FlywheelJudgeReportRequest, signal: AbortSignal): Promise<FlywheelJudgeReportOutcome> {
+    const { material, model } = request
+    if (material.alignment.totals.evaluatedTurns === 0) {
+      return { ok: true, report: { markdown: flywheelReportWithoutTurns(material.day, material.coverage), citedRefs: [], stamp: { promptVersion: FLYWHEEL_REPORT_PROMPT_VERSION }, modelCalls: 0, usedTokens: 0 } }
+    }
+    const layout = layOutFlywheelDailyReport(material, this.judgeConfig.reportMaterialMaxChars)
+    const answer = await callFlywheelJudgeModel(this.ctx.llm, {
+      model,
+      system: FLYWHEEL_REPORT_SYSTEM,
+      prompt: layout.text,
+      maxTokens: this.judgeConfig.reportMaxOutputTokens,
+      temperature: this.judgeConfig.temperature,
+      ...this.judgeConfig.reasoningEffort === undefined ? {} : { reasoningEffort: this.judgeConfig.reasoningEffort },
+      timeoutMs: this.judgeConfig.reportCallTimeoutMs,
+      signal,
+    })
+    const cost = { modelCalls: 1, usedTokens: answer.usedTokens }
+    if (answer.kind === 'failed') {
+      return { ok: false, failure: { code: answer.code, message: answer.message.slice(0, FAILURE_MESSAGE_MAX_CHARS), retryable: answer.retryable, ...cost, rawOutputs: [] } }
+    }
+    if (answer.text.trim() === '') {
+      return { ok: false, failure: { code: 'invalid_output', message: 'the model wrote an empty report', retryable: false, ...cost, rawOutputs: [answer.text] } }
+    }
+    if (answer.cutOff) this.ctx.logger.warn(`lyteboat flywheel judge: the report of agent ${material.agentId} for ${material.day} stopped at the limit of ${this.judgeConfig.reportMaxOutputTokens} output tokens; it is kept and closed with a line that says so`)
+    const read = readFlywheelReportCitations(answer.text.trim(), new Set(layout.shownRefs))
+    // A blank line first: the text may stop inside a table or a list, which the line must not join.
+    const markdown = answer.cutOff ? `${read.markdown}\n\n${FLYWHEEL_REPORT_CUT_OFF_NOTICE}` : read.markdown
+    this.ctx.logger.debug(`lyteboat flywheel judge: wrote the report of agent ${material.agentId} for ${material.day}: ${layout.shownRefs.length} sample(s) shown, ${layout.droppedSamples} left out, ${read.citedRefs.length} cited`)
+    return { ok: true, report: { markdown, citedRefs: read.citedRefs, stamp: { model: `${model.provider}/${model.model}`, promptVersion: FLYWHEEL_REPORT_PROMPT_VERSION }, ...cost } }
   }
 
   /**

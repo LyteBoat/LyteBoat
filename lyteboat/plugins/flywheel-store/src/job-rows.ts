@@ -21,8 +21,11 @@ const JOB_PRIORITIES: Readonly<Record<FlywheelJobKind, number>> = { review: 0, r
 const jobKindSchema = z.enum(FLYWHEEL_JOB_KINDS)
 const jobStatusSchema = z.enum(FLYWHEEL_JOB_STATUSES)
 
-// What makes a target unique, as the contract lists it per kind; hashed, since the parts together outgrow an indexable column.
-function jobDedupeKey(target: FlywheelJobTarget): string {
+/**
+ * @param target - what a job works on.
+ * @returns the key no two jobs share: what makes a target unique, as the contract lists it per kind, hashed, since the parts together outgrow an indexable column.
+ */
+export function flywheelJobDedupeKey(target: FlywheelJobTarget): string {
   const parts: (string | number)[] = target.kind === 'report'
     ? [target.kind, target.agentId, target.day, target.revision]
     : target.kind === 'review'
@@ -40,7 +43,7 @@ function jobDedupeKey(target: FlywheelJobTarget): string {
 export function flywheelJobRow(target: FlywheelJobTarget, now: number, position: number): Insertable<FlywheelJobsTable> {
   return {
     id: `${now.toString(36).padStart(9, '0')}-${position.toString(36).padStart(5, '0')}-${randomBytes(6).toString('hex')}`,
-    dedupe_key: jobDedupeKey(target),
+    dedupe_key: flywheelJobDedupeKey(target),
     kind: target.kind,
     agent_id: target.agentId,
     batch: target.kind === 'evaluate' ? target.batch ?? null : null,

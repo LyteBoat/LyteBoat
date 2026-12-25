@@ -34,6 +34,16 @@ export function studioDayCount(fromDay: string, toDay: string): number {
   return (dayNumberOf(toDay) - dayNumberOf(fromDay)) / DAY_MS + 1
 }
 
+/** The day `count` days after a day; before it when `count` is negative. */
+export function studioDayAfter(day: string, count: number): string {
+  return new Date(dayNumberOf(day) + count * DAY_MS).toISOString().slice(0, 10)
+}
+
+/** The name of each day of a range, both ends included, oldest first. */
+export function studioDayNames(fromDay: string, toDay: string): string[] {
+  return Array.from({ length: studioDayCount(fromDay, toDay) }, (_, index) => studioDayAfter(fromDay, index))
+}
+
 /** The hours of a span; the last is shorter when the span is not whole hours (a clock change of half an hour). */
 export function studioHoursOf({ startedAt, endedAt }: StudioTimeSpan): StudioTimeSpan[] {
   return Array.from({ length: Math.ceil((endedAt - startedAt) / HOUR_MS) }, (_, index) => ({
@@ -59,6 +69,11 @@ export class StudioCalendar {
     }
   }
 
+  /** The day a time (epoch ms) falls on in this time zone. */
+  dayAt(at: number): string {
+    return this.localDay.format(at)
+  }
+
   /** The time from the first day's start to the last day's end, both days included. */
   span(fromDay: string, toDay: string): StudioTimeSpan {
     return { startedAt: this.startOf(dayNumberOf(fromDay)), endedAt: this.startOf(dayNumberOf(toDay) + DAY_MS) }
@@ -82,7 +97,7 @@ export class StudioCalendar {
     let reached = day + 13 * HOUR_MS
     while (reached - before > 1) {
       const middle = Math.floor((before + reached) / 2)
-      if (dayNumberOf(this.localDay.format(middle)) >= day) reached = middle
+      if (dayNumberOf(this.dayAt(middle)) >= day) reached = middle
       else before = middle
     }
     return reached

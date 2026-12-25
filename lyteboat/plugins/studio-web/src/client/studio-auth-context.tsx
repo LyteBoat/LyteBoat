@@ -125,6 +125,11 @@ export function canRunStudioEvals(role: StudioRole | undefined): boolean {
   return role === 'admin' || role === 'editor'
 }
 
+/** Whether a role may merge a new demand into another capability and have a daily report written again. */
+export function canEditStudioFlywheel(role: StudioRole | undefined): boolean {
+  return role === 'admin' || role === 'editor'
+}
+
 /** Whether a role may talk to an agent in the dock. */
 export function canTestStudioAgents(role: StudioRole | undefined): boolean {
   return role === 'admin' || role === 'editor'
