@@ -52,12 +52,13 @@
 
 ### 0.4 agent 能在哪里跑
 
-加载 agent 目录的有这几处：`lyteboat serve`（§4.13）、`lyteboat eval`（§4.14）、`lyteboat studio`（§4.16）、`lyteboat inspect`（§4.17），以及 composite 测试里的 `bootComposition` / `startComposition`（§2.15）。`lyteboat headless "任务"` 是原生底座：和官方 dsh 一样由 dsh 自己的编码 agent 作答，不读 agent 目录。给它 `--agents` 或 `--agent`，启动前就退出 1，提示改用 serve 或 eval（`lyteboat/apps/cli/src/args.ts` `agentRefusal`）。
+加载 agent 目录的有这几处：`lyteboat serve`（§4.13）、`lyteboat eval`（§4.14）、`lyteboat studio`（§4.16）、`lyteboat inspect`（§4.17）、`lyteboat flywheel`（§4.18），以及 composite 测试里的 `bootComposition` / `startComposition`（§2.15）。`lyteboat headless "任务"` 是原生底座：和官方 dsh 一样由 dsh 自己的编码 agent 作答，不读 agent 目录。给它 `--agents` 或 `--agent`，启动前就退出 1，提示改用 serve 或 eval（`lyteboat/apps/cli/src/args.ts` `agentRefusal`）。
 
 - **让 agent 答话用 `lyteboat serve`。** 它是常驻的：`--agents` 目录里的每个 agent 都能经 `POST /chat` 调用，同步返回一个 JSON 或返回 enterprise 事件流（§4.13）。在终端里试一个 agent，也是起 serve，再用 `curl` 发一条消息（§2.13）。
 - **评测用 `lyteboat eval`。** 它把 agent 目录 `evals/` 里的用例逐个跑成新会话、逐轮检查，真实模型的一次运行录下会话，之后不调模型、不要 key 就能回放（§4.14）。
 - **在 Studio 工作台里看 agent 用 `lyteboat studio`。** 它带业务底座，agent 的工具、技能和路由按 serve 的样子挂上，能看 agent 的组成与诊断、serve 留下的会话和轮次指标（概览）、评测运行；editor 及以上能在对话栏里和 agent 对话、从页面起评测运行，admin 能热修已有技能的 SKILL.md。先用 `lyteboat studio account add` 建账户（§4.16）。
 - **看 agent 由什么组成用 `lyteboat inspect`。** 它按业务模式的样子挂上 agent，打印工具（怎样到达模型）、技能和每个技能的检查、评测用例文件；挂不上就说明原因。不建 agent 实例，不调模型（§4.17）。
+- **给线上对话打分用 `lyteboat flywheel`。** 它是和 serve 并列的常驻进程，只读 serve 留下的会话，用模型给每个结束的轮次打分，分数存进数据库；agent 可以在目录里放一个 `diagnosis.yml`，向 judge 说明自己的受理范围（§4.18）。
 - **交给运维用 `lyteboat release`。** agent 在 `agent.yml` 里声明版本和模型、录好基线之后，`lyteboat release` 检查基线并写下发布锁 `agent.release.json`，运维用 `lyteboat serve --release <锁>` 只服务这个 agent，目录里有一个文件变了就拒绝（§4.15）。
 - **多轮靠续会话。** `/chat` 的回答带着 `session_id`，下一条消息带上它，就在同一个会话上接着聊：新的一轮能看到前面的轮次，路由过的技能、它的工具、会话状态和请求上下文都还在。serve 重启之后也能续，dsh 的持久化层从日志重开这个会话（§4.10）。
 - **也可以导入外部历史。** `/chat` 的请求带上 `history`，外部系统里的几轮对话按 trace id 并入会话，排在这句话前面；新会话和已有会话都可以（§4.13）。
@@ -238,6 +239,8 @@ flowchart LR
 按严格 schema 读：多一个键、版本不是这个形状、字段类型不对，加载就失败并指出键名，例如 `agent-catalog: <目录>/agent.yml: (the file): Unrecognized key: "color"`、`… version: must look like 1.2.3 or 1.2.3-rc.1`。
 
 **`agent.release.json`（发布后才有）。** `lyteboat release` 写的发布锁，提交进仓库，交给运维（§4.15）。它和 `tests/`、`evals/` 一样不算进目录的摘要。
+
+**`diagnosis.yml`（可选）。** agent 向飞轮的 judge 说明自己的受理范围、诊断规则和转出去向，字段见 §4.18。它也不算进目录的摘要。
 
 **`package.json`。** 逐字段说明见 §2.2。要点：`exports` 只放测试要 import 的子路径，第一个键是 `@lyteboat/source` 条件（`CLAUDE.md`「Repository layout」）；loader 按路径加载 `lib/agent.js`，不经过 `exports`；依赖的写法照金融智能体，§2.2 讲它和 `CLAUDE.md` 字面规则的差别。
 
@@ -2192,7 +2195,7 @@ agent 交给运维时，运维要知道服务的就是评测过的那一个。ly
 
 **agent 的身份。** `{ id, version?, digest }`（`LyteboatAgentIdentity`，`lyteboat/core/contracts/src/index.ts` `lyteboatAgentIdentitySchema`）：`id` 是目录名，`version` 是 `agent.yml` 声明的，`digest` 是目录内容的摘要，agent-catalog 每次声明 agent 时算（`lyteboat/plugins/agent-catalog/src/agent-digest.ts`）：
 
-- 算进去的：目录里每一个普通文件，除了顶层的 `tests/`、`evals/`、`agent.release.json`，以及任何深度的 `node_modules/`、名字以点开头的条目和 `*.tsbuildinfo`。构建出的 `lib/` 算在里面，所以要在构建之后、用同一份构建录基线和发布。
+- 算进去的：目录里每一个普通文件，除了顶层的 `tests/`、`evals/`、`agent.release.json`、`diagnosis.yml`，以及任何深度的 `node_modules/`、名字以点开头的条目和 `*.tsbuildinfo`。构建出的 `lib/` 算在里面，所以要在构建之后、用同一份构建录基线和发布。
 - 怎么算：每个文件用相对目录的 POSIX 路径命名，路径按 UTF-8 字节排序，对每一行 `<路径> NUL <内容的 sha256> LF` 求 sha256，写成 `sha256:<64 位小写十六进制>`。文本文件的内容按 git 提交它的样子算：CRLF 读作 LF，所以在 Windows 上检出或编辑过的目录和 Linux 上得到同一个摘要；前 8000 字节里有 NUL 字节的文件是二进制文件（git 自己的判断法），按原样算。文件的权限和时间不算。
 - 排除项之外有符号链接就报错：`agent-catalog: <路径> is a symbolic link; an agent's digest covers regular files only`，这个 agent 声明失败。摘要因此不会随某台机器上链接指向什么而变。
 
@@ -2398,6 +2401,78 @@ eval case files (1):
 - 用例文件是 `evals/` 下的每个文件和它的用例数；读不进来的文件说明原因。
 - `--result json` 把同样的内容打成一个 JSON 对象（`@lyteboat/contracts/cli` 的 `LyteboatInspectResult`），给脚本和别的进程读。
 - 挂上退出 0；agent 挂不上（组合的行等不到服务、清单不合法、`inherited: hidden` 下声明了没人注册的工具……）打印原因、退出 1；根目录里没有这个 id 或参数不对退出 2，例如 `lyteboat: agent-catalog: no root holds "nope" (available: finance)`。
+
+### 4.18 给线上对话打分：`lyteboat flywheel` 与 `diagnosis.yml`
+
+`lyteboat flywheel` 是和 serve 并列的常驻进程，给 serve 答完的轮次逐轮打分。它用 `flywheel` profile（dsh-base + `@lyteboat/base` + `@lyteboat/flywheel`），和 serve 共用一个 `$LYTEBOAT_HOME`：从 serve 写的轮次指标里发现新结束的轮次，只读会话日志取出这一轮的内容，交给模型判定，结果存进 `$LYTEBOAT_HOME/db/lyteboat.sqlite`。它不建 agent 实例，不写会话；打分的模型调用也不进会话日志，用量和模型的原始输出记在数据库里。
+
+**怎样开打分。** agent 的代码不用改，三件事齐了就会被打分：
+
+1. serve 在服务这个 agent，轮次指标由 serve 的记录器写。
+2. 打分进程的 `--agents` 里有这个 agent 的目录。
+3. 有打分用的模型：`agent.yml` 声明的 `model`，或者命令行的 `--model <provider/model>`，后者对所有 agent 生效。两样都没有时这个 agent 不打分，`status` 里写着原因。
+
+```sh
+node lyteboat/apps/cli/lib/bin.js serve --agents ./examples/agents       # 一个终端：线上对话
+node lyteboat/apps/cli/lib/bin.js flywheel --agents ./examples/agents    # 另一个终端：常驻打分，模型的访问方式同 §4.12
+# stdout：lyteboat flywheel: scoring finance (<provider>/<model>)
+node lyteboat/apps/cli/lib/bin.js flywheel status                        # 数据库是否可用、各 agent 的打分状态、任务计数
+# 现评一轮并打印结果，不进队列；加 --save 才存成这一轮的评分
+node lyteboat/apps/cli/lib/bin.js flywheel score --agents ./examples/agents --agent finance --session <session_id> --turn <轮次号>
+```
+
+`status` 在数据库不可用时退出 1，它自己不建库；建表和迁移只由常驻的打分进程和 `score --save` 做。`--result json` 把 `status` 和 `score` 的结果打成一个 JSON 对象。`flywheel db export` 打印建表语句。
+
+**哪些轮次会打分。**
+
+- 只打真人用户的轮次，也就是 `/chat` 记成 `user:<user_id>` 的请求。Studio 对话栏里的测试和评测运行不打，用户取消的轮次（`aborted`）也不打。
+- 一个 agent 从打分进程第一次见到它起才打分，之前的轮次不补。
+- 出错的、到上限停下的、既没留下答复也没留下卡片的轮次不调模型，任务完成度直接记 0 分，结论是 bad。
+
+**评分口径。** 评分标准是 `@lyteboat/contracts/flywheel` 里的常量（`lyteboat/core/contracts/src/flywheel.ts`），每个维度打 0 到 5 的整数：
+
+| 维度 | 看什么 | 自动打分 |
+|---|---|---|
+| `task_resolution` | 用户的目标解决了多少 | 判 |
+| `groundedness` | 答复里的断言有没有依据 | 判；模型认为要看完整的工具结果时，再发一次核验调用 |
+| `skill_match` | 实际行为与目标、服务边界和能力范围是否匹配 | 判 |
+| `skill_compliance` | 对技能自身要求的遵守情况 | 不判，要读技能正文，留给还没做的深度复盘 |
+
+结论有 good、fair、bad、uncertain 四种，先看边界，再看维度：
+
+- 边界：该受理的请求被拒了，或者不该答的答了，是 bad；该拒的拒了、该转的转了，是 good。
+- 维度：`task_resolution` 或 `groundedness` 不超过 2 分、`skill_match` 不超过 1 分，是 bad；一个维度都没判出来，是 uncertain；有维度不到 4 分，或者 judge 给这一轮归了因，是 fair；其余是 good。
+- 加权总分（权重 0.4、0.3、0.15、0.15）只用来给轮次排序，不决定结论。
+
+judge 还会按 agent 的技能记下这一轮用到了哪些能力（一个技能是一项能力，另有一项「通用回答」），以及丢失上下文、向用户澄清、新需求、转出去向这几个信号。
+
+**预算与保留期。** 每个 agent 有自己的 token 预算，默认每天 2000 万、每分钟 20 万。排队超过两天还没轮到的任务放弃，以 `expired` 失败（`jobMaxAgeMs`）。评分的长文本（问题摘录、证据、模型原始输出）和已结束的任务默认留 90 天，到期清理；分数和结论留着。这些都是 `flywheel-worker` 行的配置（`lyteboat/plugins/flywheel-worker/src/flywheel-worker-config.ts`），用 `--patch` 改：
+
+```yaml
+# flywheel.patch.yml：lyteboat flywheel --agents ./agents --patch ./flywheel.patch.yml
+- id: flywheel-worker
+  config:
+    dailyTokenLimit: 5000000
+    retentionDays: 30
+```
+
+**`diagnosis.yml`：agent 向 judge 说明自己的边界。** 这个文件可选，放在 agent 目录顶层。没有它时，judge 只按 agent 的技能推断服务范围。字段都可选（`FlywheelAgentProfile`）：
+
+| 字段 | 值 | 作用 |
+|---|---|---|
+| `intakeScope` | 字符串 | 受理什么、不受理什么，用 agent 自己的话写 |
+| `diagnosisRules` | 字符串 | judge 判断一轮有没有越界时要遵守的规则 |
+| `handoffs` | 列表，每项有 `key`、`label`、`keywords`（至少一个） | 转出去向：答复里出现某个 `keywords`，就记为转给了 `key` |
+
+```yaml
+intakeScope: 只回答订单在哪、怎么退货；别的事转给人工。
+handoffs:
+  - key: human-desk
+    label: 人工服务台
+    keywords: [人工服务台]
+```
+
+文件按 schema 严格校验：解析不了或有不认识的键，这个 agent 的打分任务以 `profile_invalid` 失败，打分进程的日志点名文件。文件进提示词时默认最多取 3500 个字符（judge 行的 `profileMaxChars`）。它描述的是怎样评这个 agent，不是 agent 本身，所以不计入目录摘要（§4.15），改它不影响发布锁；serve、Studio 和打分进程监视 agent 目录时，它和 `evals/` 的变化也不触发重载。
 
 ---
 

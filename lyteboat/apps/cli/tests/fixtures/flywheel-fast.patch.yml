@@ -1,0 +1,6 @@
+# Short waits for the scoring process, so a smoke sees a scan and a poll within a second.
+- id: flywheel-worker
+  config:
+    scanIntervalMs: 200
+    pollIntervalMs: 100
+    materialRetryMs: 200

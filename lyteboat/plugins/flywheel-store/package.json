@@ -1,0 +1,50 @@
+{
+  "name": "@lyteboat/flywheel-store",
+  "version": "0.1.1",
+  "license": "MIT",
+  "description": "lyteboat's flywheel store: the flywheel's tables and migrations, and every query on them, behind the flywheelStore services: evaluations, agents and their token budgets, and the job queue",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lyteboat/lyteboat.git",
+    "directory": "lyteboat/plugins/flywheel-store"
+  },
+  "homepage": "https://github.com/lyteboat/lyteboat#readme",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@lyteboat/source": "./src/index.ts",
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./agents": {
+      "@lyteboat/source": "./src/agents.ts",
+      "types": "./lib/agents.d.ts",
+      "default": "./lib/agents.js"
+    },
+    "./jobs": {
+      "@lyteboat/source": "./src/jobs.ts",
+      "types": "./lib/jobs.d.ts",
+      "default": "./lib/jobs.js"
+    }
+  },
+  "files": [
+    "lib"
+  ],
+  "dependencies": {
+    "@lyteboat/contracts": "workspace:*",
+    "@lyteboat/datasource-sql": "workspace:*",
+    "@deepseek-ai/schemastery": "catalog:",
+    "kysely": "catalog:",
+    "zod": "catalog:"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "catalog:cordis"
+  },
+  "devDependencies": {
+    "@lyteboat/testkit": "workspace:*",
+    "@deepseek-ai/cordis": "catalog:cordis"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -237,6 +237,40 @@ describe('the agent catalog', () => {
 
       await vi.waitFor(() => { expect(ctx.agentCatalog.list().map(agent => agent.id)).toEqual(['alpha', 'beta']) }, { timeout: 5000 })
     })
+
+    /** A watching catalog over one agent whose `evals/` and `assets/evals/` exist, and the entry it declared; a reload declares a new one. */
+    async function watchedAlpha(): Promise<{ ctx: Context; dir: string; declared: ReturnType<Context['agentCatalog']['get']> }> {
+      const root = rootWith('alpha')
+      const dir = join(root, 'alpha')
+      mkdirSync(join(dir, 'evals'))
+      mkdirSync(join(dir, 'assets', 'evals'), { recursive: true })
+      writeFileSync(join(dir, 'diagnosis.yml'), 'intakeScope: accounts only\n')
+      const ctx = await catalogHost({ roots: [root], watch: true, watchDelayMs: 20 })
+      await ctx.agentCatalog.whenReady()
+      return { ctx, dir, declared: ctx.agentCatalog.get('alpha') }
+    }
+
+    it('keeps the agents as they are when watching and an eval case or the diagnosis file of an agent changes', async () => {
+      const { ctx, dir, declared } = await watchedAlpha()
+
+      writeFileSync(join(dir, 'evals', 'flywheel-case.yml'), 'cases: []\n')
+      writeFileSync(join(dir, 'diagnosis.yml'), 'intakeScope: accounts and cards\n')
+      await new Promise(resolve => { setTimeout(resolve, 400) })
+
+      expect(ctx.agentCatalog.get('alpha')).toBe(declared)
+      // The watcher is still listening: a file the agent is made of reloads it.
+      writeFileSync(join(dir, 'notes.md'), 'counted\n')
+      await vi.waitFor(() => { expect(ctx.agentCatalog.get('alpha')).not.toBe(declared) }, { timeout: 5000 })
+    })
+
+    it('reloads when watching and a file that only resembles an eval case changes: one in a deeper evals directory', async () => {
+      const { ctx, dir, declared } = await watchedAlpha()
+
+      writeFileSync(join(dir, 'assets', 'evals', 'case.yml'), 'cases: []\n')
+
+      await vi.waitFor(() => { expect(ctx.agentCatalog.get('alpha')).not.toBe(declared) }, { timeout: 5000 })
+      expect(ctx.agentCatalog.get('alpha')?.files).toHaveProperty(['assets/evals/case.yml'])
+    })
   })
 })
 

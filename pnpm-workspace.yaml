@@ -92,6 +92,7 @@ catalog:
   "commander": "^15.0.0"
   "js-yaml": "^4.2.0"
   "@types/js-yaml": "^4.0.9"
+  "kysely": "^0.29.10"
 
 catalogs:
   dsh:

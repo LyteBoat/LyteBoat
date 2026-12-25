@@ -1,0 +1,5 @@
+intakeScope: 只回答订单在哪、怎么退货；别的事转给人工。
+handoffs:
+  - key: human-desk
+    label: 人工服务台
+    keywords: [人工服务台]

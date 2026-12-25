@@ -1,0 +1,33 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib"
+  },
+  "include": [
+    "src"
+  ],
+  "references": [
+    {
+      "path": "../../core/contracts"
+    },
+    {
+      "path": "../agent-catalog"
+    },
+    {
+      "path": "../agent-inspector"
+    },
+    {
+      "path": "../flywheel-judge"
+    },
+    {
+      "path": "../flywheel-store"
+    },
+    {
+      "path": "../session-index"
+    },
+    {
+      "path": "../turn-metrics"
+    }
+  ]
+}

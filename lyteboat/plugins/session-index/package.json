@@ -2,7 +2,7 @@
   "name": "@lyteboat/session-index",
   "version": "0.1.1",
   "license": "MIT",
-  "description": "lyteboat's session index: an agent's stored sessions listed, searched, folded into a timeline, and read as stored, through read handles that never take a session's write ownership",
+  "description": "lyteboat's session index: an agent's stored sessions listed, searched, folded into a timeline, read as stored, and read one ended turn at a time as the material a judge scores (`turnMaterial`), through read handles that never take a session's write ownership",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/lyteboat/lyteboat.git",

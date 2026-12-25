@@ -16,7 +16,7 @@
 
 import { Command, CommanderError } from 'commander'
 import { pluginFilesProblem } from './plugins.ts'
-import { DEFAULT_EVAL_PROFILE, DEFAULT_HEADLESS_PROFILE, DEFAULT_INSPECT_PROFILE, DEFAULT_SERVE_PROFILE, DEFAULT_STUDIO_PROFILE, DEFAULT_WEB_PROFILE } from './templates.ts'
+import { DEFAULT_EVAL_PROFILE, DEFAULT_HEADLESS_PROFILE, DEFAULT_FLYWHEEL_PROFILE, DEFAULT_INSPECT_PROFILE, DEFAULT_SERVE_PROFILE, DEFAULT_STUDIO_PROFILE, DEFAULT_WEB_PROFILE } from './templates.ts'
 
 /** Boot a named profile and hand it the invocation's inner arguments. */
 interface ProfileInvocation {
@@ -94,6 +94,7 @@ Examples:
   lyteboat inspect --agents ./agents --agent finance   print what an agent is made of, or why it does not mount
   lyteboat studio account add alice --role admin < pw.txt  make the first Studio account (password on stdin)
   lyteboat studio --agents ./agents                    serve the Studio workshop (lyteboat studio --help)
+  lyteboat flywheel --agents ./agents                  score the turns the agents answered (lyteboat flywheel --help)
   lyteboat config dump --profile serve                 print the composed plugin tree and exit
 `
 
@@ -153,6 +154,7 @@ export function parseLyteboatArgs(argv: readonly string[], versions: LyteboatVer
     { name: 'release', description: `put an agent through the release gate and write its release lock (profile: ${DEFAULT_EVAL_PROFILE}, as lyteboat eval release); the release command's own flags follow`, argument: ['[args...]', 'arguments for the release command (see: lyteboat release --help)'], profile: DEFAULT_EVAL_PROFILE, innerCommand: 'release', helpGroup: BUSINESS_HELP_GROUP },
     { name: 'studio', description: `serve the Studio workshop, or manage its accounts (profile: ${DEFAULT_STUDIO_PROFILE}); the Studio's own flags follow`, argument: ['[args...]', 'arguments for the Studio (see: lyteboat studio --help)'], profile: DEFAULT_STUDIO_PROFILE, helpGroup: BUSINESS_HELP_GROUP },
     { name: 'inspect', description: `mount one agent and print what it is made of: tools, skills and their checks, eval case files (profile: ${DEFAULT_INSPECT_PROFILE}); the inspect app's own flags follow`, argument: ['[args...]', 'arguments for the inspect app (see: lyteboat inspect --help)'], profile: DEFAULT_INSPECT_PROFILE, helpGroup: BUSINESS_HELP_GROUP },
+    { name: 'flywheel', description: `score the turns the agents answered and keep the scores for the Studio, or read the scoring database (profile: ${DEFAULT_FLYWHEEL_PROFILE}); the flywheel app's own flags follow`, argument: ['[args...]', 'arguments for the flywheel app (see: lyteboat flywheel --help)'], profile: DEFAULT_FLYWHEEL_PROFILE, helpGroup: BUSINESS_HELP_GROUP },
   ]
   for (const spec of profileCommands) {
     const command: Command = passThrough(program.command(spec.name))

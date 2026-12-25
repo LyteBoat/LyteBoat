@@ -67,7 +67,7 @@
 
 ```mermaid
 flowchart TB
-  user["终端用户<br/>lyteboat web / headless / serve / eval / release / inspect / studio"]
+  user["终端用户<br/>lyteboat web / headless / serve / eval / release / inspect / studio / flywheel"]
   caller["业务调用方<br/>经 HTTP 调 lyteboat serve"]
   sviewer["Studio 使用者<br/>浏览器，Studio 账户或授权网关"]
   dev["业务开发<br/>写 agent 目录、插件、patch"]
@@ -92,7 +92,7 @@ flowchart TB
 
 | 外部元素 | 是什么 | 和 lyteboat 的关系 | 依据 |
 |---|---|---|---|
-| 终端用户 | 跑 `lyteboat serve`、`lyteboat eval`、`lyteboat release`、`lyteboat inspect` 或 `lyteboat studio` 的人；`lyteboat web` 和 `lyteboat headless "任务"` 是原生底座，跑 dsh 自己的模板和 dsh 自己的 agent；`lyteboat headless` 的参数点名业务 agent（`--agent`、`--agents`）时，它启动前就以 1 退出，指向 serve 和 eval | 通过命令行参数交互；`lyteboat studio account …` 从标准输入读口令建 Studio 账户 | `lyteboat/apps/cli/src/args.ts` `parseLyteboatArgs` 和 `headless` 的 `agentRefusal`，`lyteboat/bundles/studio/src/startup.ts` `accountCommands` |
+| 终端用户 | 跑 `lyteboat serve`、`lyteboat eval`、`lyteboat release`、`lyteboat inspect`、`lyteboat studio` 或 `lyteboat flywheel` 的人；`lyteboat web` 和 `lyteboat headless "任务"` 是原生底座，跑 dsh 自己的模板和 dsh 自己的 agent；`lyteboat headless` 的参数点名业务 agent（`--agent`、`--agents`）时，它启动前就以 1 退出，指向 serve 和 eval | 通过命令行参数交互；`lyteboat studio account …` 从标准输入读口令建 Studio 账户 | `lyteboat/apps/cli/src/args.ts` `parseLyteboatArgs` 和 `headless` 的 `agentRefusal`，`lyteboat/bundles/studio/src/startup.ts` `accountCommands` |
 | 业务调用方 | 经 HTTP 调 `lyteboat serve` 的服务或前端 | `POST /chat` 发一条消息，拿回一个 JSON 或 enterprise 事件流；`GET /agents`、`GET /health` | `lyteboat/plugins/chat-api/src/index.ts` `ChatApiService` |
 | Studio 使用者 | 在浏览器里打开 `lyteboat studio` 的人（admin、editor、viewer），用 Studio 自己的账户登录，或经授权网关进来 | 页面在 `/studio/`，数据经 `/api/studio`；主要是查看 agent、会话、轮次指标和评测运行；写只有账户与角色、admin 的技能热修、editor 及以上起的评测运行和对话栏里的测试会话（[1.5](#15-studio-工作台另一个进程同一个-lyteboat_home)） | `lyteboat/plugins/studio-web/src/index.ts`，`lyteboat/plugins/studio-api/src/index.ts`，`lyteboat/plugins/studio-auth/src/index.ts` |
 | 业务开发 | 写 `examples/agents/<id>` 目录、`--plugin` 文件、`--patch` 文件的人 | 业务逻辑只放在 agent 目录里，框架包不带业务词汇 | `CLAUDE.md`「Architecture boundaries」的 “Framework packages stay domain-neutral” |
@@ -145,22 +145,24 @@ flowchart TB
 | profile 与 patch 层 | `$LYTEBOAT_HOME/profiles/<name>/`（`package.json` 的 `dsh.profile.bundles`、`cordis.yml`、`cordis.patch.yml`） | 决定这次启动由哪些 bundle 组成，以及用户层覆盖 | 首次运行时由 `initProfile` 写出 |
 | bundle：dsh-base | 内核 `dsh/bundle/base/cordis.patch.yml` | dsh 所有基于 base 的 profile 共享的行：llm、session、tools、skill、agent-loop、持久化、审批、沙箱…；文件末尾是 lyteboat 的 policy（`Dist-Change: policy`，`dsh-compat/COMPAT.md` §8），关掉 `session-log-deepseek`、`plugin-package-inventory-deepseek`、`session-telemetry-otel` 三行，原生和业务 profile 都一样 | 行 |
 | bundle：dsh-headless | 内核 `dsh/bundle/headless/cordis.patch.yml` + `src/` | dsh 的一次性任务模式，原生 profile `headless` 用它：`headless-startup` 解析任务、`--session-id`、`--json`，`headless-runner` 新建一个 Agent 或续接 `--session-id` 指的会话，交出任务，跑到空闲，打印回答后退出。lyteboat 不改它，`lyteboat headless` 跑的就是官方的 runner。业务 profile 里没有这个 bundle | 行 + runner 代码 |
-| bundle：`@lyteboat/base` | `lyteboat/bundles/base/cordis.patch.yml` | 业务底座，serve、eval、studio、inspect 四个 profile 都在 dsh-base 之后列它，只有一层 patch：先插入 9 个 lyteboat 服务行（distro、tool-policy、model-side-call、request-context、turn-outcome、request-admission、skill-router、a2ui、history-import，按这个顺序）；再关掉 dsh-base 的编码工具和只为它们服务的行、沙箱、审批与权限、spill、工作目录的 AGENTS.md、插件管理、会话标题的旁路请求，`fs` 改由 `dsh-fs-local` 提供；skill-filesystem 不读宿主的默认目录；系统提示不加宿主 persona 和 harness 身份段。业务 agent 因此只拿到它自己组合里声明的能力，外加 dsh-base 的 `skill` 工具 | 行 + 行的改动 |
+| bundle：`@lyteboat/base` | `lyteboat/bundles/base/cordis.patch.yml` | 业务底座，serve、eval、studio、inspect、flywheel 五个 profile 都在 dsh-base 之后列它，只有一层 patch：先插入 9 个 lyteboat 服务行（distro、tool-policy、model-side-call、request-context、turn-outcome、request-admission、skill-router、a2ui、history-import，按这个顺序）；再关掉 dsh-base 的编码工具和只为它们服务的行、沙箱、审批与权限、spill、工作目录的 AGENTS.md、插件管理、会话标题的旁路请求，`fs` 改由 `dsh-fs-local` 提供；skill-filesystem 不读宿主的默认目录；系统提示不加宿主 persona 和 harness 身份段。业务 agent 因此只拿到它自己组合里声明的能力，外加 dsh-base 的 `skill` 工具 | 行 + 行的改动 |
 | bundle：`@lyteboat/serve` | `lyteboat/bundles/serve/cordis.patch.yml` + `src/` | 服务模式：解析 `--agents` 或 `--release`（发布锁）、`--host`、`--port`、`--auth`、`--secret-env`，经 agent-catalog 声明 `--agents` 里的全部 agent（或只声明发布锁里的 agent，按锁钉住；agent 声明的模型必须是进程的默认模型），挂上 dsh 的 session-controller（连同 workspace、connection、file-upload，不带 Web 界面）和 host-webserver，由 `@lyteboat/chat-api` 在上面提供 `/chat`；一条消息经 session-controller 进会话（会话的 cwd 是 agent 的工作目录） | 行 + startup 代码 |
 | bundle：`@lyteboat/eval` | `lyteboat/bundles/eval/cordis.patch.yml` + `src/` | 评测模式：解析 `--agents`、`--agent`、`--cases`、`--case`、`--run-id`、`--model`（`real` 或 `replay`）、`--from`，或 `compare <前> <后>`，或 `release`（发布闸门，通过就写 agent 的发布锁）；经 agent-catalog 只声明 `--agent` 这一个 agent，和 serve 一样挂上 session-controller（不带 Web 界面），由 `@lyteboat/eval-runner` 把每个用例的每一轮经 session-controller 送进一个新会话并逐轮检查，跑完按结果退出 | 行 + startup 代码 |
 | bundle：`@lyteboat/studio` | `lyteboat/bundles/studio/cordis.patch.yml` + `src/` | `lyteboat studio`：Studio 工作台。带业务底座，agent 的工具和技能按 serve 的样子挂上；解析 `--agents`、`--host`、`--port`、`--trusted-host`、`--gateway-secret-env`、`--admin`、`--anonymous-viewer`、`--trace-link`，或做一次 `account` 命令就退出；经 agent-catalog 声明 `--agents` 里的全部 agent（挂不上的在页面左栏标出，根目录一变就重新声明），挂上 agent-inspector、session-index、轮次指标读取器、评测记录、host-webserver 和 studio-auth、studio-api、studio-web。dsh 的 session-controller 和不开路由的 chat-api 只给对话栏跑测试会话；关掉投影缓存，读会话不写回。见 [1.5](#15-studio-工作台另一个进程同一个-lyteboat_home) | 行 + startup 代码 |
 | bundle：`@lyteboat/inspect` | `lyteboat/bundles/inspect/cordis.patch.yml` + `src/` | `lyteboat inspect`：带业务底座，按 serve、eval 的样子挂上 `--agent` 这一个 agent（agent-catalog 不严格，挂不上就报告原因、退出 1），用 agent-inspector 从它的常驻作用域读出工具、技能和每个技能的检查，用评测记录读它的用例文件，打成文字或一个 JSON 对象（`--result json`）后退出；不建 agent 实例，不调模型 | 行 + startup 代码 |
+| bundle：`@lyteboat/flywheel` | `lyteboat/bundles/flywheel/cordis.patch.yml` + `src/` | `lyteboat flywheel`：给线上对话打分的进程。带业务底座；解析 `--agents`、`--model`、`--result`，或 `status`、`score`、`db export` 三个子命令；经 agent-catalog 声明 `--agents` 里的全部 agent（不严格，挂不上的只记日志，根目录一变就重新声明），挂上 agent-inspector、session-index、轮次指标读取器、datasource-sql 和飞轮的 store、judge、worker。常驻时启动 worker，子命令答完就退出；不建 agent 实例，关掉投影缓存，读会话不写回。见 [1.6](#16-飞轮打分进程只读会话分数进数据库) | 行 + startup 代码 |
 | 内核 | `dsh/`（17 包） | 服务 `llm`、`tools`、`skills`、`sessions`、`systemPrompt`、`sessionProjections`、`sessionPersistence`、`compaction`、`agents`、`agentLoop`，serve、eval 组合另挂 `sessionController`；driver 本身；dsh-base、dsh-headless 两个 bundle 的组合和一次性 runner | `dsh/*/*/lib/` |
 | 其余 dsh 包 | `node_modules/@deepseek-ai/*` | 启动（app-boot）、preset 注册、模型适配、审批、沙箱、检查点、标题… | npm 发布物 |
 | lyteboat plugins | `lyteboat/plugins/*` | 在 dsh 接缝上实现参考实现的能力 | `lib/`；`@lyteboat/studio-web` 另有 Vite 构建的页面 `lib/web/`，由它自己在 `/studio` 提供 |
 | agents | `examples/agents/<id>/`（只有 `finance` 一个） | 业务 agent 的声明 `lyteboatAgentDef`（`src/agent.ts` → `lib/agent.js`，没有 `agent.cordis.yml` 时它就是 agent 唯一的一行）与业务代码（`src/` → `lib/`） | 行 + skills + 模板 |
 | 会话存储 | `$LYTEBOAT_HOME/sessions/<编码后的 cwd>/<session-id>/session.v4.jsonl.zstd` | 追加式事件日志，每次落盘一个 zstd 帧 | 文件 |
 | 轮次指标、评测运行、Studio 的文件 | `$LYTEBOAT_HOME/run-metrics/`、`$LYTEBOAT_HOME/evals/<运行 id>/`、`$LYTEBOAT_HOME/studio/` | serve 每轮写一行指标，`lyteboat eval` 写运行，Studio 写账户、角色、令牌密钥、审计日志和评测任务；Studio 读前两样和会话（[1.5](#15-studio-工作台另一个进程同一个-lyteboat_home)） | 文件 |
-| 模型服务 | 外部 | 回答循环请求、旁路请求（路由、准入分类） | HTTP |
+| 飞轮的数据库 | `$LYTEBOAT_HOME/db/lyteboat.sqlite` | SQLite 文件，WAL 模式，本机多个进程可以同时读写；`lyteboat flywheel` 往里写评分、任务队列和各 agent 的打分状态（[1.6](#16-飞轮打分进程只读会话分数进数据库)） | 文件 |
+| 模型服务 | 外部 | 回答循环请求、旁路请求（路由、准入分类）、飞轮的打分请求 | HTTP |
 
 `lyteboat/core/contracts`（声明）和 `lyteboat/test-support/testkit`（测试设施）不是运行时容器：前者只有类型、常量、声明合并和它所声明类型的 zod schema，后者只被测试依赖。
 
-**为什么是这几个容器**：`lyteboat/` 下一个目录就是一层（`CLAUDE.md`「Repository layout」）。apps 只拥有进程，bundles 只做组合、不写行为，plugins 挂在接缝上，agents 放业务。新的运行模式（比如 SDK 入口）应该是一个新的 `lyteboat/bundles/<name>`，而不是在 `@lyteboat/serve` 里加分支，评测模式 `@lyteboat/eval`、Studio 工作台 `@lyteboat/studio`、inspect 模式 `@lyteboat/inspect` 都是这样加的。这让“换一种跑法”只是换 profile 的 bundle 列表（`lyteboat/apps/cli/src/templates.ts` 的 `LYTEBOAT_PROFILE_TEMPLATES` 里 `serve`、`eval`、`studio`、`inspect` 都是 dsh-base、`@lyteboat/base`，只差最后一个 bundle）。原生底座的 `web`、`headless` 两个 profile 就是 dsh 自己的模板（`@deepseek-ai/dsh-app-boot` 的 `PROFILE_TEMPLATES`：`[dsh-base, dsh-web-app]`、`[dsh-base, dsh-headless]`），跑 dsh 自己的 agent，没有任何 `@lyteboat/*` bundle。
+**为什么是这几个容器**：`lyteboat/` 下一个目录就是一层（`CLAUDE.md`「Repository layout」）。apps 只拥有进程，bundles 只做组合、不写行为，plugins 挂在接缝上，agents 放业务。新的运行模式（比如 SDK 入口）应该是一个新的 `lyteboat/bundles/<name>`，而不是在 `@lyteboat/serve` 里加分支，评测模式 `@lyteboat/eval`、Studio 工作台 `@lyteboat/studio`、inspect 模式 `@lyteboat/inspect`、打分进程 `@lyteboat/flywheel` 都是这样加的。这让“换一种跑法”只是换 profile 的 bundle 列表（`lyteboat/apps/cli/src/templates.ts` 的 `LYTEBOAT_PROFILE_TEMPLATES` 里 `serve`、`eval`、`studio`、`inspect`、`flywheel` 都是 dsh-base、`@lyteboat/base`，只差最后一个 bundle）。原生底座的 `web`、`headless` 两个 profile 就是 dsh 自己的模板（`@deepseek-ai/dsh-app-boot` 的 `PROFILE_TEMPLATES`：`[dsh-base, dsh-web-app]`、`[dsh-base, dsh-headless]`），跑 dsh 自己的 agent，没有任何 `@lyteboat/*` bundle。
 
 ### 1.3 C3 组件：服务、事件、投影
 
@@ -438,6 +440,48 @@ flowchart LR
 
 **Studio 的写只有这几样**：账户与角色（运维的 `account` 命令、启动时的 `--admin`、网关模式下自动授予的 viewer，以及 admin 在系统抽屉「用户」页签里的授予和撤销；经 Studio 改不了自己的角色，最后一个 admin 降不了级）；admin 热修一个已有技能的 SKILL.md（`If-Match` 为读到的 sha256，按技能加载器的规则先校验，保存后重载 agent，加载器不认就还原；有发布锁的 agent 随后在左栏标为「偏离发布」，`lyteboat/plugins/studio-api/src/studio-skill-hotfix.ts`）；editor 及以上起、停、删评测运行，以及在对话栏里和 agent 对话。经 `/api/studio` 做的改动都追加到 `studio/audit.jsonl`：失败的登录、授予与撤销、Reload、热修、评测的起停删、对话栏的每条消息（不含正文）（`lyteboat/plugins/studio-api/src/studio-audit.ts`）；`account` 命令、`--admin` 和网关的自动授予不经 API，不进审计日志。admin 的 Reload 只重新声明 agent，不写 agent 目录。
 
+### 1.6 飞轮打分进程：只读会话，分数进数据库
+
+`lyteboat flywheel` 是和 serve、Studio 并列的第三个进程，给 serve 答完的轮次逐轮打分。profile `flywheel` 是 dsh-base、`@lyteboat/base`、`@lyteboat/flywheel`（`lyteboat/apps/cli/src/templates.ts`）。它和 serve 共用的只是 `$LYTEBOAT_HOME` 下的文件：读 serve 写的轮次指标和会话日志，往 SQLite 数据库里写评分。它不建 agent 实例，不写任何会话，`hmr` 和 `session-projection-cache` 都禁掉（`lyteboat/bundles/flywheel/cordis.patch.yml`）。
+
+```mermaid
+flowchart LR
+  subgraph SERVEP["lyteboat serve 进程"]
+    rec["turn-metrics 记录器"]
+  end
+  subgraph FLYP["lyteboat flywheel 进程"]
+    worker["flywheel-worker<br/>发现、排队、预算、清理"]
+    judge["flywheel-judge<br/>提示词、模型调用、校验、算分"]
+    fstore["flywheel-store<br/>评分、agent 状态与预算、任务队列"]
+    sidx["session-index<br/>turnMaterial"]
+    dsql["datasource-sql<br/>SQLite、迁移"]
+  end
+  metrics["$LYTEBOAT_HOME/run-metrics/"]
+  sessions["$LYTEBOAT_HOME/sessions/"]
+  db["$LYTEBOAT_HOME/db/lyteboat.sqlite"]
+  agentdir["agent 目录<br/>技能、diagnosis.yml"]
+  model["模型服务"]
+  rec -->|"每轮一行"| metrics
+  worker -->|"读指标，发现结束的轮次"| metrics
+  worker -->|"取一轮的内容"| sidx
+  sidx -->|"读句柄，只读"| sessions
+  worker -->|"交一轮去判定"| judge
+  judge -->|"读 diagnosis.yml"| agentdir
+  judge -->|"ctx.llm，不记会话"| model
+  worker -->|"任务、预算、结果"| fstore
+  fstore --> dsql
+  dsql --> db
+```
+
+看图里的三条边界：会话和指标只读，数据库是这个进程唯一写的地方，模型调用不经过任何会话。
+
+- **发现和排队。** worker 每隔 `scanIntervalMs`（默认 30 秒）读一遍轮次指标，给每个新结束、由真人用户发起、没被用户取消的轮次排一个打分任务；同一轮只排一次。一个 agent 从 worker 第一次把它告诉 store 的时刻起才打分（`FlywheelAgentState.startedAt`）。
+- **领任务和预算。** 任务带租约，一个任务同一时刻只租给一个进程。领任务时从 agent 的每日和每分钟 token 预算里预留一份，租约过期预留就退回，任务由下一次领取接手；拿着旧租约的写入会被拒绝。排队超过 `jobMaxAgeMs`（默认两天）的任务放弃。
+- **判定。** worker 用 `sessionIndex.turnMaterial` 取出这一轮的提问、答复、技能、工具调用和结果、卡片上用户看到的文字，连同 agent 的能力目录和 `diagnosis.yml` 交给 judge。judge 经 `ctx.llm` 调模型，一轮最多四次调用：打分、输出不合 schema 时修一次、需要看完整工具结果时核验一次、核验的修复一次。出错的轮次和没有留下答复的轮次不调模型，直接记分。评分标准见 [03 §4.18](03-agent-development.md#418-给线上对话打分lyteboat-flywheel-与-diagnosisyml)。
+- **打分调用不进会话日志。** 它不属于任何会话。复查要用的东西记在评分旁边：用的模型、评分标准和提示词的版本、每次调用的原始输出、材料被截掉了哪些部分、用了多少 token（`FlywheelTurnJudging`）。
+- **数据库。** `@lyteboat/datasource-sql` 打开 `$LYTEBOAT_HOME/db/lyteboat.sqlite`，在一把锁下跑各表拥有者的迁移，自己不认识任何表；飞轮的表和表上的全部 SQL 都在 `@lyteboat/flywheel-store` 里。只有常驻的打分进程和 `score --save` 建表、迁移，`status` 这类只读命令遇到没建好的库就报不可用。现在只支持 SQLite。
+- **清理。** 每天过了 `purgeAfter`（默认 23:30，`Asia/Shanghai`）清一次：评分的长文本和已结束的任务留 `retentionDays` 天（默认 90）。
+
 ---
 
 ## 2. 生命周期与依赖注入
@@ -590,7 +634,7 @@ $ echo $?
 | # | 机制 | 覆盖了什么 | 在哪 | 具体例子 |
 |---|---|---|---|---|
 | 1 | **同名接管**（pnpm `overrides`） | 内核 17 个包的实现 | `pnpm-workspace.yaml`；`.pnpmfile.cjs` 对内核名不钉版本 | `node_modules/@deepseek-ai/dsh-llm -> ../../dsh/llm/llm`；npm 包 `dsh-llm-deepseek` 在 `.pnpm` 里依赖的 `dsh-llm` 用 `readlink -f` 看也落到仓库的 `dsh/llm/llm`；`node_modules/.pnpm` 里没有任何 npm 版的 `dsh-llm` |
-| 2 | **patch 层增删改行** | 组合：加行、禁行、换配置 | `lyteboat/bundles/*/cordis.patch.yml`（base、serve、eval、studio、inspect）；内核 dsh-base 的 `dsh/bundle/base/cordis.patch.yml` 末尾的 policy | dsh-base 在上游的行之后关掉三行（`Dist-Change: policy`，`dsh-compat/COMPAT.md` §8），原生和业务 profile 都一样：`session-log-deepseek`（这一行默认会把会话日志附到每个官方请求上；它的 `enabled` 是运行时可写的设置，设置服务一写就会从会话开头重新上传，所以整行关掉，而不是配成 `enabled: false`）；`plugin-package-inventory-deepseek`（会给每个官方请求附上 `dsh_plugin_packages`，已加载的插件包名和版本，含 `@lyteboat/agent-finance` 这类业务包，见 [5.4](#54-日志怎么映射回模型看到的内容)）；`session-telemetry-otel`（用户一给反馈它就会把会话日志前缀导出到上游收集端；不管设没设 `DSH_TELEMETRY_DISABLED` 都不外发）。`@lyteboat/base`（serve、eval、studio、inspect 四个 profile 都列它）先插入 lyteboat 的 9 个服务行，再关掉这些行：编码工具和只为它们服务的行（bash、pwsh、jobs、文件工具、todo、goal、plan mode、子 agent、agent team（`agent-team`、`tool-agent-team`）、PTC 与 workflow、web 工具、`tool-working-directory`、MCP 资源），沙箱各行、`shell-env`、`subprocess`、`approval`、`permission`，`spill-local`、`spill-policy`，`agent-instructions`、`plugin-manager`、`config-editor`、`settings`、`session-title-llm`；保留 `working-directory` 行，因为 dsh-tool-skill 依赖它的 `workingDirectory` 服务；插入 `fs-local`（`dsh-fs-local`，会话控制器要 `fs`）；把 `skill-filesystem` 配成 `includeDefaultRoots: false`，把 `system-prompt` 配成 `includeHarnessIdentity: false`（`base/cordis.patch.yml`；这一行替换 dsh-base 的整段配置，persona 的前后缀取默认的空串）。所以业务 agent 的模型请求里只有它自己的 persona、它声明的工具加 `skill`：没有沙箱和审批的 runtime context，没有工作目录的 AGENTS.md，没有插件包清单，也没有标题请求。`@lyteboat/serve`、`@lyteboat/eval`、`@lyteboat/studio`、`@lyteboat/inspect` 各插入自己模式的行（serve 的见 [3.2](#32-逐步说明) 第 20 步）、禁掉 `hmr`，`@lyteboat/studio` 还禁掉 `session-projection-cache`（`studio/cordis.patch.yml`），它读会话时不写回 |
+| 2 | **patch 层增删改行** | 组合：加行、禁行、换配置 | `lyteboat/bundles/*/cordis.patch.yml`（base、serve、eval、studio、inspect、flywheel）；内核 dsh-base 的 `dsh/bundle/base/cordis.patch.yml` 末尾的 policy | dsh-base 在上游的行之后关掉三行（`Dist-Change: policy`，`dsh-compat/COMPAT.md` §8），原生和业务 profile 都一样：`session-log-deepseek`（这一行默认会把会话日志附到每个官方请求上；它的 `enabled` 是运行时可写的设置，设置服务一写就会从会话开头重新上传，所以整行关掉，而不是配成 `enabled: false`）；`plugin-package-inventory-deepseek`（会给每个官方请求附上 `dsh_plugin_packages`，已加载的插件包名和版本，含 `@lyteboat/agent-finance` 这类业务包，见 [5.4](#54-日志怎么映射回模型看到的内容)）；`session-telemetry-otel`（用户一给反馈它就会把会话日志前缀导出到上游收集端；不管设没设 `DSH_TELEMETRY_DISABLED` 都不外发）。`@lyteboat/base`（serve、eval、studio、inspect、flywheel 五个 profile 都列它）先插入 lyteboat 的 9 个服务行，再关掉这些行：编码工具和只为它们服务的行（bash、pwsh、jobs、文件工具、todo、goal、plan mode、子 agent、agent team（`agent-team`、`tool-agent-team`）、PTC 与 workflow、web 工具、`tool-working-directory`、MCP 资源），沙箱各行、`shell-env`、`subprocess`、`approval`、`permission`，`spill-local`、`spill-policy`，`agent-instructions`、`plugin-manager`、`config-editor`、`settings`、`session-title-llm`；保留 `working-directory` 行，因为 dsh-tool-skill 依赖它的 `workingDirectory` 服务；插入 `fs-local`（`dsh-fs-local`，会话控制器要 `fs`）；把 `skill-filesystem` 配成 `includeDefaultRoots: false`，把 `system-prompt` 配成 `includeHarnessIdentity: false`（`base/cordis.patch.yml`；这一行替换 dsh-base 的整段配置，persona 的前后缀取默认的空串）。所以业务 agent 的模型请求里只有它自己的 persona、它声明的工具加 `skill`：没有沙箱和审批的 runtime context，没有工作目录的 AGENTS.md，没有插件包清单，也没有标题请求。`@lyteboat/serve`、`@lyteboat/eval`、`@lyteboat/studio`、`@lyteboat/inspect` 各插入自己模式的行（serve 的见 [3.2](#32-逐步说明) 第 20 步）、禁掉 `hmr`，`@lyteboat/studio` 还禁掉 `session-projection-cache`（`studio/cordis.patch.yml`），它读会话时不写回 |
 | 3 | **内核扩展** | driver 的行为：在组装提示词之前多派发两个 waterfall，reply 一步写进日志 | 事件：`dsh/core/agent-loop/src/agent.ts` `ReactLoopAgent.preStep`，声明在 `lyteboat/step-hooks.ts` `declare module '@deepseek-ai/cordis'`，reply 的日志在 `lyteboat/intake-reply.ts`（`agent.ts` 里只调用一次），登记在 `dsh-compat/contract/extensions.yml` | 这两个扩展 `agent-loop-intake`、`agent-loop-pre-assemble`（第三个扩展 `session-controller-prompt-source` 在 session-controller 里，见第 4 行），改内核的提交带 `Dist-Change: extend` 和 `Dist-Extension` trailer（`.claude/rules/kernel.md`，`pnpm run dist:delta -- --check` 检查）；每个扩展写明退出条件：在上游出现能在组装前改写 step（或不发请求就回答 step）的事件时移除（`extensions.yml` 的 `exit`）。dsh-v0.2.2-rc.5 有了插件记录（`appendPluginRecord`），`session-append-ignorable` 按退出条件移除；`headless-hooks` 没有监听者，一并移除，两次移除都是 `Dist-Change: drop` 提交 |
 | 4 | **`lyteboatDistro` 标记服务** | 让第三方插件只在 lyteboat 上加载 | `lyteboat/plugins/distro/src/index.ts` `LyteboatDistroService`；扩展列表由 `scripts/dist/gen-distro-manifest.ts` 从 `extensions.yml` 和 `dsh.upstream.json` 生成到 `distro-manifest.ts` | `lyteboat/bundles/serve/tests/fixtures/plugins/distro-aware.mjs` 声明 `inject: ['lyteboatDistro']`，回答 `lyteboat on dsh 0.3.0-rc.4: agent-loop-intake, agent-loop-pre-assemble, session-controller-prompt-source`（`lyteboat/bundles/serve/tests/distro.composite.ts` 断言这个回答）；在官方 dsh 上它会停在 PENDING，不会去调一个不存在的扩展。仓库里用到 `agent-loop-intake`、`agent-loop-pre-assemble` 的插件都注入它：`@lyteboat/tool-policy`、`@lyteboat/skill-router`、`@lyteboat/request-admission`、`@lyteboat/history-import`（`lyteboat/plugins/tool-policy/src/index.ts`、`lyteboat/plugins/skill-router/src/index.ts`、`lyteboat/plugins/request-admission/src/index.ts`、`lyteboat/plugins/history-import/src/index.ts`）；`@lyteboat/model-side-call` 只用 dsh 自己的插件记录，不注入它，测试夹具 `tools.mjs`、`intake-gate.mjs` 也一样；`@lyteboat/serve` 的启动行注入它是为了核对发布锁的 `dshBase`（[3.2](#32-逐步说明) 第 20 步）；`@lyteboat/chat-api` 用 `session-controller-prompt-source`（`sessionController.prompt` 的 `sourceFields`）却不注入它，它只挂在 lyteboat 自己的 serve 组合里（`lyteboat/plugins/chat-api/src/index.ts`）；`@lyteboat/eval-runner` 同样经 `sourceFields` 用它而不注入它，只挂在 eval 组合里（`lyteboat/plugins/eval-runner/src/index.ts`） |
 | 5 | **`--plugin` 行** | 往树里临时插一个本地 ESM 插件 | `lyteboat/apps/cli/src/plugins.ts` `pluginOverlay`；叠在所有文件 overlay 之上（`profile-boot.ts` `composeProfile`） | `lyteboat serve --plugin lyteboat/bundles/serve/tests/fixtures/plugins/tools.mjs --agents lyteboat/bundles/serve/tests/fixtures/base-agents`：注册 `lookup_assets`（always，带 `stateDelta`）和 `rebalance`（auto），并在 `lyteboat/pre-assemble` 里按用户文字激活 `rebalance`。`lyteboat/bundles/serve/tests/tool-policy.composite.ts` 用同样的一行和脚本化模型问只有一段 persona 的测试夹具 agent `minimal`：问“查一下资产”时模型调 `lookup_assets`，`tool/result` 的 meta 是 `{"lyteboat":{"stateDelta":{"assets.total":1234,"assets.currency":"CNY"}}}`，到第二次循环请求才出现 `lyteboat:state` 这段 runtime context，带着 `1234`；问“帮我调仓”时第一次循环请求就有 `rebalance`，结果是 `已按“股债均衡”调仓`。一个 `--plugin` 文件如果注入业务底座关掉的服务（`shell`、`subprocess`、`approval`、`sandboxPolicy` 等），在业务模式里一直 PENDING；本地试验时可以用 `--patch` 把那一行重新打开 |
@@ -781,7 +825,7 @@ sequenceDiagram
 14. `prepare(hostCtx)` 是 lyteboat 的闭包（`profile-boot.ts` `runProfile`）：provide `profileContext` 和 `launchEnvironment`；`plugin(PluginPackages, {resolution})` 装一个内存解析器，让 profile 里的裸行名按安装的依赖表解析；`provideCmdline` 发布 `cmdlineArgs`、`appExit`、`appReady`（`up:packages/boot/cmdline/src/index.ts:84`）。
 15. `mountRootInclude`（`index.ts:538`，调用在 1004）：先跑 `prepareProfilePatches`（`up:packages/boot/app-boot/src/compatibility-preflight.ts:180-187`）——**行准入**，只在 `profileContext` 存在时生效：把所有层应用到 `[]`，按每行包的 manifest 检查 dsh peer，不匹配的行改成 `disabled: true` 并打印原因，结果合成一个 `{insert: rows}`。然后 Include 读 `[]`、应用 patch、逐行 import 并 `registry.plugin`。
 16. `await loader.await()`（1010），然后 `auditStartupEntries`（1012，实现在 925）：必须激活的 id 只有 `agent-loop`、`webserver`、`modules`、`connection`、`headless-runner`、`acp`、`sdk-jsonrpc-server`（746-754），其它没激活的只 warning。
-17. 回到 `runProfile`：先查 lyteboat 的模式 runner（`lyteboat-serve`、`lyteboat-eval`、`lyteboat-studio`、`lyteboat-inspect`）有没有激活（`inactiveModeRunner`，`lyteboat/apps/cli/src/mode-runners.ts`；runner 已经自己要求退出时不查，`profile-boot.ts`），没激活就打 `lyteboat: startup failed: <行 id> did not activate (the entries above say why)` 并以 1 退出，因为 dsh 的启动审计不认识它们；然后根 fiber 是 ACTIVE、`loader` 还在，就 `appReady.commit()`。`FIBER_STATE` 来自启动器自己的 `fiber-state.ts`。
+17. 回到 `runProfile`：先查 lyteboat 的模式 runner（`lyteboat-serve`、`lyteboat-eval`、`lyteboat-studio`、`lyteboat-inspect`、`lyteboat-flywheel`）有没有激活（`inactiveModeRunner`，`lyteboat/apps/cli/src/mode-runners.ts`；runner 已经自己要求退出时不查，`profile-boot.ts`），没激活就打 `lyteboat: startup failed: <行 id> did not activate (the entries above say why)` 并以 1 退出，因为 dsh 的启动审计不认识它们；然后根 fiber 是 ACTIVE、`loader` 还在，就 `appReady.commit()`。`FIBER_STATE` 来自启动器自己的 `fiber-state.ts`。
 
 **D. 行的激活**（顺序由服务可用性决定）
 
@@ -863,7 +907,7 @@ sequenceDiagram
 - **硬保证**：`llm`、`tools`、`sessions`（连同 `systemPrompt`、`sessionProjections`、`agents`）。缺一个，进程直接失败退出，不会带病运行。
 - **按 agent 保证**：`skills`。没人用时照常跑；某个 agent 的行注入了 `skills`，那个 agent 的 preset 就失效，`lyteboat serve` 退出 1。
 - **serve 连带保证的**：会话日志落盘。内核的 `AgentLoop` 只可选地取持久化后端，但 serve 的 session-controller 经 `workspace` 行依赖它，后端缺了 serve 起不来。“日志是唯一事实来源”在内核这一层仍是约定，不是启动检查。
-- **由启动器兜底的**：`lyteboat-serve`、`lyteboat-eval`、`lyteboat-studio`、`lyteboat-inspect` 不在 dsh 的审计名单上，它们自己或它们背后的服务（比如 `chatApi` 背后的 `historyImport`）缺了时，由启动器的模式 runner 检查判失败、退出 1。
+- **由启动器兜底的**：`lyteboat-serve`、`lyteboat-eval`、`lyteboat-studio`、`lyteboat-inspect`、`lyteboat-flywheel` 不在 dsh 的审计名单上，它们自己或它们背后的服务（比如 `chatApi` 背后的 `historyImport`）缺了时，由启动器的模式 runner 检查判失败、退出 1。
 - **没有的**：memory。
 
 ---
@@ -1331,7 +1375,7 @@ flowchart LR
 | 发行版 | 拥有上游核心源码、保留上游名字、承诺兼容上游生态的衍生版本 |
 | Cordis | dsh 用的 IoC 框架（`@deepseek-ai/cordis` 4.0.4） |
 | 行（row / entry） | 插件树里的一项：`{id, name, config, inject?, disabled?}` |
-| bundle | 一个带 `dsh.bundle.patch` 的包，提供一层 patch（dsh-base、dsh-headless、`@lyteboat/base`、`@lyteboat/serve`、`@lyteboat/eval`、`@lyteboat/studio`、`@lyteboat/inspect`） |
+| bundle | 一个带 `dsh.bundle.patch` 的包，提供一层 patch（dsh-base、dsh-headless、`@lyteboat/base`、`@lyteboat/serve`、`@lyteboat/eval`、`@lyteboat/studio`、`@lyteboat/inspect`、`@lyteboat/flywheel`） |
 | profile | `$LYTEBOAT_HOME/profiles/<name>`，列出 bundle 并持有用户层 patch |
 | patch 层 | 对行列表的增删改；按 id 定位，后写的赢，替换整行 `config` |
 | 启动准入（bundle 准入、行准入） | 启动时按 manifest 的 dsh peer 检查 bundle 和行，不兼容的跳过或禁用（和下面的“准入”不是一回事） |
@@ -1349,10 +1393,13 @@ flowchart LR
 | preset | dsh-agent-preset-registry 对 agent 定义的叫法 |
 | agent 定义（`lyteboatAgentDef`） | 一个业务 agent 的唯一声明（`@lyteboat/agent-definition`）：`agentId`、`agentName`、`persona`、`skillDirs`、`skillRouting`、`toolPolicy`、`tools(host)`、`admission(host)`、`a2uiRenderTool`、`eventListeners(host)`；返回的类是 agent 目录的一行 `./lib/agent.js`，挂载时检查定义、再把各字段交给宿主服务 |
 | 清单（manifest） | agent 目录里可选的 `agent.yml`：展示字段、`version`、`model`；未知键加载时报错；给了 `name` 就必须等于定义的 `agentName` |
-| agent 身份（identity） | `{id, version?, digest}`；`digest` 是 agent 目录内容的 sha256（不含顶层 `tests/`、`evals/`、`agent.release.json`），`/chat` 和 eval 记在每条人类消息的 `source.lyteboatRequest.agent` 上 |
+| agent 身份（identity） | `{id, version?, digest}`；`digest` 是 agent 目录内容的 sha256（不含顶层 `tests/`、`evals/`、`agent.release.json`、`diagnosis.yml`），`/chat` 和 eval 记在每条人类消息的 `source.lyteboatRequest.agent` 上 |
 | 发布锁（release lock） | `lyteboat release` 写的 `<agent>/agent.release.json`：agent 的 id、版本、摘要，模型，内核的 dsh 版本，逐文件哈希，基线；`lyteboat serve --release` 按它钉住 agent |
 | Studio 工作台 | `lyteboat studio` 起的进程：`/studio` 下的页面和 `/api/studio`，查看 agent、会话、轮次指标和评测运行，在对话栏里试用 agent；角色 admin、editor、viewer（[1.5](#15-studio-工作台另一个进程同一个-lyteboat_home)） |
 | 轮次结局（turn outcome） | 一轮怎样结束：`completed`、`rejected`（准入作答）、`tool_stopped`、`stopped_by_limit`、`aborted`、`errored`。`@lyteboat/turn-outcome` 的 `lyteboatTurnOutcomes` 投影从日志折出每轮的结局和它的请求、计数、工具调用；`/chat`、评测、轮次指标和会话页都读它 |
+| 飞轮（flywheel） | `lyteboat flywheel` 起的打分进程和它背后的包：给 serve 答完的轮次自动打分，分数存进数据库（[1.6](#16-飞轮打分进程只读会话分数进数据库)） |
+| 评分（evaluation）与判定（judging） | 评分是一轮对话按评分标准得到的结果：边界、各维度的分数、总分和结论（good、fair、bad、uncertain）。判定是 judge 做的一次评分，连同做它的模型、版本、用量和原始输出（`FlywheelTurnEvaluation`、`FlywheelTurnJudging`） |
+| 能力（capability） | 飞轮统计轮次时用的单位：agent 的一个技能是一项已建能力，另有一项「通用回答」；judge 发现没有能力承接的需求记为候选能力（`FlywheelCapability`） |
 | 轮次指标（turn metric） | serve 的 `@lyteboat/turn-metrics` 在每轮结束后写的一行 `LyteboatTurnMetric`，按轮开始的 UTC 日期放在 `$LYTEBOAT_HOME/run-metrics/<日期>.jsonl`；运行中的轮次在同目录 `running/` 的心跳文件里；Studio 的概览读它们 |
 | emit | 同步依次调用所有监听，不等 Promise，返回值被忽略，谁也不能否决（`up:vendor/cordis/src/events.ts:194`） |
 | parallel | 所有监听并发执行并等全部结束；有监听失败就抛 `AggregateError`（`events.ts:183`） |
@@ -1378,7 +1425,7 @@ flowchart LR
 
 | 现象 | 原因 | 依据 |
 |---|---|---|
-| 某个服务缺失时 dsh 只报 warning，退出靠启动器 | `lyteboat-serve`、`lyteboat-eval`、`lyteboat-studio`、`lyteboat-inspect` 静态注入 `agentCatalog`、`evalRunner`、`studioAuth` 这类 lyteboat 的服务，但不在 dsh 启动审计的必需列表里；启动器在树稳定后检查 lyteboat 的模式 runner，没激活的打 `lyteboat: startup failed: <行 id> did not activate` 并退出 1。自己写的新模式 runner 要加进这个检查（`lyteboat/core/contracts/src/cli.ts` `LYTEBOAT_MODE_RUNNER_IDS`），否则缺服务时进程会空挂着 | 2.3 例子 3；`app-boot/src/index.ts:746-754`；`lyteboat/apps/cli/src/mode-runners.ts` `inactiveModeRunner` |
+| 某个服务缺失时 dsh 只报 warning，退出靠启动器 | `lyteboat-serve`、`lyteboat-eval`、`lyteboat-studio`、`lyteboat-inspect`、`lyteboat-flywheel` 静态注入 `agentCatalog`、`evalRunner`、`studioAuth` 这类 lyteboat 的服务，但不在 dsh 启动审计的必需列表里；启动器在树稳定后检查 lyteboat 的模式 runner，没激活的打 `lyteboat: startup failed: <行 id> did not activate` 并退出 1。自己写的新模式 runner 要加进这个检查（`lyteboat/core/contracts/src/cli.ts` `LYTEBOAT_MODE_RUNNER_IDS`），否则缺服务时进程会空挂着 | 2.3 例子 3；`app-boot/src/index.ts:746-754`；`lyteboat/apps/cli/src/mode-runners.ts` `inactiveModeRunner` |
 | 组合测试和启动器的行为不同 | `bootComposition` / `startComposition` 不提供 `profileContext`，所以没有行准入，plugin-manager、config-editor、settings、hmr 被禁（它们的 `disabled` 表达式是 `!ctx.get('profileContext')`），裸名按工作区根解析 | `lyteboat/test-support/testkit/src/composition.ts` `startComposition`；`dsh/bundle/base/cordis.patch.yml` 的 `plugin-manager`、`hmr`、`config-editor`、`settings` 行；`compatibility-preflight.ts:183` |
 | 直接回复的路径 turn 内几乎不落盘 | reply 在 `agent/pre-step` 之前返回，之后检查点不触发。拒识门的回复在 turn 内一次都不落盘；finance 这种调模型分类的准入，只在分类请求开始前落盘一次 | 5.5、5.6 |
 | `skill` 行缺失时 `lyteboat serve --agents ./examples/agents` 退出 1 | finance 唯一的行 `finance-agent` 注入 `skills` 和 `skillRouter`（后者的发布者也在等 `skills`），preset 挂载审计判 broken | 3.4 |

@@ -1023,7 +1023,7 @@ lyteboat release: finance 1.0.0 (sha256:a8261280…) released; lock: <仓库>/ex
 
 | 锁管住 | 怎么查 |
 |---|---|
-| agent 目录的内容 | 摘要和逐文件哈希，serve 声明 agent 前比对，变了就拒绝并列出文件。摘要覆盖除了顶层 `tests/`、`evals/`、`agent.release.json`，以及任何深度的 `node_modules/`、以点开头的条目、`*.tsbuildinfo` 之外的全部普通文件，**构建出的 `lib/` 也在内**；文本文件的 CRLF 读作 LF，Windows 上的检出和 Linux 得到同一个摘要；符号链接直接报错（`lyteboat/plugins/agent-catalog/src/agent-digest.ts`） |
+| agent 目录的内容 | 摘要和逐文件哈希，serve 声明 agent 前比对，变了就拒绝并列出文件。摘要覆盖除了顶层 `tests/`、`evals/`、`agent.release.json`、`diagnosis.yml`，以及任何深度的 `node_modules/`、以点开头的条目、`*.tsbuildinfo` 之外的全部普通文件，**构建出的 `lib/` 也在内**；文本文件的 CRLF 读作 LF，Windows 上的检出和 Linux 得到同一个摘要；符号链接直接报错（`lyteboat/plugins/agent-catalog/src/agent-digest.ts`） |
 | 版本 | serve 比 `agent.yml` 的版本和锁的版本 |
 | 模型 | serve 比进程的默认模型和 `agent.yml` 声明的模型 |
 | 内核的 dsh 版本 | serve 启动时比锁的 `dshBase` 和本构建的 `lyteboatDistro.dsh` |

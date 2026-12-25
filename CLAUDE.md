@@ -243,6 +243,10 @@ Conventions:
 | Serve an agent as released | `node lyteboat/apps/cli/lib/bin.js serve --release examples/agents/finance/agent.release.json` (serve with the build that released it) |
 | Make a Studio account (password on stdin) | `node lyteboat/apps/cli/lib/bin.js studio account add admin --role admin < pw.txt` |
 | Serve the Studio workshop | `node lyteboat/apps/cli/lib/bin.js studio --agents ./examples/agents` (pages at `/studio/`, API at `/api/studio`; `--port`, `--host`, `--trusted-host`, `--gateway-secret-env`) |
+| Score the turns serve answered (a standing process beside serve) | `node lyteboat/apps/cli/lib/bin.js flywheel --agents ./examples/agents` (`--model <provider/model>` in place of each agent's declared model; a real run: needs `DEEPSEEK_API_KEY`) |
+| The scoring database, its agents, and its job counts | `node lyteboat/apps/cli/lib/bin.js flywheel status` (`--result json` for one object; exit 1 when the database is not usable; never creates it) |
+| Judge one turn now | `node lyteboat/apps/cli/lib/bin.js flywheel score --agents ./examples/agents --agent finance --session <id> --turn <n>` (`--save` stores the judging; exit 1 when the turn was not judged) |
+| Print the flywheel tables' DDL | `node lyteboat/apps/cli/lib/bin.js flywheel db export` |
 | Composed plugin tree | `node lyteboat/apps/cli/lib/bin.js config dump --profile serve` |
 | Pack the npm release (after a build; `--check` installs it outside the repository and runs finance) | `pnpm run release:pack -- --check` |
 

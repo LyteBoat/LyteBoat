@@ -17,7 +17,8 @@
  * own activation. `whenReady()` resolves when they are made. `reload()`
  * withdraws every declaration and makes them again from what the roots hold
  * now (a session already running keeps the agent it started with), and
- * `watch` reloads whenever a root changes.
+ * `watch` reloads whenever a root changes, except under an agent's `evals/`
+ * or in its `diagnosis.yml`, which no agent is made of.
  * @module @lyteboat/agent-catalog
  */
 
@@ -31,6 +32,7 @@ import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import { isSkillName } from '@deepseek-ai/dsh-skill'
 import z from '@deepseek-ai/schemastery'
 import type { LyteboatAgentIdentity, LyteboatAgentModel } from '@lyteboat/contracts'
+import { FLYWHEEL_AGENT_PROFILE_FILE } from '@lyteboat/contracts/flywheel'
 import { agentDigest, type AgentDigest } from './agent-digest.ts'
 import { locateAgents, readAgentDefIdentity, readAgentDefinition } from './agent-directory.ts'
 import type { AgentCatalogLocation, AgentDirectoryDefinition } from './agent-directory.ts'
@@ -86,7 +88,7 @@ export interface Config {
   include?: string[]
   /** A failure fails `whenReady()`; false only reports it through `failures()`. */
   strict?: boolean
-  /** Reload whenever a file under a root changes. */
+  /** Reload whenever a file under a root changes, an agent's eval cases and diagnosis file aside. */
   watch?: boolean
   /** How long a change waits for the next before it reloads. */
   watchDelayMs?: number
@@ -112,6 +114,23 @@ const Config: z<Config> = z.object({
     files: z.dict(z.string()).required(),
   })),
 })
+
+/**
+ * Top-level entries of an agent directory whose change reloads nothing. No
+ * agent is made of them (its digest leaves them out), and they are written
+ * while it serves: an eval case saved from the Studio must not withdraw the
+ * agent a conversation is using.
+ */
+const AGENT_ENTRIES_WITHOUT_RELOAD: ReadonlySet<string> = new Set(['evals', FLYWHEEL_AGENT_PROFILE_FILE])
+
+/**
+ * Whether a change a root's watcher reports leaves every agent as it is.
+ * @param changedPath - the changed path relative to the root (`<agent>/<entry>/…`), as the platform separates it; null when the platform names none.
+ */
+function isChangeWithoutReload(changedPath: string | null): boolean {
+  const entry = changedPath?.split(/[\\/]/u)[1]
+  return entry !== undefined && AGENT_ENTRIES_WITHOUT_RELOAD.has(entry)
+}
 
 /** Host service: the agent roster and its failures. */
 export class AgentCatalogService extends Service {
@@ -178,7 +197,8 @@ export class AgentCatalogService extends Service {
 
   private watchRoots(): void {
     let timer: ReturnType<typeof setTimeout> | undefined
-    const changed = (): void => {
+    const changed = (_change: string, changedPath: string | null): void => {
+      if (isChangeWithoutReload(changedPath)) return
       clearTimeout(timer)
       timer = setTimeout(() => {
         this.reload().catch((error: unknown) => {
