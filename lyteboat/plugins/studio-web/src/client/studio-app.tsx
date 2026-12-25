@@ -2,8 +2,10 @@
  * The pages' routes under `/studio`: `/login` for everyone; the rest behind a
  * sign-in, inside the shell: the overview (`/users` and `/system` open the
  * system drawer over it), the ontology, an agent's workspace (`/agents` opens
- * the last agent, `/agents/:agentId` its overview), and an agent's evals
- * (`/evals` opens the first agent's datasets, `/evals/:agentId` that agent's).
+ * the last agent, `/agents/:agentId` its overview), an agent's evals
+ * (`/evals` opens the first agent's datasets, `/evals/:agentId` that agent's),
+ * and, while the Studio shows the flywheel, an agent's 业务洞察 (`/business`
+ * opens the last agent's, `/business/:agentId` its first tab).
  * @module @lyteboat/studio-web/client/studio-app
  */
 
@@ -16,6 +18,8 @@ import { StudioEvalsComparePage } from './studio-evals-compare-page.tsx'
 import { StudioEvalsDatasetWorkbench } from './studio-evals-dataset-workbench.tsx'
 import { StudioEvalsHome } from './studio-evals-home.tsx'
 import { StudioEvalsRunDetail } from './studio-evals-run-detail.tsx'
+import { StudioInsightLanding, StudioInsightPage } from './studio-insight-page.tsx'
+import { STUDIO_INSIGHT_PATH } from './studio-insight-workspace.ts'
 import { StudioLoginPage } from './studio-login-page.tsx'
 import { StudioOntologyPage } from './studio-ontology-page.tsx'
 import { StudioOverviewPage } from './studio-overview-page.tsx'
@@ -41,6 +45,14 @@ function StudioEvalsFirstAgent() {
   if (agentsLoading) return <div className="evals-empty"><strong>载入中…</strong></div>
   if (agentsError !== null) return <div className="evals-empty"><strong>载入失败</strong><span>{agentsError}</span></div>
   return <div className="evals-empty"><strong>暂无智能体</strong></div>
+}
+
+/** The flywheel's pages: nothing until the shell has read whether the Studio shows the flywheel, and the overview when it does not. */
+function StudioFlywheelRoute() {
+  const { flywheel } = useStudioShell()
+  if (flywheel === null) return null
+  if (!flywheel.available) return <Navigate replace to="/" />
+  return <Outlet />
 }
 
 const overviewElement = <StudioTimeZoneGate><StudioOverviewPage /></StudioTimeZoneGate>
@@ -70,6 +82,11 @@ export function StudioApp() {
               <Route element={<StudioEvalsRunDetail />} path="runs/:runId" />
               <Route element={<StudioEvalsComparePage />} path="compare" />
             </Route>
+          </Route>
+          <Route element={<StudioFlywheelRoute />} path={STUDIO_INSIGHT_PATH.slice(1)}>
+            <Route element={<StudioInsightLanding />} index />
+            <Route element={<StudioInsightPage />} path=":agentId" />
+            <Route element={<StudioInsightPage />} path=":agentId/:tab" />
           </Route>
         </Route>
       </Route>

@@ -1,7 +1,8 @@
 /**
  * The pages' client of `/api/studio`: one method per endpoint the pages
- * call, typed by `@lyteboat/contracts/studio` (types only, so no schema code
- * reaches the browser). The bearer token is the one the auth context holds; a
+ * call, typed by `@lyteboat/contracts/studio` and, for the flywheel's
+ * endpoints, `@lyteboat/contracts/studio-flywheel` (types only, so no schema
+ * code reaches the browser). The bearer token is the one the auth context holds; a
  * 401 on anything but a login tells the auth context the sign-in is gone.
  * @module @lyteboat/studio-web/client/studio-api-client
  */
@@ -45,6 +46,24 @@ import type {
   StudioTraceLinkAnswer,
   StudioUsersAnswer,
 } from '@lyteboat/contracts/studio'
+import type {
+  StudioFlywheelAgentsAnswer,
+  StudioFlywheelAlignment,
+  StudioFlywheelAvailability,
+  StudioFlywheelCalendar,
+  StudioFlywheelDemandMergeAnswer,
+  StudioFlywheelDemandMergeRequest,
+  StudioFlywheelDemands,
+  StudioFlywheelFleetSummary,
+  StudioFlywheelGate,
+  StudioFlywheelPaths,
+  StudioFlywheelReportAnswer,
+  StudioFlywheelReportGenerateAnswer,
+  StudioFlywheelReportGenerateRequest,
+  StudioFlywheelSessionScores,
+  StudioFlywheelStatus,
+  StudioFlywheelTrends,
+} from '@lyteboat/contracts/studio-flywheel'
 import type { StudioDayRange } from './studio-days.ts'
 
 /** A call the Studio refused, or one that did not reach it. */
@@ -191,6 +210,10 @@ function studioEvalRunPath(runId: string): string {
   return `evals/runs/${encodeURIComponent(runId)}`
 }
 
+function studioFlywheelDaysQuery(agentId: string, { fromDay, toDay }: StudioDayRange): string {
+  return studioQueryString({ agent: agentId, from: fromDay, to: toDay })
+}
+
 /** The endpoints the pages call. */
 export const studioApi = {
   authConfig: () => studioCall<StudioAuthConfigAnswer>('GET', 'auth/config'),
@@ -242,6 +265,29 @@ export const studioApi = {
   stopEvalRun: (runId: string) => studioCall<StudioEvalRun>('POST', `${studioEvalRunPath(runId)}/stop`),
   /** Editors and admins; `conflict` while the run is running. */
   deleteEvalRun: (runId: string) => studioCall<StudioEvalRunDeleted>('DELETE', studioEvalRunPath(runId)),
+  /** Whether the Studio shows the flywheel; the calls below are refused with `not_found` while it does not. */
+  flywheelGate: () => studioCall<StudioFlywheelGate>('GET', 'config/flywheel'),
+  flywheelAgents: () => studioCall<StudioFlywheelAgentsAnswer>('GET', 'flywheel/agents'),
+  /** `not_found` for an agent the flywheel does not know, as every call below that names one. */
+  flywheelAvailability: (agentId: string) => studioCall<StudioFlywheelAvailability>('GET', `flywheel/availability?${studioQueryString({ agent: agentId })}`),
+  flywheelStatus: (agentId: string, day: string) => studioCall<StudioFlywheelStatus>('GET', `flywheel/status?${studioQueryString({ agent: agentId, day })}`),
+  /** Days in the agent's time zone, both ends included, as the two below. */
+  flywheelAlignment: (agentId: string, range: StudioDayRange) => studioCall<StudioFlywheelAlignment>('GET', `flywheel/alignment?${studioFlywheelDaysQuery(agentId, range)}`),
+  flywheelPaths: (agentId: string, range: StudioDayRange) => studioCall<StudioFlywheelPaths>('GET', `flywheel/paths?${studioFlywheelDaysQuery(agentId, range)}`),
+  flywheelDemands: (agentId: string, range: StudioDayRange) => studioCall<StudioFlywheelDemands>('GET', `flywheel/demands?${studioFlywheelDaysQuery(agentId, range)}`),
+  /** Editors and admins; `not_found` when the candidate is gone or already merged, `conflict` when it cannot merge into the target. */
+  mergeFlywheelDemand: (request: StudioFlywheelDemandMergeRequest) => studioCall<StudioFlywheelDemandMergeAnswer>('POST', 'flywheel/demands/merge', request),
+  /** The days ending at `day`, oldest first. */
+  flywheelTrends: (agentId: string, day: string) => studioCall<StudioFlywheelTrends>('GET', `flywheel/trends?${studioQueryString({ agent: agentId, day })}`),
+  /** `month` is `YYYY-MM`. */
+  flywheelCalendar: (agentId: string, month: string) => studioCall<StudioFlywheelCalendar>('GET', `flywheel/calendar?${studioQueryString({ agent: agentId, month })}`),
+  flywheelReport: (agentId: string, day: string) => studioCall<StudioFlywheelReportAnswer>('GET', `flywheel/reports?${studioQueryString({ agent: agentId, day })}`),
+  /** Editors and admins; `conflict` when the revision is stale or an attempt is pending, `precondition_failed` when no scoring process serves the agent. */
+  generateFlywheelReport: (request: StudioFlywheelReportGenerateRequest) => studioCall<StudioFlywheelReportGenerateAnswer>('POST', 'flywheel/reports/generate', request),
+  /** Days of the Studio's time zone, both ends included. */
+  flywheelFleetSummary: (range: StudioDayRange) => studioCall<StudioFlywheelFleetSummary>('GET', `flywheel/fleet-summary?${studioDaysQuery(range)}`),
+  flywheelSessionScores: (agentId: string, sessionId: string, offset = 0) =>
+    studioCall<StudioFlywheelSessionScores>('GET', `flywheel/${studioSessionPath(agentId, sessionId)}/evaluations?${studioQueryString({ offset })}`),
 }
 
 /** Why a caught error's Studio call was refused; undefined for an error that did not come from a call. */

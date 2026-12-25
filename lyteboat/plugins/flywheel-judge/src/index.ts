@@ -13,6 +13,10 @@
  * model's failure is returned as data. A verification that fails in a way
  * another try can get past fails the judging as retryable; one that fails for
  * good leaves groundedness unjudged, which makes the turn `uncertain`.
+ *
+ * It also writes an agent's daily report from the day's statistics and the
+ * turns the report may quote, under the same rules: one model, nothing read
+ * or written, a failure returned as data.
  * @module @lyteboat/flywheel-judge
  */
 
@@ -20,8 +24,8 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-llm'
 import { FLYWHEEL_AUTO_DIMENSIONS, FLYWHEEL_RUBRIC_VERSION } from '@lyteboat/contracts/flywheel'
 import type {
-  FlywheelAgentProfile, FlywheelCapabilityScores, FlywheelJudgeFailure, FlywheelJudgeModel, FlywheelJudgeOutcome, FlywheelJudgeTurnRequest,
-  FlywheelTurnEvaluation, FlywheelTurnJudging, FlywheelTurnMaterial,
+  FlywheelAgentProfile, FlywheelCapabilityScores, FlywheelJudgeFailure, FlywheelJudgeModel, FlywheelJudgeOutcome, FlywheelJudgeReportOutcome,
+  FlywheelJudgeReportRequest, FlywheelJudgeTurnRequest, FlywheelTurnEvaluation, FlywheelTurnJudging, FlywheelTurnMaterial,
 } from '@lyteboat/contracts/flywheel'
 import { readFlywheelAgentProfile } from './agent-profile.ts'
 import { flywheelJudgeConfigSchema, type FlywheelJudgeConfig } from './flywheel-judge-config.ts'
@@ -50,6 +54,17 @@ export interface FlywheelJudge {
    * @returns the judging, or why there is none; it never throws for a model's failure.
    */
   evaluateTurn(request: FlywheelJudgeTurnRequest, signal: AbortSignal): Promise<FlywheelJudgeOutcome>
+  /**
+   * Write one agent's report of one day, in Markdown, from the day's
+   * statistics and sample turns. The text quotes a sample by its mark in
+   * square brackets (`[Q3]`); a mark the material does not hold is taken out
+   * of the text. A day whose material holds no judged turn gets a report that
+   * says so, without a model call.
+   * @param request - the day's material and the model.
+   * @param signal - aborts the model call.
+   * @returns the report and the marks it cites, or why there is none; it never throws for a model's failure.
+   */
+  writeDailyReport(request: FlywheelJudgeReportRequest, signal: AbortSignal): Promise<FlywheelJudgeReportOutcome>
   /**
    * @param agentDir - an agent's directory.
    * @returns its diagnosis file, or undefined when it has none.
@@ -179,6 +194,10 @@ export default class FlywheelJudgeService extends Service implements FlywheelJud
         cuts,
       },
     }
+  }
+
+  writeDailyReport(_request: FlywheelJudgeReportRequest, _signal: AbortSignal): Promise<FlywheelJudgeReportOutcome> {
+    throw new Error('not implemented')
   }
 
   /**

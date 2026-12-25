@@ -37,6 +37,7 @@ const INDEXES_BY_TABLE = {
     'constraint `flywheel_jobs_runnable` unique (`status`, `priority`, `run_after`, `id`)',
     'constraint `flywheel_jobs_agent` unique (`agent_id`, `created_at`, `id`)',
   ],
+  flywheel_daily_reports: [],
 }
 
 describe('the flywheel\'s migrations on MySQL', () => {

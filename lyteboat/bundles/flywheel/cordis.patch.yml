@@ -5,13 +5,13 @@
 # the rest are scored. The agent inspector reads an agent's skills from its
 # standing scope; the session index reads the sessions serve writes, with read
 # handles only, and the turn-metrics reader the metrics serve's recorder
-# writes. The SQL datasource opens the database; the flywheel store's three
+# writes. The SQL datasource opens the database; the flywheel store's five
 # rows hold its tables, and only the scoring process (and a `score --save`)
-# creates and migrates them. The judge scores a turn with a model, and the
-# worker finds ended turns, queues and runs the scoring jobs, and purges, once
-# the last row starts it; a command leaves it idle. No agent instance is created
-# and no session is written. The last row reports what is scored, or answers
-# the command and exits.
+# creates and migrates them. The judge scores a turn and writes a daily report
+# with a model, and the worker finds ended turns, queues and runs the scoring
+# and report jobs, and purges, once the last row starts it; a command leaves it
+# idle. No agent instance is created and no session is written. The last row
+# reports what is scored, or answers the command and exits.
 
 - insert:
     - id: lyteboat-flywheel-startup
@@ -54,6 +54,12 @@
 
     - id: flywheel-store-jobs
       name: '@lyteboat/flywheel-store/jobs'
+
+    - id: flywheel-store-insight
+      name: '@lyteboat/flywheel-store/insight'
+
+    - id: flywheel-store-reports
+      name: '@lyteboat/flywheel-store/reports'
 
     - id: flywheel-judge
       name: '@lyteboat/flywheel-judge'

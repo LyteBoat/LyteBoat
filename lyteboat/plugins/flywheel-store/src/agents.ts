@@ -1,6 +1,7 @@
 /**
  * The `flywheelStoreAgents` service: each agent's scoring state, its
- * capabilities, and its token budget.
+ * capabilities (merging a candidate into another included), and its token
+ * budget.
  * @module @lyteboat/flywheel-store/agents
  */
 
@@ -10,6 +11,7 @@ import { z } from 'zod'
 import { FLYWHEEL_RATE_TIERS } from '@lyteboat/contracts/flywheel'
 import type { FlywheelAgentState, FlywheelCapability, FlywheelRateTier } from '@lyteboat/contracts/flywheel'
 import { flywheelCapabilityOf, readFlywheelCapabilityRows } from './capability-rows.ts'
+import { mergeFlywheelDemand, type FlywheelDemandMerge, type FlywheelDemandMergeOutcome } from './demand-merge.ts'
 import { assertFlywheelTextFits } from './flywheel-column-lengths.ts'
 import { recordedFlywheelTimeZone, type FlywheelDatabase } from './flywheel-database.ts'
 import type { FlywheelAgentsTable, FlywheelTables } from './flywheel-tables.ts'
@@ -70,6 +72,16 @@ export interface FlywheelStoreAgents {
    * @param beat - which process, when, and the time every earlier turn metric was looked at (it only moves forward).
    */
   heartbeat(agentId: string, beat: { workerId: string; now: number; scannedTo?: number }): Promise<void>
+  /**
+   * Count a candidate capability under another capability from now on, for
+   * the turns already judged as well: the statistics read a merged
+   * candidate's turns as its target's. A candidate that has others merged
+   * into it carries them along.
+   * @param agentId - the agent.
+   * @param merge - the candidate to merge away, and what it merges into.
+   * @returns whether it was merged, or why not.
+   */
+  mergeDemand(agentId: string, merge: FlywheelDemandMerge): Promise<FlywheelDemandMergeOutcome>
 }
 
 declare module '@deepseek-ai/cordis' {
@@ -165,6 +177,10 @@ export default class FlywheelStoreAgentsService extends Service implements Flywh
         .where('agent_id', '=', agentId)
         .execute()
     })
+  }
+
+  mergeDemand(agentId: string, merge: FlywheelDemandMerge): Promise<FlywheelDemandMergeOutcome> {
+    return this.database.handle().transaction().execute(trx => mergeFlywheelDemand(trx, agentId, merge))
   }
 
   private async state(trx: Kysely<FlywheelTables>, agentId: string, now: number): Promise<FlywheelAgentState> {

@@ -1,8 +1,10 @@
 /**
- * @lyteboat/flywheel-store — the flywheel's tables, behind three services:
+ * @lyteboat/flywheel-store — the flywheel's tables, behind five services:
  * `flywheelStore` (this module: judged turns), `flywheelStoreAgents`
  * (`./agents`: each agent's scoring state, capabilities, and token budget),
- * and `flywheelStoreJobs` (`./jobs`: the job queue). Every query on the
+ * `flywheelStoreJobs` (`./jobs`: the job queue), `flywheelStoreInsight`
+ * (`./insight`: the statistics over a span of days), and
+ * `flywheelStoreReports` (`./reports`: the daily reports). Every query on the
  * flywheel's tables is in this package; table types do not leave it. Every
  * write is one transaction, and no method calls a model or reads a file.
  * @module @lyteboat/flywheel-store
@@ -64,6 +66,8 @@ export interface FlywheelEvaluationWrite {
 export interface FlywheelPurgeCounts {
   evidence: number
   jobs: number
+  /** Daily reports whose text and quotes were cleared; the rows stay. */
+  reports: number
 }
 
 /** The `flywheelStore` service. */
@@ -95,11 +99,12 @@ export interface FlywheelStore {
    */
   readEvaluation(turn: FlywheelTurnRef): Promise<FlywheelStoredEvaluation | undefined>
   /**
-   * Remove what outlived its retention: evaluations' long text and ended
-   * jobs; the evaluation rows stay.
+   * Remove what outlived its retention: evaluations' long text, ended jobs,
+   * and daily reports' text and quotes; the evaluation rows stay, and so do
+   * each report's day, revision, and coverage.
    * @param now - the time (epoch ms).
    * @param retentionDays - how many days long text is kept.
-   * @returns how many rows of each table were removed.
+   * @returns how many rows of each table were removed or cleared.
    */
   purgeExpired(now: number, retentionDays: number): Promise<FlywheelPurgeCounts>
   /** @returns the DDL of the flywheel's tables, for a database account that may not create them; it reads no database. */
@@ -220,7 +225,10 @@ export default class FlywheelStoreService extends Service implements FlywheelSto
     return this[flywheelDatabase].handle().transaction().execute(async (trx) => {
       const evidence = await trx.deleteFrom('flywheel_turn_evidence').where('evaluated_at', '<', before).executeTakeFirst()
       const jobs = await trx.deleteFrom('flywheel_jobs').where('status', 'in', ['done', 'failed', 'cancelled']).where('ended_at', '<', before).executeTakeFirst()
-      return { evidence: Number(evidence.numDeletedRows), jobs: Number(jobs.numDeletedRows) }
+      const reports = await trx.updateTable('flywheel_daily_reports').set({ markdown: null, quotes: null })
+        .where('generated_at', '<', before).where('markdown', 'is not', null)
+        .executeTakeFirst()
+      return { evidence: Number(evidence.numDeletedRows), jobs: Number(jobs.numDeletedRows), reports: Number(reports.numUpdatedRows) }
     })
   }
 }

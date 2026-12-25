@@ -1815,9 +1815,15 @@ importers:
       '@lyteboat/contracts':
         specifier: workspace:*
         version: link:../../core/contracts
+      '@lyteboat/datasource-sql':
+        specifier: workspace:*
+        version: link:../../plugins/datasource-sql
       '@lyteboat/eval-runner':
         specifier: workspace:*
         version: link:../../plugins/eval-runner
+      '@lyteboat/flywheel-store':
+        specifier: workspace:*
+        version: link:../../plugins/flywheel-store
       '@lyteboat/session-index':
         specifier: workspace:*
         version: link:../../plugins/session-index
@@ -2608,6 +2614,9 @@ importers:
       '@lyteboat/eval-runner':
         specifier: workspace:*
         version: link:../eval-runner
+      '@lyteboat/flywheel-store':
+        specifier: workspace:*
+        version: link:../flywheel-store
       '@lyteboat/session-index':
         specifier: workspace:*
         version: link:../session-index
@@ -2657,6 +2666,9 @@ importers:
       '@deepseek-ai/dsh-tool-testkit':
         specifier: catalog:dsh
         version: 0.2.2-rc.5(@deepseek-ai/cordis@4.1.0)(@deepseek-ai/dsh-llm@dsh+llm+llm)(@deepseek-ai/dsh-tools@dsh+core+tools)
+      '@lyteboat/datasource-sql':
+        specifier: workspace:*
+        version: link:../datasource-sql
       '@lyteboat/distro':
         specifier: workspace:*
         version: link:../distro

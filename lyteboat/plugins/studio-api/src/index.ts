@@ -19,7 +19,10 @@
  * pages never use it. The one write to an agent is an admin's hot-fix of an
  * existing skill's SKILL.md; an eval run the Studio starts is a `lyteboat
  * eval` process of the launcher's bin (`lyteboatBin`), which a Studio the
- * launcher did not start has none of.
+ * launcher did not start has none of. The flywheel's endpoints (`flywheel/*`)
+ * exist while the flywheel's store services are mounted, and answer while
+ * the store says its tables can be used; `config/flywheel` tells the pages
+ * which it is.
  * @module @lyteboat/studio-api
  */
 
@@ -33,6 +36,11 @@ import type {} from '@lyteboat/agent-inspector'
 import type {} from '@lyteboat/chat-api'
 import type {} from '@lyteboat/contracts'
 import type {} from '@lyteboat/eval-runner/records'
+import type { FlywheelStore } from '@lyteboat/flywheel-store'
+import type {} from '@lyteboat/flywheel-store/agents'
+import type {} from '@lyteboat/flywheel-store/insight'
+import type {} from '@lyteboat/flywheel-store/jobs'
+import type {} from '@lyteboat/flywheel-store/reports'
 import type {} from '@lyteboat/session-index'
 import type {} from '@lyteboat/studio-auth'
 import type {} from '@lyteboat/turn-metrics/reader'
@@ -45,6 +53,12 @@ import { studioChatRoutes } from './studio-chat-routes.ts'
 import { studioDashboardRoutes } from './studio-dashboard-routes.ts'
 import { StudioEvalJobs } from './studio-eval-jobs.ts'
 import { studioEvalRoutes } from './studio-eval-routes.ts'
+import { studioFlywheelAgentRoutes } from './studio-flywheel-agent-routes.ts'
+import { gatedStudioFlywheelRoutes, studioFlywheelGateRoutes } from './studio-flywheel-gate.ts'
+import { studioFlywheelInsightRoutes } from './studio-flywheel-insight-routes.ts'
+import { studioFlywheelReportRoutes } from './studio-flywheel-report-routes.ts'
+import { studioFlywheelScoreRoutes } from './studio-flywheel-score-routes.ts'
+import type { StudioFlywheelServices } from './studio-flywheel-services.ts'
 import { studioOverviewRoutes } from './studio-overview-routes.ts'
 import { studioSessionRoutes } from './studio-session-routes.ts'
 import { studioSystemRoutes } from './studio-system-routes.ts'
@@ -71,9 +85,16 @@ export interface StudioApiConfig {
   maxBodyBytes?: number
   /** The launcher's bin an eval run starts (`node <bin> eval …`); without it the Studio cannot start one. */
   lyteboatBin?: string
+  /** A scoring process serves an agent while its last heartbeat is younger than this; default two minutes. Without one, regenerating a daily report is refused. */
+  flywheelWorkerStaleMs?: number
 }
 
-const STUDIO_API_CONFIG_KEYS = new Set(['dir', 'trustedHosts', 'agentRoots', 'lyteboatVersion', 'traceLinkTemplate', 'timeZone', 'maskedEnv', 'maxBodyBytes', 'lyteboatBin'])
+const STUDIO_API_CONFIG_KEYS = new Set(['dir', 'trustedHosts', 'agentRoots', 'lyteboatVersion', 'traceLinkTemplate', 'timeZone', 'maskedEnv', 'maxBodyBytes', 'lyteboatBin', 'flywheelWorkerStaleMs'])
+
+const STUDIO_DEFAULT_FLYWHEEL_WORKER_STALE_MS = 120_000
+
+/** The flywheel's store services: the endpoints under `flywheel/` are mounted while all of them are. */
+const STUDIO_FLYWHEEL_STORE_SERVICES = ['flywheelStore', 'flywheelStoreAgents', 'flywheelStoreJobs', 'flywheelStoreInsight', 'flywheelStoreReports'] as const
 
 const STUDIO_DEFAULT_TIME_ZONE = 'Asia/Shanghai'
 
@@ -97,6 +118,7 @@ export default class StudioApiRoutes {
     maskedEnv: z.array(z.string()).default([]),
     maxBodyBytes: z.natural().default(1024 * 1024),
     lyteboatBin: z.string(),
+    flywheelWorkerStaleMs: z.natural().min(1).default(STUDIO_DEFAULT_FLYWHEEL_WORKER_STALE_MS),
   })
 
   /**
@@ -120,6 +142,7 @@ export default class StudioApiRoutes {
       agentRoots: studioApiConfig.agentRoots ?? [],
       env: studioEvalEnv(studioApiConfig.maskedEnv ?? []),
     }, message => ctx.logger.warn(message))
+    let flywheelStore: FlywheelStore | undefined
     const router = new StudioApiRouter({
       prefix: STUDIO_API_PREFIX,
       trustedHosts: studioApiConfig.trustedHosts ?? [],
@@ -141,10 +164,38 @@ export default class StudioApiRoutes {
       ...studioDashboardRoutes({ catalog: ctx.agentCatalog, metrics: ctx.turnMetricsReader }),
       ...studioOverviewRoutes({ catalog: ctx.agentCatalog, inspector: ctx.agentInspector, sessions: ctx.sessionIndex, metrics: ctx.turnMetricsReader, calendar }),
       ...studioEvalRoutes({ catalog: ctx.agentCatalog, records: ctx.evalRecords, jobs, audit }),
+      ...studioFlywheelGateRoutes(() => flywheelStore),
     ])
     ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: STUDIO_API_PREFIX, handler: (request, response) => router.handle(request, response) }), 'studio-api: /api/studio')
     ctx.inject(['chatApi'], (chatCtx) => {
       chatCtx.effect(() => router.mount(studioChatRoutes(chatCtx.chatApi, audit)), 'studio-api: agents/:id/chat')
+    })
+    ctx.inject([...STUDIO_FLYWHEEL_STORE_SERVICES], (flywheelCtx) => {
+      const services: StudioFlywheelServices = {
+        store: flywheelCtx.flywheelStore,
+        agents: flywheelCtx.flywheelStoreAgents,
+        jobs: flywheelCtx.flywheelStoreJobs,
+        insight: flywheelCtx.flywheelStoreInsight,
+        reports: flywheelCtx.flywheelStoreReports,
+        catalog: ctx.agentCatalog,
+        metrics: ctx.turnMetricsReader,
+        calendar,
+        audit,
+        workerStaleMs: studioApiConfig.flywheelWorkerStaleMs ?? STUDIO_DEFAULT_FLYWHEEL_WORKER_STALE_MS,
+      }
+      flywheelCtx.effect(() => {
+        flywheelStore = services.store
+        const unmount = router.mount(gatedStudioFlywheelRoutes(services.store, [
+          ...studioFlywheelAgentRoutes(services),
+          ...studioFlywheelInsightRoutes(services),
+          ...studioFlywheelReportRoutes(services),
+          ...studioFlywheelScoreRoutes(services),
+        ]))
+        return () => {
+          flywheelStore = undefined
+          unmount()
+        }
+      }, 'studio-api: flywheel/*')
     })
     // The session controller needs the client connection, which mounts dsh's
     // `/api` for dsh's own web client; the Studio has no such client, so a

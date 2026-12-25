@@ -5,8 +5,10 @@
  * and the zod schemas of the JSON among them. The rubric is one for automatic
  * scoring and deep review: each dimension is a whole score 0 to
  * {@link FLYWHEEL_MAX_SCORE}, the verdict comes from the boundary call and the
- * dimensions, and the weighted total only orders turns. Types, constants, and schemas; no
- * other runtime behavior.
+ * dimensions, and the weighted total only orders turns. Beside them: what the
+ * store answers about a span of days (the `FlywheelInsight*` types), and an
+ * agent's daily report. Types, constants, and schemas; no other runtime
+ * behavior.
  * @module @lyteboat/contracts/flywheel
  */
 
@@ -573,3 +575,377 @@ export type FlywheelStoredEvaluation = FlywheelTurnRef & {
     cuts: FlywheelTurnJudging['cuts']
   }
 }
+
+/** A span of whole days, both ends included; each is `YYYY-MM-DD` in the agent's time zone. */
+export type FlywheelDayRange = { fromDay: string; toDay: string }
+
+/** A turn's score counts as low below this. */
+export const FLYWHEEL_LOW_SCORE_BELOW = 3
+
+/** A capability is a bottleneck when its mean score is below this. */
+export const FLYWHEEL_BOTTLENECK_MEAN_BELOW = 3.5
+
+/** A capability is a bottleneck when this share of its scored turns scored low, or this share of its turns asked for clarification. */
+export const FLYWHEEL_BOTTLENECK_RATE_MIN = 0.3
+
+/**
+ * The scores of one group of judged turns. A turn whose verification call
+ * failed has no score that counts: it is in `totalCount` and `unscoredCount`.
+ */
+export type FlywheelScoreSummary = {
+  totalCount: number
+  scoredCount: number
+  unscoredCount: number
+  /** The mean of the scores that count; null when none does. */
+  mean: number | null
+  /** How many scored below {@link FLYWHEEL_LOW_SCORE_BELOW}. */
+  lowCount: number
+}
+
+/** Why a capability is a bottleneck: its mean, its share of low scores, or its share of clarifications crossed its line. */
+export type FlywheelBottleneckReason = 'low_mean' | 'low_rate' | 'clarification_rate'
+
+/**
+ * Where a capability stands in a span of days: `disabled` (its skill left the
+ * agent), `idle_built` (built, and no turn used it), `bottleneck` (used, and
+ * over one of the bottleneck lines), `core_value` (used, and under all).
+ */
+export type FlywheelCapabilityQuadrant = 'core_value' | 'bottleneck' | 'idle_built' | 'disabled'
+
+/** One capability's statistics over a span of days; merged candidates count under what they were merged into. */
+export type FlywheelInsightCapability = {
+  capabilityId: string
+  /** The skill a built capability stands for. */
+  skill?: string
+  name: string
+  kind: FlywheelCapability['kind']
+  enabled: boolean
+  quadrant: FlywheelCapabilityQuadrant
+  /** The lines a bottleneck crossed; empty for any other quadrant. */
+  bottleneckReasons: FlywheelBottleneckReason[]
+  clarificationCount: number
+  /** `clarificationCount` over the capability's turns; 0 when it has none. */
+  clarificationRate: number
+  contextLossCount: number
+  scores: FlywheelScoreSummary
+}
+
+/**
+ * Turns that came to one capability right after another of the same session,
+ * against the turns that came to it with no capability before them
+ * (`targetBaseline`). `baselineDelta` is the two means' difference, null when
+ * either is.
+ */
+export type FlywheelInsightTransition = {
+  fromCapabilityId: string
+  fromName: string
+  toCapabilityId: string
+  toName: string
+  scores: FlywheelScoreSummary
+  targetBaseline: FlywheelScoreSummary
+  baselineDelta: number | null
+  contextLossCount: number
+}
+
+/**
+ * Where the judged turns of a span of days ended up, each turn in exactly one
+ * place. A turn is placed by the first of these that holds: turned away
+ * (`rejected`), failed to run (`errored`, `stopped_by_limit`), a new demand,
+ * no built capability matched, context lost, asked for clarification that was
+ * not resolved, scored low, and otherwise delivered; `highQualityTurns` is the
+ * part of `deliveredTurns` at or above the good line. So `acceptedTurns` is
+ * the judged turns less the turned-away and the failed, `matchedTurns` is
+ * `acceptedTurns` less the new demands and the unmatched, and `deliveredTurns`
+ * is `matchedTurns` less the three losses.
+ */
+export type FlywheelInsightFunnel = {
+  evaluatedTurns: number
+  rejectedTurns: number
+  runErrorTurns: number
+  acceptedTurns: number
+  newDemandTurns: number
+  unmatchedTurns: number
+  matchedTurns: number
+  contextLossTurns: number
+  clarifyingTurns: number
+  lowScoreTurns: number
+  deliveredTurns: number
+  highQualityTurns: number
+}
+
+/** How long the sessions of a span of days ran, each session counted once however many days it crossed. */
+export type FlywheelInsightSessionDepth = {
+  totalSessions: number
+  singleTurnSessions: number
+  multiTurnSessions: number
+  /** `multiTurnSessions` over `totalSessions`; 0 when there is none. */
+  multiTurnRate: number
+  /** `singleTurnSessions` over `totalSessions`; 0 when there is none. */
+  singleTurnDropoffRate: number
+}
+
+/**
+ * The turned-away turns of a span of days: a session's first turn
+ * (`misdispatch`), a later turn (`normalSwitch`), and, whichever turn, one a
+ * judge found wrongly turned away (`falseRejection`, counted only here). Each
+ * kind carries up to five question excerpts, absent once their retention ran
+ * out.
+ */
+export type FlywheelInsightRejections = {
+  totalRejected: number
+  misdispatchCount: number
+  misdispatchSamples: string[]
+  normalSwitchCount: number
+  normalSwitchSamples: string[]
+  falseRejectionCount: number
+  falseRejectionSamples: string[]
+  /** Turned-away turns a judge counted as a new demand. */
+  newDemandCount: number
+}
+
+/** Where turned-away turns were sent: per handoff key of the agent's diagnosis file, how many turns. */
+export type FlywheelInsightHandoffs = {
+  totalCount: number
+  channels: { key: string; turnCount: number }[]
+}
+
+/** What a span of days holds that someone should look at, most severe first. */
+export type FlywheelInsightAnomaly = {
+  key: 'boundary_violation' | 'system_error' | 'false_rejection' | 'tool_error' | 'verification_failed'
+  level: 'P0' | 'P1' | 'P2'
+  count: number
+}
+
+/** The span of the same length right before the one asked for. */
+export type FlywheelInsightPreviousPeriod = FlywheelDayRange & {
+  evaluatedTurns: number
+  mean: number | null
+  /** Judged turns by primary capability id. */
+  capabilityCounts: { [capabilityId: string]: number }
+}
+
+/** A candidate capability's demand over a span of days. */
+export type FlywheelInsightDemand = {
+  capabilityId: string
+  name: string
+  turnCount: number
+  sessionCount: number
+}
+
+/** One agent's judged turns over a span of days, as the 业务洞察 page reads them. */
+export type FlywheelInsightAlignment = FlywheelDayRange & {
+  agentId: string
+  totals: {
+    evaluatedTurns: number
+    scoredTurns: number
+    mean: number | null
+    lowScoreTurns: number
+    clarificationTurns: number
+    newDemandTurns: number
+    contextLossTurns: number
+    verificationFailedTurns: number
+  }
+  /** Every capability that is not merged away, used or not. */
+  capabilities: FlywheelInsightCapability[]
+  idleBuiltCount: number
+  bottleneckCount: number
+  coreValueCount: number
+  funnel: FlywheelInsightFunnel
+  sessionDepth: FlywheelInsightSessionDepth
+  rejections: FlywheelInsightRejections
+  handoffs: FlywheelInsightHandoffs
+  /** Only the kinds that occurred. */
+  anomalies: FlywheelInsightAnomaly[]
+  transitions: FlywheelInsightTransition[]
+  newDemands: FlywheelInsightDemand[]
+  /** Null while the span reaches today, or when the span before it starts before the agent's first judged day. */
+  previousPeriod: FlywheelInsightPreviousPeriod | null
+}
+
+/** One step of a path: the capability, and the scores of the turns at that step. */
+export type FlywheelInsightPathNode = {
+  /** From 1. */
+  step: number
+  capabilityId: string
+  name: string
+  scoredCount: number
+  mean: number | null
+  contextLossCount: number
+}
+
+/** The capabilities a session's turns went through, in order, and how many sessions went the same way. */
+export type FlywheelInsightPath = {
+  /** The capability ids joined, which names the path. */
+  pathKey: string
+  /** The capability names joined by an arrow. */
+  label: string
+  sessionCount: number
+  nodes: FlywheelInsightPathNode[]
+}
+
+/** One capability's share of a distribution. */
+export type FlywheelInsightShare = {
+  capabilityId: string
+  name: string
+  count: number
+  /** `count` over the distribution's total. */
+  share: number
+}
+
+/** How one agent's sessions moved between capabilities over a span of days. */
+export type FlywheelInsightPaths = FlywheelDayRange & {
+  agentId: string
+  /** The most common paths, most sessions first. */
+  paths: FlywheelInsightPath[]
+  transitions: FlywheelInsightTransition[]
+  sessionDepth: FlywheelInsightSessionDepth
+  /** The capabilities sessions started with, and the ones they ended with. */
+  entryDistribution: FlywheelInsightShare[]
+  exitDistribution: FlywheelInsightShare[]
+}
+
+/** One agent's new demands over a span of days, and what a demand can be merged into. */
+export type FlywheelInsightDemands = FlywheelDayRange & {
+  agentId: string
+  totalNewDemandTurns: number
+  demands: FlywheelInsightDemand[]
+  /** Every candidate not merged away, with or without turns in the span. */
+  candidates: FlywheelCapability[]
+  /** What a candidate may be merged into: the other candidates, and the enabled built capabilities. */
+  mergeTargets: FlywheelCapability[]
+}
+
+/** One day of an agent's trend. */
+export type FlywheelInsightTrendPoint = {
+  day: string
+  evaluatedCount: number
+  /** The day's mean score; null when no score counts. */
+  score: number | null
+  /** Whether the day has a completed daily report. */
+  hasReport: boolean
+}
+
+/** One day of an agent's month. */
+export type FlywheelInsightCalendarDay = {
+  day: string
+  evaluatedTurns: number
+  hasReport: boolean
+}
+
+/** One agent's judged turns over a span of days, by skill, as the overview colors its river. */
+export type FlywheelInsightFleetAgent = {
+  agentId: string
+  turnCount: number
+  /** The sum and the count of the scores that count. */
+  scoreSum: number
+  scoredCount: number
+  lowCount: number
+  newDemandCount: number
+  /** Per primary capability; `skill` is absent for the general answer and for candidates. */
+  skills: { skill?: string; name: string; turnCount: number; scoredCount: number; lowCount: number }[]
+}
+
+/** Every agent's judged turns over a span of days. */
+export type FlywheelInsightFleet = FlywheelDayRange & {
+  /** Users with a judged turn, each counted once across agents. */
+  userCount: number
+  agents: FlywheelInsightFleetAgent[]
+}
+
+/** A daily report attempt's states: `pending` (queued or being written), and the two it ends in. */
+export const FLYWHEEL_DAILY_REPORT_STATUSES = ['pending', 'completed', 'failed'] as const
+
+/** One of {@link FLYWHEEL_DAILY_REPORT_STATUSES}. */
+export type FlywheelDailyReportStatus = typeof FLYWHEEL_DAILY_REPORT_STATUSES[number]
+
+/** The pattern of a daily report's quote mark, `Q` and a number from 1; the report's text cites it in square brackets. */
+export const FLYWHEEL_DAILY_REPORT_REF_PATTERN = /^Q[1-9]\d*$/u
+
+/** The turn one quote of a daily report points at, and which judging of it the report read. */
+export type FlywheelDailyReportReference = FlywheelTurnRef & {
+  /** The quote's mark, matching {@link FLYWHEEL_DAILY_REPORT_REF_PATTERN}. */
+  ref: string
+  evaluationId: string
+  evaluationRevision: number
+}
+
+/** How much of a day a daily report covers. */
+export type FlywheelDailyReportCoverage = {
+  /** The day's requests as the turn metrics count them; null when they could not be read. */
+  requestCount: number | null
+  evaluatedTurns: number
+  scoredTurns: number
+  /** Scoring jobs of the day's turns that had not ended when the report was written. */
+  unfinishedTurns: number
+}
+
+/**
+ * One attempt at one agent's report of one day. Revisions count from 1; a
+ * failed attempt keeps its revision, and the next attempt takes the next.
+ */
+export type FlywheelDailyReport = {
+  agentId: string
+  /** `YYYY-MM-DD` in the agent's time zone. */
+  day: string
+  revision: number
+  status: FlywheelDailyReportStatus
+  /** Why a failed attempt failed, for a person. */
+  error?: string
+  /** The report's text; present on a completed attempt until its retention ran out. */
+  markdown?: string
+  /** The quotes the text cites; empty until completed and after retention. */
+  references: FlywheelDailyReportReference[]
+  /** Present once completed. */
+  coverage?: FlywheelDailyReportCoverage
+  createdAt: number
+  /** When the attempt ended. */
+  generatedAt?: number
+}
+
+/** One judged turn a daily report may quote. */
+export type FlywheelDailyReportSample = FlywheelDailyReportReference & {
+  questionExcerpt: string
+  /** The judge's one or two sentences on what happened. */
+  summary: string
+  capabilityName?: string
+  score: number | null
+  verdict: FlywheelVerdict
+  boundary: FlywheelBoundary
+  contextLost: boolean
+  clarification: boolean
+  /** The name of the candidate capability a new demand was counted under. */
+  newDemand?: string
+  attributions: FlywheelAttribution[]
+}
+
+/** What a judge reads to write one daily report. */
+export type FlywheelDailyReportMaterial = {
+  agentId: string
+  agentName: string
+  day: string
+  coverage: FlywheelDailyReportCoverage
+  /** The day's statistics. */
+  alignment: FlywheelInsightAlignment
+  /** The turns the report may quote, the most telling first. */
+  samples: FlywheelDailyReportSample[]
+}
+
+/** What a judge is asked for one daily report. */
+export type FlywheelJudgeReportRequest = {
+  material: FlywheelDailyReportMaterial
+  model: FlywheelJudgeModel
+}
+
+/** A daily report as a judge hands it to whoever stores it. */
+export type FlywheelDailyReportWriting = {
+  markdown: string
+  /** The marks of the samples the text cites, each once, in the order first cited; a mark the material does not hold is never among them. */
+  citedRefs: string[]
+  modelCalls: number
+  usedTokens: number
+}
+
+/** What a judge answers for a daily report: the writing, or why there is none. */
+export type FlywheelJudgeReportOutcome =
+  | { ok: true; report: FlywheelDailyReportWriting }
+  | { ok: false; failure: FlywheelJudgeFailure }

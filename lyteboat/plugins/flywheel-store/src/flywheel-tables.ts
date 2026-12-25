@@ -116,6 +116,24 @@ export interface FlywheelJobsTable {
   updated_at: number
 }
 
+/**
+ * One attempt at one agent's report of one day. `markdown` and `quotes` (the
+ * JSON list of the turns the text cites) are null until the attempt completes
+ * and again once their retention ran out; `coverage` is JSON and stays.
+ */
+export interface FlywheelDailyReportsTable {
+  agent_id: string
+  day: string
+  revision: number
+  status: string
+  error: string | null
+  markdown: string | null
+  quotes: string | null
+  coverage: string | null
+  created_at: number
+  generated_at: number | null
+}
+
 /** Every table of the flywheel. */
 export interface FlywheelTables {
   flywheel_agents: FlywheelAgentsTable
@@ -123,4 +141,5 @@ export interface FlywheelTables {
   flywheel_turn_evaluations: FlywheelTurnEvaluationsTable
   flywheel_turn_evidence: FlywheelTurnEvidenceTable
   flywheel_jobs: FlywheelJobsTable
+  flywheel_daily_reports: FlywheelDailyReportsTable
 }

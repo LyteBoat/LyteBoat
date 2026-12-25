@@ -25,6 +25,7 @@ export const FLYWHEEL_COLUMN_LENGTHS = {
     id: 64, dedupe_key: 64, kind: 16, agent_id: 64, batch: 64, day: 10, session_id: 128, review_id: 64,
     status: 16, worker_id: 255, error_code: 64,
   },
+  flywheel_daily_reports: { agent_id: 64, day: 10, status: 16, error: 1024, coverage: 512 },
 } as const satisfies { readonly [Table in keyof FlywheelTables]: Readonly<Partial<Record<keyof FlywheelTables[Table], number>>> }
 
 /**

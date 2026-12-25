@@ -34,9 +34,9 @@ describe('flywheelStore across processes', () => {
 
     const printed = await Promise.all([1, 2, 3, 4].map(() => runFlywheelStoreProcess('start', file, startAt)))
 
-    expect(printed).toEqual(Array.from({ length: 4 }, () => ({ available: true, schemaVersion: '0005' })))
+    expect(printed).toEqual(Array.from({ length: 4 }, () => ({ available: true, schemaVersion: '0006' })))
     const studio = await mountFlywheelStore(file, { migrate: false })
-    expect(studio.flywheelStore.availability()).toEqual({ available: true, schemaVersion: '0005' })
+    expect(studio.flywheelStore.availability()).toEqual({ available: true, schemaVersion: '0006' })
     expect(await studio.flywheelStoreJobs.counts()).toMatchObject({ evaluate: { queued: 0 } })
   })
 

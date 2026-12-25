@@ -26,6 +26,7 @@
     "@lyteboat/chat-api": "workspace:*",
     "@lyteboat/contracts": "workspace:*",
     "@lyteboat/eval-runner": "workspace:*",
+    "@lyteboat/flywheel-store": "workspace:*",
     "@lyteboat/session-index": "workspace:*",
     "@lyteboat/studio-auth": "workspace:*",
     "@lyteboat/turn-metrics": "workspace:*",
@@ -40,6 +41,7 @@
     "@deepseek-ai/dsh-host-webserver": "0.2.2-rc.5"
   },
   "devDependencies": {
+    "@lyteboat/datasource-sql": "workspace:*",
     "@lyteboat/distro": "workspace:*",
     "@lyteboat/model-side-call": "workspace:*",
     "@lyteboat/skill-router": "workspace:*",

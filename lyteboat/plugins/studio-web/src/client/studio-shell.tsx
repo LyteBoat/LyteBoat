@@ -1,16 +1,18 @@
 /**
- * The Studio's frame: the top bar (brand, 概览, 轻舟, 评测, 山海图, theme,
- * system drawer, account), the agent rail on the left of the pages that work on
- * one agent, the page, and, under `/agents`, the dock on the right for whoever
- * may talk to an agent. `/users` and `/system` open the system drawer over the
- * overview. Pages read the agents, the Studio's time zone, and the dock's
- * opener through {@link useStudioShell}.
+ * The Studio's frame: the top bar (brand, 概览, 轻舟, 评测, 业务洞察, 山海图,
+ * theme, system drawer, account), the agent rail on the left of the pages that
+ * work on one agent, the page, and, under `/agents`, the dock on the right for
+ * whoever may talk to an agent. `/users` and `/system` open the system drawer
+ * over the overview. 业务洞察 is listed only while the Studio shows the
+ * flywheel. Pages read the agents, the Studio's time zone, whether the
+ * flywheel is shown, and the dock's opener through {@link useStudioShell}.
  * @module @lyteboat/studio-web/client/studio-shell
  */
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Link, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom'
 import type { StudioAgent, StudioAgentFailure } from '@lyteboat/contracts/studio'
+import type { StudioFlywheelGate } from '@lyteboat/contracts/studio-flywheel'
 import { StudioAccountMenu } from './studio-account-menu.tsx'
 import { studioApi } from './studio-api-client.ts'
 import { canManageStudioUsers, canTestStudioAgents, useStudioAuth } from './studio-auth-context.tsx'
@@ -20,6 +22,7 @@ import { StudioChatDock } from './studio-chat-dock.tsx'
 import { StudioCollapsedRail, StudioRailToggle, useStudioRailCollapse } from './studio-collapsible-rail.tsx'
 import { useStudioDockWidth } from './studio-dock-width.ts'
 import { ChatIcon, GearIcon, LyteboatMarkIcon, RefreshIcon, SearchIcon } from './studio-icons.tsx'
+import { STUDIO_INSIGHT_PATH, STUDIO_INSIGHT_TABS, studioInsightPath, studioInsightTabOf } from './studio-insight-workspace.ts'
 import { keepStudioLastAgentId } from './studio-last-agent.ts'
 import { StudioSystemDrawer, type StudioSystemDrawerTab } from './studio-system-drawer.tsx'
 import { studioTextMatches } from './studio-text-filter.ts'
@@ -36,7 +39,7 @@ interface StudioShellContextValue {
   /** Why the last reading of the agents failed; null while one runs. */
   agentsError: string | null
   refreshAgents(): Promise<void>
-  /** The agent the URL names, under `/agents` and `/evals`; null when it names none that is mounted. */
+  /** The agent the URL names, under `/agents`, `/evals`, and `/business`; null when it names none that is mounted. */
   selectedAgent: StudioAgent | null
   /** The section of `/agents/:agentId/:section`; `overview` elsewhere. */
   activeSection: string
@@ -48,6 +51,8 @@ interface StudioShellContextValue {
   timeZoneError: string | null
   /** Reads the zone again. */
   readTimeZone(): Promise<void>
+  /** Whether the Studio shows the flywheel's pages and scores, and why not; null until it is read, and when it could not be. */
+  flywheel: StudioFlywheelGate | null
 }
 
 const StudioShellContext = createContext<StudioShellContextValue | null>(null)
@@ -66,11 +71,12 @@ const DOCK_DEFAULT_WIDTH = 380
 const DOCK_WIDTH_BOUNDS = { min: 320, max: 560 }
 const STUDIO_AGENTS_NONE: Pick<StudioShellContextValue, 'agents' | 'failures'> = { agents: [], failures: [] }
 
-const STUDIO_TOP_NAV: readonly { label: string; to: string; isActive(pathname: string): boolean }[] = [
+const STUDIO_TOP_NAV: readonly { label: string; to: string; isActive(pathname: string): boolean; flywheel?: true }[] = [
   // /system and /users show the overview behind the system drawer.
   { label: '概览', to: '/', isActive: pathname => ['/', '/system', '/users'].includes(pathname) },
   { label: '轻舟', to: '/agents', isActive: pathname => isStudioPathUnder('/agents', pathname) },
   { label: '评测', to: '/evals', isActive: pathname => isStudioPathUnder('/evals', pathname) },
+  { label: '业务洞察', to: STUDIO_INSIGHT_PATH, isActive: pathname => isStudioPathUnder(STUDIO_INSIGHT_PATH, pathname), flywheel: true },
   { label: '山海图', to: '/ontology', isActive: pathname => pathname === '/ontology' },
 ]
 
@@ -131,7 +137,8 @@ function useStudioDock(userId: string) {
   return { open, show, collapse, width, setWidth, railRef }
 }
 
-function StudioTopBar({ drawerOpen, openDrawer }: { drawerOpen: boolean; openDrawer(): void }) {
+/** @param flywheelShown - whether the entries of the flywheel's pages are listed. */
+function StudioTopBar({ drawerOpen, openDrawer, flywheelShown }: { drawerOpen: boolean; openDrawer(): void; flywheelShown: boolean }) {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const { user, loginRequired, signOut } = useStudioAuth()
@@ -146,7 +153,7 @@ function StudioTopBar({ drawerOpen, openDrawer }: { drawerOpen: boolean; openDra
       </button>
 
       <nav aria-label="主导航" className="studio-topnav">
-        {STUDIO_TOP_NAV.map((item) => {
+        {STUDIO_TOP_NAV.filter(item => item.flywheel !== true || flywheelShown).map((item) => {
           const active = item.isActive(pathname)
           return (
             <Link aria-current={active ? 'page' : undefined} className={`studio-topnav-item ${active ? 'active' : ''}`} key={item.to} to={item.to}>
@@ -240,13 +247,14 @@ function studioMainClass({ rail, dock }: { rail: 'none' | 'collapsed' | 'open'; 
 
 /** The frame every signed-in page renders in. */
 export function StudioShell() {
-  const { agentId, section } = useParams<{ agentId?: string; section?: string }>()
-  const { pathname } = useLocation()
+  const { agentId, section, tab: tabSegment } = useParams<{ agentId?: string; section?: string; tab?: string }>()
+  const { pathname, search } = useLocation()
   const navigate = useNavigate()
   const { user, loginRequired } = useStudioAuth()
   const userId = user?.userId ?? ''
   const agentsState = useStudioAgents()
   const zone = useStudioReading(studioApi.timeZone)
+  const flywheelGate = useStudioReading(studioApi.flywheelGate)
   const dock = useStudioDock(userId)
   const [railCollapsed, toggleRail] = useStudioRailCollapse('agent-radar')
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -256,7 +264,8 @@ export function StudioShell() {
   const activeSection = section ?? DEFAULT_SECTION
   const onAgents = isStudioPathUnder('/agents', pathname)
   const onEvals = isStudioPathUnder('/evals', pathname)
-  const rail = !onAgents && !onEvals ? 'none' : railCollapsed ? 'collapsed' : 'open'
+  const onInsight = isStudioPathUnder(STUDIO_INSIGHT_PATH, pathname)
+  const rail = !onAgents && !onEvals && !onInsight ? 'none' : railCollapsed ? 'collapsed' : 'open'
   const dockState = !onAgents || !canTestStudioAgents(user?.role) ? 'none' : dock.open ? 'open' : 'collapsed'
   const pathDrawerTab = studioDrawerTabAt(pathname)
   const drawerShown = drawerOpen || pathDrawerTab !== null
@@ -266,10 +275,17 @@ export function StudioShell() {
   const openDock = dockState === 'none' ? null : dock.show
   const timeZone = zone.answer?.timeZone ?? null
   const { reload: readTimeZone } = zone
+  const flywheel = flywheelGate.answer
   const shell = useMemo((): StudioShellContextValue => ({
-    agents, failures, agentsLoading, agentsError, refreshAgents, selectedAgent, activeSection, openDock, timeZone, timeZoneError: zone.error, readTimeZone,
-  }), [agents, failures, agentsLoading, agentsError, refreshAgents, selectedAgent, activeSection, openDock, timeZone, zone.error, readTimeZone])
+    agents, failures, agentsLoading, agentsError, refreshAgents, selectedAgent, activeSection, openDock, timeZone, timeZoneError: zone.error, readTimeZone, flywheel,
+  }), [agents, failures, agentsLoading, agentsError, refreshAgents, selectedAgent, activeSection, openDock, timeZone, zone.error, readTimeZone, flywheel])
   const mainStyle: StudioMainStyle = { '--decision-dock-width': `${String(dock.width)}px` }
+
+  // Picking another agent keeps the page: the same tab and the same days under 业务洞察, the datasets under 评测, the same section under 轻舟.
+  function railAgentPath(id: string): string {
+    if (onInsight) return studioInsightPath(id, studioInsightTabOf(tabSegment) ?? STUDIO_INSIGHT_TABS[0].id, search)
+    return onEvals ? `/evals/${id}/datasets` : `/agents/${id}/${activeSection}`
+  }
 
   function closeDrawer(): void {
     setDrawerOpen(false)
@@ -279,7 +295,7 @@ export function StudioShell() {
   return (
     <StudioChatConversationsProvider key={userId}>
       <div className="studio-shell">
-        <StudioTopBar drawerOpen={drawerShown} openDrawer={() => setDrawerOpen(true)} />
+        <StudioTopBar drawerOpen={drawerShown} flywheelShown={flywheel?.available === true} openDrawer={() => setDrawerOpen(true)} />
         <div className={studioMainClass({ rail, dock: dockState })} style={mainStyle}>
           {rail === 'collapsed' && (
             <aside aria-label="智能体" className="agent-radar agent-radar-collapsed">
@@ -287,7 +303,7 @@ export function StudioShell() {
             </aside>
           )}
           {rail === 'open' && (
-            <StudioAgentRail agentPath={id => onEvals ? `/evals/${id}/datasets` : `/agents/${id}/${activeSection}`} onCollapse={toggleRail} selectedAgent={selectedAgent} state={agentsState} />
+            <StudioAgentRail agentPath={railAgentPath} onCollapse={toggleRail} selectedAgent={selectedAgent} state={agentsState} />
           )}
           <div className="studio-workspace">
             <StudioShellContext.Provider value={shell}><Outlet /></StudioShellContext.Provider>

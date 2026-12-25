@@ -25,7 +25,7 @@ export const FLYWHEEL_TABLES_OWNER = 'flywheel'
 
 const longText = sql`longtext`
 const varchar = (length: number): `varchar(${number})` => `varchar(${length})`
-const { flywheel_agents: agents, flywheel_capabilities: capabilities, flywheel_turn_evaluations: evaluations, flywheel_turn_evidence: evidence, flywheel_jobs: jobs } = FLYWHEEL_COLUMN_LENGTHS
+const { flywheel_agents: agents, flywheel_capabilities: capabilities, flywheel_turn_evaluations: evaluations, flywheel_turn_evidence: evidence, flywheel_jobs: jobs, flywheel_daily_reports: reports } = FLYWHEEL_COLUMN_LENGTHS
 
 /** The flywheel's migrations by name. */
 export const flywheelMigrations: DatasourceSqlMigrations = {
@@ -151,6 +151,23 @@ export const flywheelMigrations: DatasourceSqlMigrations = {
         .addUniqueConstraint('flywheel_jobs_dedupe', ['dedupe_key'])
         .addUniqueConstraint('flywheel_jobs_runnable', ['status', 'priority', 'run_after', 'id'])
         .addUniqueConstraint('flywheel_jobs_agent', ['agent_id', 'created_at', 'id'])
+        .execute()
+    },
+  },
+  '0006': {
+    up: async (db: Kysely<unknown>) => {
+      await db.schema.createTable('flywheel_daily_reports').ifNotExists()
+        .addColumn('agent_id', varchar(reports.agent_id), column => column.notNull())
+        .addColumn('day', varchar(reports.day), column => column.notNull())
+        .addColumn('revision', 'integer', column => column.notNull())
+        .addColumn('status', varchar(reports.status), column => column.notNull())
+        .addColumn('error', varchar(reports.error))
+        .addColumn('markdown', longText)
+        .addColumn('quotes', longText)
+        .addColumn('coverage', varchar(reports.coverage))
+        .addColumn('created_at', 'bigint', column => column.notNull())
+        .addColumn('generated_at', 'bigint')
+        .addPrimaryKeyConstraint('flywheel_daily_reports_pk', ['agent_id', 'day', 'revision'])
         .execute()
     },
   },

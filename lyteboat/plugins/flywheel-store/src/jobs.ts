@@ -125,9 +125,10 @@ export interface FlywheelStoreJobs {
   list(query: FlywheelJobQuery): Promise<{ jobs: FlywheelJob[]; total: number }>
   /**
    * @param agentId - one agent's jobs; absent: every agent's.
+   * @param created - only the jobs queued from `since` up to, not including, `until` (epoch ms); absent: whenever.
    * @returns how many jobs are in each status, by kind.
    */
-  counts(agentId?: string): Promise<Record<FlywheelJobKind, Record<FlywheelJobStatus, number>>>
+  counts(agentId?: string, created?: { since: number; until: number }): Promise<Record<FlywheelJobKind, Record<FlywheelJobStatus, number>>>
 }
 
 declare module '@deepseek-ai/cordis' {
@@ -256,9 +257,10 @@ export default class FlywheelStoreJobsService extends Service implements Flywhee
     return { jobs: rows.map(flywheelJobOf), total: Number(total) }
   }
 
-  async counts(agentId?: string): Promise<Record<FlywheelJobKind, Record<FlywheelJobStatus, number>>> {
+  async counts(agentId?: string, created?: { since: number; until: number }): Promise<Record<FlywheelJobKind, Record<FlywheelJobStatus, number>>> {
     let grouped = this.database.handle().selectFrom('flywheel_jobs').select(({ fn }) => ['kind', 'status', fn.countAll<number>().as('jobs')]).groupBy(['kind', 'status'])
     if (agentId !== undefined) grouped = grouped.where('agent_id', '=', agentId)
+    if (created !== undefined) grouped = grouped.where('created_at', '>=', created.since).where('created_at', '<', created.until)
     const rows = await grouped.execute()
     const jobsOf = (kind: FlywheelJobKind, status: FlywheelJobStatus): number => Number(rows.find(row => row.kind === kind && row.status === status)?.jobs ?? 0)
     const byStatus = (kind: FlywheelJobKind): Record<FlywheelJobStatus, number> => ({
