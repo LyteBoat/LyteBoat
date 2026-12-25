@@ -15,7 +15,7 @@
 import { readFileSync } from 'node:fs'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { deriveReplayScript, parseSessionLog, type ReplayEntry } from '@deepseek-ai/dsh-llm-replay'
-import { pluginRecordOf } from '@deepseek-ai/dsh-session'
+import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import { LYTEBOAT_AUX_LLM_CALL_RECORD, LYTEBOAT_AUX_LLM_SOURCE, lyteboatAuxLlmCallRecordSchema, type LyteboatAuxLlmCallRecord } from '@lyteboat/contracts'
 
 interface RecordedSession {

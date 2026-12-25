@@ -3,7 +3,7 @@
  * `continuationTurn` from another package's tests
  * (`packages/client/ui-conversation/tests/continuation-fixture.ts`), which no
  * published package ships. This is that helper, unchanged.
- * Adapted from deepseek-ai/deepseek-harness @ dsh-v0.2.2-rc.5 (9c2670d3), MIT.
+ * Adapted from deepseek-ai/deepseek-harness @ dsh-v0.3.0-rc.4 (22a53e17), MIT.
  */
 import type { SessionEvent } from '@deepseek-ai/dsh-session/types'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'

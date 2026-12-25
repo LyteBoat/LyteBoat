@@ -41,7 +41,7 @@
   - 外部对话历史导入：`/chat` 带来的历史按 trace id 只导入会话里还没有的轮次，每轮一个 turn，不调模型（`@lyteboat/history-import`）。
 - **一个业务 agent 就是一个目录。** 在 `examples/agents/<id>/` 下写组合文件、技能、工具和卡片模板即可。
 - **业务 agent 只拿到它自己声明的能力。** `serve`、`eval`、`studio`、`inspect`、`flywheel` 五种业务模式都带业务底座（`@lyteboat/base`）：没有编码工具，没有沙箱和人工审批；模型请求里没有宿主的 persona、工作目录的 AGENTS.md 和本机装了哪些包。agent 要用的 dsh 工具和它的技能，写在它自己的组合里。
-- **与 dsh 生态兼容。** 轻舟是 dsh 的一个发行版：它以原包名接管 dsh 内核 16 个包的源码（`dsh/`），官方包和社区插件不改一行就跑在轻舟的实现上。与所跟踪的 dsh 版本在协议、接口、行为上保持兼容，由 G1–G6 六道闸门证明（[`dsh-compat/`](dsh-compat/README.md)）。
+- **与 dsh 生态兼容。** 轻舟是 dsh 的一个发行版：它以原包名接管 dsh 内核 17 个包的源码（`dsh/`），官方包和社区插件不改一行就跑在轻舟的实现上。与所跟踪的 dsh 版本在协议、接口、行为上保持兼容，由 G1–G6 六道闸门证明（[`dsh-compat/`](dsh-compat/README.md)）。
 - **有迹可查。** 模型看到的一切都能从会话日志还原；轻舟记录的事实都放在 dsh 已有的日志信封里。
 - **线上对话自动打分。** `lyteboat flywheel` 是和 `serve` 并列的常驻进程：只读会话日志，用模型给已经结束的轮次按四个维度打分，得出 good、fair、bad、uncertain 四种结论，存进本机的 SQLite 数据库。打分不写会话，每个 agent 有自己的 token 预算。分数在 Studio 里看：顶栏多一页「业务洞察」，概览和会话页带上分数；打分进程每天给前一天写一份日报。
 
@@ -49,7 +49,7 @@
 
 ### 环境要求
 
-- Node.js 24.9+
+- Node.js 24.22.3+（或 26.13.1+）
 - pnpm 11.7（`corepack enable` 会按 `package.json` 取到钉住的版本）
 
 ### 安装与构建
@@ -245,7 +245,7 @@ configDependencies:
 ## 项目结构
 
 ```
-dsh/                  内核：dsh/kernel.json 列出的 16 个 dsh 包，沿用 @deepseek-ai/* 包名
+dsh/                  内核：dsh/kernel.json 列出的 17 个 dsh 包，沿用 @deepseek-ai/* 包名
 lyteboat/             轻舟自己的 32 个包，每层一个目录
   apps/               进程：lyteboat 启动器
   bundles/            组合：每个业务 profile 都带的业务底座 base，serve、eval、studio、inspect、flywheel 各自的 bundle
@@ -326,8 +326,8 @@ dsh.upstream.json     所跟踪的 dsh 版本
 
 ## 状态与路线图
 
-- 跟踪 dsh **0.2.2-rc.5**（`dsh.upstream.json`）。内核是它的导入，加上轻舟登记的三个扩展（`agent-loop-intake`、`agent-loop-pre-assemble`、`session-controller-prompt-source`）和 dsh-base 的一项发行版策略（关掉三项上传，COMPAT §8），上面所有闸门都对它通过。
-- 提供九个命令：原生底座的 `lyteboat web`（dsh 的 web 应用）和 `headless`（一次性任务，dsh 自己的 agent 作答）；业务底座的 `serve`（`/chat` 服务）、`eval`（评测用例）、`release`（发布闸门与发布锁）、`inspect`（agent 由什么组成）、`studio`（Studio 工作台）、`flywheel`（给线上对话打分）；以及看任一 profile 组合后插件树的 `config dump`，以及它们背后的能力插件、金融智能体、发行版工具与 16 包内核、兼容性闸门 G1–G6。完整清单见 [CHANGELOG](CHANGELOG.md)。
+- 跟踪 dsh **0.3.0-rc.4**（`dsh.upstream.json`）。内核是它的导入，加上轻舟登记的三个扩展（`agent-loop-intake`、`agent-loop-pre-assemble`、`session-controller-prompt-source`）和 dsh-base 的一项发行版策略（关掉三项上传，COMPAT §8），上面所有闸门都对它通过。
+- 提供九个命令：原生底座的 `lyteboat web`（dsh 的 web 应用）和 `headless`（一次性任务，dsh 自己的 agent 作答）；业务底座的 `serve`（`/chat` 服务）、`eval`（评测用例）、`release`（发布闸门与发布锁）、`inspect`（agent 由什么组成）、`studio`（Studio 工作台）、`flywheel`（给线上对话打分）；以及看任一 profile 组合后插件树的 `config dump`，以及它们背后的能力插件、金融智能体、发行版工具与 17 包内核、兼容性闸门 G1–G6。完整清单见 [CHANGELOG](CHANGELOG.md)。
 - 飞轮分四步做，前两步已经做完。第一步：打分进程 `lyteboat flywheel`、SQL 数据源（SQLite）、评分表与任务队列、judge 和 worker。第二步：Studio 的「业务洞察」页、概览和会话页上的分数、日报。还没做的依次是：飞轮页（对话明细、深度评审、问题台账）和转评测用例；MySQL。评分质量还没有用真模型对照过。
 - 已知限制：
   - 业务模式的模型请求里还有几处宿主的痕迹：dsh 的技能调用消息带着技能目录的绝对路径；上下文压缩的摘要指令是按编码助手写的；每个循环请求带一条 working-directory 运行时上下文，内容是服务器上 agent 工作目录的绝对路径。persona 里不能再写 `{{cwd}}`：dsh 不再提供这个变量，留着它请求前就报错。另外，启动器仍会读它启动目录里的 `.env`（留给运维放部署配置）。

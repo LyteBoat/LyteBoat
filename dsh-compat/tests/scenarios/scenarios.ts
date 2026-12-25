@@ -114,8 +114,8 @@ export const G4_SCENARIOS: readonly G4Scenario[] = [
   { name: 'reasoning', task: 'think, then answer', sequence: ['reasoning_success'], mock: { reasoningText: 'G4-THINKING', successText: 'G4-REASONED' }, files: README },
   { name: 'retry', task: 'answer after a transient failure', sequence: ['server_error', 'success'], mock: { successText: 'G4-RETRIED' }, files: README },
   { name: 'max-tokens', task: 'answer at length', sequence: ['max_tokens'], mock: { partialText: 'G4-TRUNCATED' }, files: README },
-  // With toolUpdate the change continues the series: the new prompt is appended in history.
+  // The changed prompt sections are appended in history, and the series continues, with
+  // toolUpdate on the route and without it.
   toolSwitch('tool-switch-addition-only', 'g4-addition-only', ['system/message append', 'request/header change', TOOL_REGISTRY_UPDATE]),
-  // Without it the change starts a new series: the prompt head is replaced and the header says so.
-  toolSwitch('tool-switch-no-tool-update', 'g4-no-tool-update', ['system/message replace', 'request/header change startsSeries', TOOL_REGISTRY_UPDATE]),
+  toolSwitch('tool-switch-no-tool-update', 'g4-no-tool-update', ['system/message append', 'request/header change', TOOL_REGISTRY_UPDATE]),
 ]

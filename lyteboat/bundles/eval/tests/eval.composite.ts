@@ -6,13 +6,14 @@
  * reproduces the same results; a failed check exits 1 and the report says
  * why; compare finds a regression; a run named by id runs only the cases it
  * names; a replay of a case its run did not record is refused before any
- * session opens; usage errors exit 2.
+ * session opens; a turn that fails before its message is logged is observed
+ * errored and the case's next turn is answered; usage errors exit 2.
  */
 import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { LYTEBOAT_EVAL_BUNDLES, bootComposition, type CompositionRun } from '@lyteboat/testkit/composition'
+import { LYTEBOAT_EVAL_BUNDLES, bootComposition, pluginFileRow, type CompositionRun, type PatchOptions } from '@lyteboat/testkit/composition'
 import { readJsonLines } from '@lyteboat/testkit/json-lines'
 import { createLyteboatScratch } from '@lyteboat/testkit/scratch'
 import { scriptedModelEnv, startScriptedModel, withTitle, type ScriptedModel } from '@lyteboat/testkit/scripted-model'
@@ -35,8 +36,8 @@ describe('lyteboat eval (in process, scripted model)', () => {
   let workspace: string
   let realRun: string
 
-  const evalRun = (args: readonly string[], env: Record<string, string>): Promise<CompositionRun> =>
-    bootComposition({ bundles: LYTEBOAT_EVAL_BUNDLES, args, cwd: workspace, home, env })
+  const evalRun = (args: readonly string[], env: Record<string, string>, patches: readonly PatchOptions[] = []): Promise<CompositionRun> =>
+    bootComposition({ bundles: LYTEBOAT_EVAL_BUNDLES, args, patches, cwd: workspace, home, env })
 
   beforeAll(async () => {
     model = await startScriptedModel(withTitle(request => ({ text: `OK:${request.latestMessage}` })), { apiKey: 'mock-key' })
@@ -132,6 +133,18 @@ describe('lyteboat eval (in process, scripted model)', () => {
     expect(run.code).toBe(2)
     expect(run.stderr).toContain('recorded no session for case hello; replay only the cases it recorded (--case)')
     expect(findSessionLogs(home)).toHaveLength(sessionsBefore)
+  })
+
+  it('observes a turn that fails before its message is logged as errored, and answers the case\'s next turn', async () => {
+    const run = await evalRun(['--agents', AGENTS, '--agent', 'greeter', '--cases', join(FIXTURES, 'cases', 'failed-turn.yml')], scriptedModelEnv(model), [pluginFileRow(join(FIXTURES, 'plugins', 'failing-pre-assemble.mjs'))])
+
+    expect(run.code, run.stderr).toBe(0)
+    expect(run.stdout).toMatch(/^✓ fails-then-answers \(2 turns\)\n/u)
+    const results = readJsonLines<{ turn: number; observed: { outcome: string; text: string; modelRequests: number } }>(join(runDirOf(run), 'results.jsonl'))
+    expect(results.map(result => [result.turn, result.observed.outcome, result.observed.text, result.observed.modelRequests])).toEqual([
+      [1, 'errored', '', 0],
+      [2, 'completed', 'OK:again', 1],
+    ])
   })
 
   it('refuses a replay without a recorded run, and a run without an agent, as usage errors', async () => {

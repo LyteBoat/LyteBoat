@@ -6,13 +6,15 @@ import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { createInboxStub, mountAgentLoopTestDependencies, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createInboxStub, createLiveSession, mountAgentLoopTestDependencies, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
 import AttachmentStore from '@deepseek-ai/dsh-attachment'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import FileUploads from '@deepseek-ai/dsh-client-file-upload'
 import { createUserMessage, LlmError } from '@deepseek-ai/dsh-llm'
 import type { MessageSource, UserMessage } from '@deepseek-ai/dsh-llm'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -29,12 +31,13 @@ const CONTROLLER_SOURCE = { kind: 'user', rpcId: 'req-1' as SessionRequestId } s
 async function promptHarness(): Promise<{ controller: SessionCommandController; followup: ReturnType<typeof vi.fn> }> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(TypertRegistry)
   await ctx.plugin(CommandRuntime)
   installSessionReadTestServices(ctx)
-  const session = ctx.sessions.create(SESSION, { meta: { cwd: '/workspace' } })
+  const session = await createLiveSession(ctx, { id: SESSION, meta: { cwd: '/workspace' } })
   const followup = vi.fn()
   const agent = {
     id: session.id,

@@ -3,6 +3,7 @@
   "packages": {
     "@deepseek-ai/dsh-llm": "llm/llm",
     "@deepseek-ai/dsh-session": "core/session",
+    "@deepseek-ai/dsh-session-store": "core/session-store",
     "@deepseek-ai/dsh-system-prompt": "core/system-prompt",
     "@deepseek-ai/dsh-tools": "core/tools",
     "@deepseek-ai/dsh-skill": "skill/skill",

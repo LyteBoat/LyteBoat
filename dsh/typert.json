@@ -1,7 +1,7 @@
 {
   "$comment": "Written by `pnpm run dist:overlay <checkout> typert --write`: the digest of each kernel package's src/ that its lib/typert.* files were regenerated from (scripts/dist/typert.ts).",
   "packages": {
-    "@deepseek-ai/dsh-api-session-controller": "75fed6c30bd66d409f735b9f280837bf22a8d3b176b7528386910490f23324db",
-    "@deepseek-ai/dsh-llm": "9987c920f067e755741043ff9ed6748e7a79505f7c63a8dbb6fb993bc415caeb"
+    "@deepseek-ai/dsh-api-session-controller": "b5186cb233ac79704933f457d3153136db410f2708e9eb57a2aa026358a28cd4",
+    "@deepseek-ai/dsh-llm": "97b95bbeddae9a1921bdc48d77d6bebe7fa87d54eb5940988fa6fe8dc606b5e1"
   }
 }
