@@ -45,8 +45,8 @@ interface StudioFlywheelFixture {
   ctx: Context
   /** The database file the store reads. */
   file: string
-  /** A GET as the viewer `vera`. */
-  get<T = unknown>(path: string): Promise<StudioAnswer<T>>
+  /** A GET as the viewer `vera`, or as the admin `root`. */
+  get<T = unknown>(path: string, as?: 'admin' | 'viewer'): Promise<StudioAnswer<T>>
   /** A POST as the admin `root`, or as the viewer. */
   post<T = unknown>(path: string, body: unknown, as?: 'admin' | 'viewer'): Promise<StudioAnswer<T>>
   /** The audit log's lines. */
@@ -94,8 +94,8 @@ export async function studioFlywheelFixture(options: { store?: FlywheelStoreConf
     studio,
     ctx: studio.ctx,
     file,
-    get: async <T>(path: string) => {
-      const { status, body } = await studio.call('GET', path, { token: viewer })
+    get: async <T>(path: string, as: 'admin' | 'viewer' = 'viewer') => {
+      const { status, body } = await studio.call('GET', path, { token: as === 'admin' ? admin : viewer })
       return { status, body: body as T }
     },
     post: async <T>(path: string, requestBody: unknown, as: 'admin' | 'viewer' = 'admin') => {

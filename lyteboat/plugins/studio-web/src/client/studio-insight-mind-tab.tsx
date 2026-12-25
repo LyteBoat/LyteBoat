@@ -7,7 +7,7 @@
  */
 
 import { useCallback, useMemo, useState, type CSSProperties } from 'react'
-import type { FlywheelInsightPath, FlywheelInsightShare, FlywheelInsightTransition } from '@lyteboat/contracts/flywheel'
+import type { FlywheelInsightPath, FlywheelInsightTransition } from '@lyteboat/contracts/flywheel'
 import { studioApi } from './studio-api-client.ts'
 import { hasStudioFlywheelScoreDropped, studioFlywheelScoreDeltaText, studioScoringTotalText } from './studio-flywheel-scoring.ts'
 import { isStudioInsightStepScoreLow, studioInsightPercentText } from './studio-insight-format.ts'
@@ -15,6 +15,7 @@ import { studioInsightFlowLayout } from './studio-insight-path-flow-layout.ts'
 import { StudioInsightPathFlow } from './studio-insight-path-flow.tsx'
 import { StudioInsightBar, StudioInsightLoadError, StudioInsightMetric, StudioInsightSectionHead, StudioInsightSegmented } from './studio-insight-primitives.tsx'
 import { useStudioInsightReading } from './studio-insight-reading.ts'
+import { studioInsightEntryRows, studioInsightExitRows, type StudioInsightSessionRow } from './studio-insight-session-rows.ts'
 import type { StudioInsightWorkspace } from './studio-insight-workspace.ts'
 
 /** Up to this many steps, the switches' table still fits beside the flow chart; past it the two stack. */
@@ -120,17 +121,17 @@ function StudioInsightPathTable({ paths, totalSessions }: { paths: readonly Flyw
   )
 }
 
-function StudioInsightDistribution({ title, totalSessions, shares }: { title: string; totalSessions: number; shares: readonly FlywheelInsightShare[] }) {
-  const largest = Math.max(1, ...shares.map(share => share.count))
+function StudioInsightDistribution({ title, totalSessions, rows }: { title: string; totalSessions: number; rows: readonly StudioInsightSessionRow[] }) {
+  const largest = Math.max(1, ...rows.map(row => row.count))
   return (
     <section>
       <StudioInsightSectionHead count={`${String(totalSessions)} 会话`} title={title} />
-      {shares.length === 0 && <div className="flywheel-empty">当日没有会话</div>}
-      {shares.map(share => (
-        <div className="flywheel-rank wide" key={share.capabilityId}>
-          <span className="flywheel-rank-name" title={share.name}>{share.name}</span>
-          <StudioInsightBar ratio={share.count / largest} />
-          <span className="flywheel-rank-value">{share.count} · {studioInsightPercentText(share.share)}</span>
+      {rows.length === 0 && <div className="flywheel-empty">当日没有会话</div>}
+      {rows.map(row => (
+        <div className="flywheel-rank wide" key={row.key}>
+          <span className="flywheel-rank-name" title={row.label}>{row.label}</span>
+          <StudioInsightBar ratio={row.count / largest} />
+          <span className="flywheel-rank-value">{row.count} · {studioInsightPercentText(row.share)}</span>
         </div>
       ))}
     </section>
@@ -181,8 +182,8 @@ export function StudioInsightMindTab({ workspace }: { workspace: StudioInsightWo
         <>
           <StudioInsightPathTable paths={paths.paths} totalSessions={totalSessions} />
           <div className="flywheel-cols flywheel-cols-half">
-            <StudioInsightDistribution shares={paths.entryDistribution} title="首轮能力" totalSessions={totalSessions} />
-            <StudioInsightDistribution shares={paths.exitDistribution} title="结束方式" totalSessions={totalSessions} />
+            <StudioInsightDistribution rows={studioInsightEntryRows(paths.entryDistribution)} title="首轮能力" totalSessions={totalSessions} />
+            <StudioInsightDistribution rows={studioInsightExitRows(paths.exitDistribution)} title="结束方式" totalSessions={totalSessions} />
           </div>
         </>
       )}

@@ -1,6 +1,8 @@
 /**
  * Every agent's judged turns over a span of days, by primary capability, and
- * the users across the agents.
+ * the users across the agents. The evaluations are read agent by agent, since
+ * every index of their table starts with the agent: a span costs its own
+ * rows, not the table's.
  * @module @lyteboat/flywheel-store/insight-fleet
  */
 
@@ -20,8 +22,6 @@ interface FlywheelFleetAgentTally {
 }
 
 async function readFlywheelFleetCapabilities(db: Kysely<FlywheelTables>, agentIds: readonly string[]): Promise<Map<string, FlywheelInsightCapabilityIndex>> {
-  // No dialect agrees on an empty `in ()`.
-  if (agentIds.length === 0) return new Map()
   const rows = await db.selectFrom('flywheel_capabilities').selectAll().where('agent_id', 'in', agentIds).execute()
   const rowsByAgent = new Map<string, FlywheelCapabilitiesTable[]>()
   for (const row of rows) rowsByAgent.set(row.agent_id, [...(rowsByAgent.get(row.agent_id) ?? []), row])
@@ -31,10 +31,13 @@ async function readFlywheelFleetCapabilities(db: Kysely<FlywheelTables>, agentId
 /**
  * @param db - the handle.
  * @param days - the span, both days included.
- * @returns every agent with a judged turn in the span, by id, each with its skills the most turns first, and the users across them.
+ * @returns every agent the store knows that has a judged turn in the span, by id, each with its skills the most turns first, and the users across them.
  */
 export async function readFlywheelInsightFleet(db: Kysely<FlywheelTables>, days: FlywheelDayRange): Promise<FlywheelInsightFleet> {
-  const inSpan = db.selectFrom('flywheel_turn_evaluations').where('day', '>=', days.fromDay).where('day', '<=', days.toDay)
+  const agentIds = (await db.selectFrom('flywheel_agents').select('agent_id').execute()).map(agent => agent.agent_id)
+  // No dialect agrees on an empty `in ()`.
+  if (agentIds.length === 0) return { ...days, userCount: 0, agents: [] }
+  const inSpan = db.selectFrom('flywheel_turn_evaluations').where('agent_id', 'in', agentIds).where('day', '>=', days.fromDay).where('day', '<=', days.toDay)
   const groups = await inSpan
     .select(({ fn }) => [
       'agent_id',
@@ -48,7 +51,7 @@ export async function readFlywheelInsightFleet(db: Kysely<FlywheelTables>, days:
     .groupBy(['agent_id', 'capability_id'])
     .execute()
   const { users } = await inSpan.select(({ fn }) => fn.count<number>('user_id').distinct().as('users')).executeTakeFirstOrThrow()
-  const capabilitiesByAgent = await readFlywheelFleetCapabilities(db, [...new Set(groups.map(group => group.agent_id))])
+  const capabilitiesByAgent = await readFlywheelFleetCapabilities(db, agentIds)
   const tallies = new Map<string, FlywheelFleetAgentTally>()
   for (const group of groups) {
     const tally = tallies.get(group.agent_id) ?? { agent: { agentId: group.agent_id, turnCount: 0, scoreSum: 0, scoredCount: 0, lowCount: 0, newDemandCount: 0, skills: [] }, skills: new Map<string, FlywheelFleetSkill>() }

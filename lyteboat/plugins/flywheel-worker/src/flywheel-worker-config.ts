@@ -3,7 +3,8 @@
  * ended turns and for jobs, the lease and the token budgets a claim is made
  * within, how a failed attempt is retried, when a waiting job is given up,
  * when yesterday's report is asked for and what it reads, and what is purged
- * when.
+ * when. It holds no time zone: the worker reads days and times of day in the
+ * time zones the flywheel store records.
  * @module @lyteboat/flywheel-worker/flywheel-worker-config
  */
 
@@ -48,9 +49,9 @@ export interface FlywheelWorkerConfig {
   retryMaxMs: number
   /** How much of the question is kept beside the evaluation. */
   questionExcerptChars: number
-  /** The time of day (`HH:MM` in `timeZone`) after which yesterday's report is asked for, once yesterday's scoring is finished. */
+  /** The time of day (`HH:MM` in the agent's time zone, as the store records it) after which yesterday's report is asked for, once yesterday's scoring is finished. */
   reportAfter: string
-  /** The time of day (`HH:MM` in `timeZone`) from which yesterday's report is asked for even while scoring is unfinished; not before `reportAfter`. */
+  /** The time of day (`HH:MM` in the agent's time zone) from which yesterday's report is asked for even while scoring is unfinished; not before `reportAfter`. */
   reportDeadline: string
   /** The most judged turns a report may quote. */
   reportSampleLimit: number
@@ -58,10 +59,8 @@ export interface FlywheelWorkerConfig {
   reserveTokensPerReport: number
   /** How many days an evaluation's long text, a report's text, and ended jobs are kept. */
   retentionDays: number
-  /** The time of day (`HH:MM` in `timeZone`) after which the daily purge runs. */
+  /** The time of day (`HH:MM` in the time zone the database's days are cut in) after which the daily purge runs. */
   purgeAfter: string
-  /** The IANA time zone the times of day are read in, and yesterday is cut in. */
-  timeZone: string
 }
 
 const TIME_OF_DAY = /^(?:[01]\d|2[0-3]):[0-5]\d$/u
@@ -93,7 +92,6 @@ export const flywheelWorkerConfigSchema: z<Partial<FlywheelWorkerConfig>, Flywhe
   reserveTokensPerReport: z.natural().default(40_000),
   retentionDays: z.natural().default(90),
   purgeAfter: z.string().pattern(TIME_OF_DAY).default('23:30'),
-  timeZone: z.string().default('Asia/Shanghai'),
 })
 
 const DAY_MS = 24 * 3_600_000

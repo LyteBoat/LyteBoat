@@ -140,6 +140,18 @@ describe('flywheelStoreInsight.fleetSummary', () => {
     })
   })
 
+  test('the fleet summary reads the agents the store knows, and leaves out the turns and users of any other', async () => {
+    const ctx = await mountFlywheelStore(flywheelDatabaseFile())
+    await syncHelper(ctx)
+    await recordInsightTurns(ctx, [{ sessionId: 'a', turn: 1, capability: 'Refunds', score: 5 }])
+    await recordInsightTurns(ctx, [{ sessionId: 'a', turn: 1, score: 2, record: { userId: 'u7' } }], 'stranger')
+
+    const fleet = await ctx.flywheelStoreInsight.fleetSummary({ fromDay: TODAY, toDay: TODAY })
+
+    expect(fleet.agents.map(agent => [agent.agentId, agent.turnCount])).toEqual([['helper', 1]])
+    expect(fleet.userCount).toBe(1)
+  })
+
   test('the fleet summary counts a merged candidate\'s turns under the skill it was merged into', async () => {
     const ctx = await mountFlywheelStore(flywheelDatabaseFile())
     await syncHelper(ctx)

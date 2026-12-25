@@ -49,6 +49,8 @@ export type StudioFlywheelAgent = {
   /** Whether a scoring process can score it; when not, `notReadyReason` says why. */
   ready: boolean
   notReadyReason?: string
+  /** Whether a scoring process serves it now, by its heartbeat: without one nothing is scored and no report is written, whatever the other fields say. */
+  served: boolean
   /** Scoring is held for now. */
   monitoringPaused: boolean
 }
@@ -164,16 +166,28 @@ export type StudioFlywheelReport = {
   generatedAt: number
 }
 
+/** An attempt at a daily report that has not written one. */
+export type StudioFlywheelReportAttempt = {
+  revision: number
+  status: Exclude<FlywheelDailyReportStatus, 'completed'>
+  /** Why a failed attempt failed, as the code its job ended with; absent when the job left none. The pages choose their words by it. */
+  errorCode?: string
+  /** The failure in the scoring process's own words, which may quote the model provider; given to an editor or an admin only. */
+  error?: string
+}
+
 /**
  * `GET flywheel/reports?agent=&day=`: the day's newest completed report, and
  * the attempt made after it when that one is still pending or failed.
  * `latestRevision` is what a regeneration names as the revision it replaces,
- * 0 when the day has no attempt.
+ * 0 when the day has no attempt. `served` is whether a scoring process serves
+ * the agent now: a pending attempt is written only while one does.
  */
 export type StudioFlywheelReportAnswer = {
   report: StudioFlywheelReport | null
-  attempt: { revision: number; status: Exclude<FlywheelDailyReportStatus, 'completed'>; error?: string } | null
+  attempt: StudioFlywheelReportAttempt | null
   latestRevision: number
+  served: boolean
 }
 
 /** `POST flywheel/reports/generate` (editor): write the day's report again. */
@@ -193,9 +207,9 @@ export const studioFlywheelReportGenerateRequestSchema: z.ZodType<StudioFlywheel
 
 /**
  * What `POST flywheel/reports/generate` answers once the attempt is queued. It
- * is refused as `conflict` when `expectedRevision` is stale or an attempt is
- * pending, and as `precondition_failed` when no scoring process serves the
- * agent.
+ * is refused as `invalid_request` for a day after the agent's today, as
+ * `conflict` when `expectedRevision` is stale or an attempt is pending, and
+ * as `precondition_failed` when no scoring process serves the agent.
  */
 export type StudioFlywheelReportGenerateAnswer = {
   revision: number
@@ -230,7 +244,13 @@ export type StudioFlywheelTurnScore = {
 /** How many turns one page of a session's scores holds. */
 export const STUDIO_FLYWHEEL_SESSION_SCORES_PAGE = 200
 
-/** `GET flywheel/agents/:id/sessions/:sid/evaluations?offset=`: the session's judged turns by turn number, {@link STUDIO_FLYWHEEL_SESSION_SCORES_PAGE} a page. */
+/**
+ * `GET flywheel/agents/:id/sessions/:sid/evaluations?offset=`: one page of
+ * the session's judged turns, {@link STUDIO_FLYWHEEL_SESSION_SCORES_PAGE} a
+ * page. `offset` counts back from the turn asked last, so the first page
+ * holds the session's latest turns; within a page the turns are in turn
+ * order. `total` is the session's judged turns over all pages.
+ */
 export type StudioFlywheelSessionScores = {
   evaluations: StudioFlywheelTurnScore[]
   total: number

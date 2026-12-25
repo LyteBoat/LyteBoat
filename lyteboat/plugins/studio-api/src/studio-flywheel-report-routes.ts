@@ -1,23 +1,45 @@
 /**
  * The daily report's endpoints: `flywheel/reports` (any signed-in role) reads
- * one agent's report of one day, with where each of its quotes leads, and the
- * attempt after it while that one is pending or failed. `POST
+ * one agent's report of one day, with where each of its quotes leads, the
+ * attempt after it while that one is pending or failed, and whether a scoring
+ * process serves the agent, which a pending attempt waits for. A failed
+ * attempt carries the code its job ended with; the failure's own text, which
+ * may quote the model provider, goes to an editor or an admin only. `POST
  * flywheel/reports/generate` (editor) queues the day's next attempt for the
- * scoring process and is written to the audit log; it is refused while no
- * scoring process serves the agent, since nothing would write the report.
+ * scoring process and is written to the audit log; it is refused for a day
+ * that has not begun in the agent's time zone, and while no scoring process
+ * serves the agent, since nothing would write the report.
  * @module @lyteboat/studio-api/studio-flywheel-report-routes
  */
 
-import { studioFlywheelReportGenerateRequestSchema, type StudioFlywheelReportAnswer, type StudioFlywheelReportGenerateAnswer } from '@lyteboat/contracts/studio-flywheel'
-import { StudioApiError, type StudioApiCall, type StudioApiRoute } from './studio-api-router.ts'
+import type { FlywheelDailyReport } from '@lyteboat/contracts/flywheel'
+import type { StudioRole } from '@lyteboat/contracts/studio'
+import { studioFlywheelReportGenerateRequestSchema, type StudioFlywheelReportAnswer, type StudioFlywheelReportAttempt, type StudioFlywheelReportGenerateAnswer } from '@lyteboat/contracts/studio-flywheel'
+import { StudioApiError, isStudioRoleAtLeast, type StudioApiCall, type StudioApiRoute } from './studio-api-router.ts'
 import { studioCallerOf, studioRequestOf } from './studio-auth-routes.ts'
-import { studioFlywheelAgentIdOf, studioFlywheelAgentOf, studioFlywheelDay } from './studio-flywheel-query.ts'
+import { StudioCalendar } from './studio-calendar.ts'
+import { isStudioFlywheelAgentServed, studioFlywheelAgentIdOf, studioFlywheelAgentOf, studioFlywheelDay } from './studio-flywheel-query.ts'
 import type { StudioFlywheelServices } from './studio-flywheel-services.ts'
 
 type StudioFlywheelReportServices = Pick<StudioFlywheelServices, 'agents' | 'reports' | 'audit' | 'workerStaleMs'>
 
-async function flywheelReport({ agents, reports }: StudioFlywheelReportServices, agentId: string, day: string): Promise<StudioFlywheelReportAnswer> {
-  await studioFlywheelAgentOf(agents, agentId)
+/** The attempt after the newest report as a caller of this role may read it; null when there is none. */
+function attemptOf(attempt: FlywheelDailyReport | undefined, role: StudioRole): StudioFlywheelReportAttempt | null {
+  if (attempt === undefined || attempt.status === 'completed') return null
+  const { revision, status, error, errorCode } = attempt
+  if (status === 'pending') return { revision, status }
+  return {
+    revision,
+    status,
+    ...errorCode === undefined ? {} : { errorCode },
+    ...error === undefined || !isStudioRoleAtLeast(role, 'editor') ? {} : { error },
+  }
+}
+
+async function flywheelReport(services: StudioFlywheelReportServices, role: StudioRole, agentId: string, day: string): Promise<StudioFlywheelReportAnswer> {
+  const { agents, reports, workerStaleMs } = services
+  const now = Date.now()
+  const agent = await studioFlywheelAgentOf(agents, agentId, now)
   const { report, outdated, attempt, latestRevision } = await reports.read(agentId, day)
   return {
     report: report === undefined
@@ -31,10 +53,9 @@ async function flywheelReport({ agents, reports }: StudioFlywheelReportServices,
           coverage: report.coverage ?? null,
           generatedAt: report.generatedAt ?? report.createdAt,
         },
-    attempt: attempt === undefined || attempt.status === 'completed'
-      ? null
-      : { revision: attempt.revision, status: attempt.status, ...attempt.error === undefined ? {} : { error: attempt.error } },
+    attempt: attemptOf(attempt, role),
     latestRevision,
+    served: isStudioFlywheelAgentServed(agent, now, workerStaleMs),
   }
 }
 
@@ -44,7 +65,9 @@ async function generateFlywheelReport({ agents, reports, audit, workerStaleMs }:
   studioFlywheelDay(day, 'day')
   const now = Date.now()
   const agent = await studioFlywheelAgentOf(agents, agentId, now)
-  if (agent.heartbeatAt === undefined || now - agent.heartbeatAt >= workerStaleMs) {
+  const today = new StudioCalendar(agent.timeZone).dayAt(now)
+  if (day > today) throw new StudioApiError('invalid_request', `day ${day} has not begun: the agent's today is ${today} (${agent.timeZone})`)
+  if (!isStudioFlywheelAgentServed(agent, now, workerStaleMs)) {
     throw new StudioApiError('precondition_failed', `no scoring process serves agent ${agentId}, so nothing would write the report; start lyteboat flywheel with this agent`)
   }
   const start = await reports.begin({ agentId, day, expectedRevision, now })
@@ -62,7 +85,7 @@ export function studioFlywheelReportRoutes(services: StudioFlywheelReportService
   return [
     {
       method: 'GET', path: 'flywheel/reports', access: 'viewer',
-      handle: call => flywheelReport(services, studioFlywheelAgentIdOf(call.query), studioFlywheelDay(call.query.get('day') ?? '', 'day')),
+      handle: call => flywheelReport(services, studioCallerOf(call).role, studioFlywheelAgentIdOf(call.query), studioFlywheelDay(call.query.get('day') ?? '', 'day')),
     },
     { method: 'POST', path: 'flywheel/reports/generate', access: 'editor', handle: call => generateFlywheelReport(services, call) },
   ]

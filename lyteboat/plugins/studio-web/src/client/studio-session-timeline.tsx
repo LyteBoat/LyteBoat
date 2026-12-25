@@ -3,7 +3,7 @@
  * when), a rule where a new turn begins, and the row's detail under it once
  * opened. Skill activations, side model calls, compaction markers, and the end
  * of a turn that left nothing else are rows only lyteboat has. A linked turn is scrolled to and marked.
- * A judged turn's rows show its automatic score where they have nothing else to say.
+ * A judged turn's question shows the turn's automatic score where the row has nothing else to say.
  * @module @lyteboat/studio-web/client/studio-session-timeline
  */
 

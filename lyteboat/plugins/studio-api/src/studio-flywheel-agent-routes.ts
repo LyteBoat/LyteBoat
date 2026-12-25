@@ -3,7 +3,8 @@
  * role: `flywheel/agents` (every agent the store knows, with the catalog's
  * name), `flywheel/availability` (the agent's latest day with a judged turn,
  * and today), and `flywheel/status` (its state, and the day's scoring jobs by
- * state). An agent the store does not know is `not_found`.
+ * state). An agent's state says whether a scoring process serves it now, read
+ * from its heartbeat. An agent the store does not know is `not_found`.
  * @module @lyteboat/studio-api/studio-flywheel-agent-routes
  */
 
@@ -11,42 +12,45 @@ import type { FlywheelAgentState } from '@lyteboat/contracts/flywheel'
 import type { StudioFlywheelAgent, StudioFlywheelAgentsAnswer, StudioFlywheelAvailability, StudioFlywheelStatus } from '@lyteboat/contracts/studio-flywheel'
 import { studioCatalogSettled, type StudioApiRoute } from './studio-api-router.ts'
 import { StudioCalendar } from './studio-calendar.ts'
-import { studioFlywheelAgentIdOf, studioFlywheelAgentOf, studioFlywheelDay, studioFlywheelDayAt } from './studio-flywheel-query.ts'
+import { isStudioFlywheelAgentServed, studioFlywheelAgentIdOf, studioFlywheelAgentOf, studioFlywheelDay } from './studio-flywheel-query.ts'
 import type { StudioFlywheelServices } from './studio-flywheel-services.ts'
 
-type StudioFlywheelAgentServices = Pick<StudioFlywheelServices, 'agents' | 'jobs' | 'insight' | 'catalog'>
+type StudioFlywheelAgentServices = Pick<StudioFlywheelServices, 'agents' | 'jobs' | 'insight' | 'catalog' | 'workerStaleMs'>
 
-function scoringStateOf(agent: FlywheelAgentState): Omit<StudioFlywheelAgent, 'agentId' | 'name'> {
+function scoringStateOf(agent: FlywheelAgentState, now: number, workerStaleMs: number): Omit<StudioFlywheelAgent, 'agentId' | 'name'> {
   return {
     evaluationEnabled: agent.enabled,
     ready: agent.blockedReason === undefined,
     ...agent.blockedReason === undefined ? {} : { notReadyReason: agent.blockedReason },
+    served: isStudioFlywheelAgentServed(agent, now, workerStaleMs),
     monitoringPaused: agent.paused,
   }
 }
 
-async function flywheelAgents({ agents, catalog }: StudioFlywheelAgentServices): Promise<StudioFlywheelAgentsAnswer> {
-  const known = await agents.list()
+async function flywheelAgents({ agents, catalog, workerStaleMs }: StudioFlywheelAgentServices): Promise<StudioFlywheelAgentsAnswer> {
+  const now = Date.now()
+  const known = await agents.list(now)
   await studioCatalogSettled(catalog.whenReady())
-  return { agents: known.map(agent => ({ agentId: agent.agentId, name: catalog.get(agent.agentId)?.name ?? agent.agentId, ...scoringStateOf(agent) })) }
+  return { agents: known.map(agent => ({ agentId: agent.agentId, name: catalog.get(agent.agentId)?.name ?? agent.agentId, ...scoringStateOf(agent, now, workerStaleMs) })) }
 }
 
 async function flywheelAvailability({ agents, insight }: StudioFlywheelAgentServices, agentId: string): Promise<StudioFlywheelAvailability> {
   const now = Date.now()
   const agent = await studioFlywheelAgentOf(agents, agentId, now)
-  return { latestDay: await insight.latestDay(agentId) ?? null, today: studioFlywheelDayAt(agent.timeZone, now) }
+  return { latestDay: await insight.latestDay(agentId) ?? null, today: new StudioCalendar(agent.timeZone).dayAt(now) }
 }
 
-async function flywheelStatus({ agents, jobs }: StudioFlywheelAgentServices, agentId: string, day: string): Promise<StudioFlywheelStatus> {
-  const agent = await studioFlywheelAgentOf(agents, agentId)
+async function flywheelStatus({ agents, jobs, workerStaleMs }: StudioFlywheelAgentServices, agentId: string, day: string): Promise<StudioFlywheelStatus> {
+  const now = Date.now()
+  const agent = await studioFlywheelAgentOf(agents, agentId, now)
   const { startedAt, endedAt } = new StudioCalendar(agent.timeZone).span(day, day)
   const { done, queued, running, failed } = (await jobs.counts(agentId, { since: startedAt, until: endedAt })).evaluate
-  return { ...scoringStateOf(agent), day, turnDayCounts: { completed: done, pending: queued, running, failed } }
+  return { ...scoringStateOf(agent, now, workerStaleMs), day, turnDayCounts: { completed: done, pending: queued, running, failed } }
 }
 
 /**
  * The routes.
- * @param services - the flywheel's store services and the agent catalog.
+ * @param services - the flywheel's store services, the agent catalog, and how old a scoring process's heartbeat may be.
  */
 export function studioFlywheelAgentRoutes(services: StudioFlywheelAgentServices): StudioApiRoute[] {
   return [

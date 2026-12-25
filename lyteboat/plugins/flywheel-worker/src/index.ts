@@ -15,8 +15,12 @@
  * beside the scans: they score turns and write the reports asked for, by the
  * scans or by anyone else. A scan or a job
  * that fails is logged and the work goes on. Disposing the plugin stops the
- * scans, aborts the running model calls, and writes nothing more, so the
- * leases of the jobs it held lapse. `ctx.flywheelWorker` answers which agents
+ * scans, aborts the running model calls, and writes no job's end, so the
+ * leases of the jobs it held lapse; its one last write ends its heartbeat on
+ * the agents it served, so a reader sees at once that nobody serves them. A
+ * process that is killed writes nothing, and its heartbeat goes stale. The
+ * worker has no time zone of its own: an agent's day and the purge's day are
+ * read in the time zones the store records. `ctx.flywheelWorker` answers which agents
  * the worker serves and with which model, and scores one turn on request,
  * outside the queue. Mounting the plugin starts nothing: the composition's
  * runner calls `start()`, so a one-off command mounts the same row and asks
@@ -44,7 +48,6 @@ import { FlywheelReportSchedule } from './report-schedule.ts'
 import { FlywheelRetentionPurge } from './retention-purge.ts'
 import { FlywheelServedAgents, type FlywheelServedAgent, type FlywheelWorkerServedAgent } from './served-agents.ts'
 import { FlywheelTurnDiscovery } from './turn-discovery.ts'
-import { FlywheelWorkerClock } from './worker-clock.ts'
 
 export type { FlywheelWorkerConfig } from './flywheel-worker-config.ts'
 export type { FlywheelWorkerServedAgent } from './served-agents.ts'
@@ -86,26 +89,27 @@ export class FlywheelWorkerService extends Service {
   /** The plugin's own context: a service method sees its caller's as `this.ctx`, and the standing work must end with this plugin, not with whoever started it. */
   private readonly ownContext: Context
   private started = false
+  /** The name leases and heartbeats carry for this process. */
+  private readonly workerId: string
   /** The model a caller named for every agent, over the configured one. */
   private givenModel: FlywheelJudgeModel | undefined
 
   /**
    * @param ctx - the host context: the catalog, the session index, the turn metrics, the store's services, and the judge.
    * @param flywheelWorkerConfig - the validated config.
-   * @throws when the config's time zone is not one the runtime knows, or its settings contradict each other.
+   * @throws when the config's settings contradict each other.
    */
   constructor(ctx: Context, private readonly flywheelWorkerConfig: FlywheelWorkerConfig) {
     super(ctx, 'flywheelWorker')
     assertFlywheelWorkerConfigCoherent(flywheelWorkerConfig)
     this.ownContext = ctx
-    // Leases and heartbeats name the process; the suffix tells two workers of one host apart after a pid is reused.
-    const workerId = `${hostname()}-${String(process.pid)}-${randomBytes(3).toString('hex')}`
+    // The suffix tells two workers of one host apart after a pid is reused.
+    this.workerId = `${hostname()}-${String(process.pid)}-${randomBytes(3).toString('hex')}`
     this.agents = new FlywheelServedAgents(ctx, () => this.givenModel ?? flywheelWorkerConfig.model)
-    this.discovery = new FlywheelTurnDiscovery(ctx, flywheelWorkerConfig, workerId)
-    const clock = new FlywheelWorkerClock(flywheelWorkerConfig.timeZone)
-    this.jobs = new FlywheelJobRunner(ctx, flywheelWorkerConfig, this.agents, new FlywheelReportJob(ctx, flywheelWorkerConfig, clock), workerId)
-    this.reportSchedule = new FlywheelReportSchedule(ctx, flywheelWorkerConfig, clock)
-    this.purge = new FlywheelRetentionPurge(ctx, flywheelWorkerConfig, clock)
+    this.discovery = new FlywheelTurnDiscovery(ctx, flywheelWorkerConfig, this.workerId)
+    this.jobs = new FlywheelJobRunner(ctx, flywheelWorkerConfig, this.agents, new FlywheelReportJob(ctx, flywheelWorkerConfig), this.workerId)
+    this.reportSchedule = new FlywheelReportSchedule(ctx, flywheelWorkerConfig)
+    this.purge = new FlywheelRetentionPurge(ctx, flywheelWorkerConfig)
   }
 
   /**
@@ -123,6 +127,7 @@ export class FlywheelWorkerService extends Service {
       return async () => {
         stopping.abort()
         await work
+        await this.endHeartbeat()
       }
     }, 'lyteboat flywheel worker: the standing work')
   }
@@ -177,6 +182,15 @@ export class FlywheelWorkerService extends Service {
       if (stored.length > 0) return stored
     }
     return await this.agents.builtCapabilities(agent.agentId) ?? []
+  }
+
+  /** Tell the store this process serves no agent any more; a failure leaves the heartbeat to go stale, as a killed process's does. */
+  private async endHeartbeat(): Promise<void> {
+    try {
+      await this.ownContext.flywheelStoreAgents.endHeartbeat(this.workerId, Date.now())
+    } catch (error: unknown) {
+      this.ownContext.logger.warn(`lyteboat flywheel worker: its heartbeat was not ended, so its agents read as served until the heartbeat is stale: ${error instanceof Error ? error.message : String(error)}`)
+    }
   }
 
   /** The scans, one after another, and the job slots beside them, until the signal aborts; it never rejects. */

@@ -33,6 +33,7 @@ import { flywheelInsightFunnelOf, flywheelInsightTotalsOf } from './insight-funn
 import { flywheelInsightPathsOf, flywheelInsightSessionDepthOf } from './insight-paths.ts'
 import { readFlywheelInsightPreviousPeriod } from './insight-previous-period.ts'
 import { flywheelInsightHandoffsOf, readFlywheelInsightRejections } from './insight-rejections.ts'
+import { flywheelInsightEntriesOf, flywheelInsightExitsOf } from './insight-session-ends.ts'
 import { flywheelInsightTransitionsOf } from './insight-transitions.ts'
 import { readFlywheelInsightTurns } from './insight-turn-rows.ts'
 import { sharedFlywheelDatabase } from './shared-flywheel-database.ts'
@@ -53,7 +54,7 @@ export interface FlywheelStoreInsight {
   alignment(query: FlywheelInsightQuery): Promise<FlywheelInsightAlignment>
   /**
    * @param query - the agent and the span.
-   * @returns the twenty most common paths of the span's sessions, the transitions between capabilities, and what sessions start and end with (the six most common starts).
+   * @returns the twenty most common paths of the span's sessions (one step per turn that has a primary capability), the transitions between capabilities, the six most common ways its sessions started, and how they ended.
    */
   paths(query: FlywheelInsightQuery): Promise<FlywheelInsightPaths>
   /**
@@ -75,7 +76,7 @@ export interface FlywheelStoreInsight {
   calendar(agentId: string, month: string): Promise<FlywheelInsightCalendarDay[]>
   /**
    * @param days - the span.
-   * @returns every agent with a judged turn in the span, by id, its turns by primary capability, and the users across them.
+   * @returns every agent the store knows that has a judged turn in the span, by id, its turns by primary capability, and the users across them.
    */
   fleetSummary(days: FlywheelDayRange): Promise<FlywheelInsightFleet>
   /**
@@ -134,9 +135,11 @@ export default class FlywheelStoreInsightService extends Service implements Flyw
       agentId: query.agentId,
       fromDay: query.fromDay,
       toDay: query.toDay,
-      ...flywheelInsightPathsOf(turns, capabilities),
+      paths: flywheelInsightPathsOf(turns, capabilities),
       transitions: flywheelInsightTransitionsOf(turns, capabilities),
       sessionDepth: flywheelInsightSessionDepthOf(turns),
+      entryDistribution: flywheelInsightEntriesOf(turns, capabilities),
+      exitDistribution: flywheelInsightExitsOf(turns),
     }
   }
 

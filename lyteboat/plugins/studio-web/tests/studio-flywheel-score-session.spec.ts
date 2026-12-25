@@ -17,34 +17,44 @@ const pagesOf = (total: number, pages: Record<number, StudioFlywheelTurnScore[]>
   return { offsets, readPage }
 }
 
+const wanted = (): boolean => false
+
 describe('a session\'s scores', () => {
   test('are read page after page until the total, and keyed by turn', async () => {
     const { offsets, readPage } = pagesOf(3, { 0: [turnScore(1), turnScore(2, { score: 1.5, verdict: 'bad' })], 2: [turnScore(5)] })
 
-    const scores = await readStudioFlywheelSessionScores(readPage)
+    const scores = await readStudioFlywheelSessionScores(readPage, wanted)
 
     expect(offsets).toEqual([0, 2])
-    expect([...scores.keys()]).toEqual([1, 2, 5])
-    expect(scores.get(2)?.verdict).toBe('bad')
-    expect(scores.get(3)).toBeUndefined()
+    expect([...scores?.keys() ?? []]).toEqual([1, 2, 5])
+    expect(scores?.get(2)?.verdict).toBe('bad')
+    expect(scores?.get(3)).toBeUndefined()
   })
 
   test('take one call when the session has no judged turn', async () => {
     const { offsets, readPage } = pagesOf(0, {})
 
-    expect((await readStudioFlywheelSessionScores(readPage)).size).toBe(0)
+    expect((await readStudioFlywheelSessionScores(readPage, wanted))?.size).toBe(0)
     expect(offsets).toEqual([0])
   })
 
   test('stop at a page that comes back empty before the total', async () => {
     const { offsets, readPage } = pagesOf(9, { 0: [turnScore(1)] })
 
-    expect([...(await readStudioFlywheelSessionScores(readPage)).keys()]).toEqual([1])
+    expect([...(await readStudioFlywheelSessionScores(readPage, wanted))?.keys() ?? []]).toEqual([1])
     expect(offsets).toEqual([0, 1])
   })
 
+  test('read no further page and answer nothing once they are no longer wanted', async () => {
+    const { offsets, readPage } = pagesOf(3, { 0: [turnScore(1)], 1: [turnScore(2)], 2: [turnScore(3)] })
+    const leftAfterFirstPage = (): boolean => offsets.length >= 1
+
+    expect(await readStudioFlywheelSessionScores(readPage, leftAfterFirstPage)).toBeNull()
+    expect(offsets).toEqual([0])
+  })
+
   test('fail as the page that failed', async () => {
-    await expect(readStudioFlywheelSessionScores(() => Promise.reject(new Error('not_found')))).rejects.toThrow('not_found')
+    await expect(readStudioFlywheelSessionScores(() => Promise.reject(new Error('not_found')), wanted)).rejects.toThrow('not_found')
   })
 })
 
@@ -53,21 +63,16 @@ describe('the score a timeline row carries', () => {
   const at = { seq: 1, time: 0 }
   const question = (turn: number, imported = false): StudioTimelineItem => ({ kind: 'user', ...at, turn, text: 'hi', imported })
 
-  test('is its turn\'s on the question, the answers, and the tool calls', () => {
-    const rows: StudioTimelineItem[] = [
-      question(2),
-      { kind: 'assistant', ...at, turn: 2, text: 'ok', answeredByAdmission: false, imported: false },
-      { kind: 'tool', ...at, turn: 2, callId: 'c', name: 'lookup', arguments: {}, isError: false, cards: [], pruned: false },
-    ]
-
-    expect(rows.map(row => studioFlywheelScoreOfRow(scores, row)?.turn)).toEqual([2, 2, 2])
+  test('is its turn\'s on the question that opened the turn', () => {
+    expect(studioFlywheelScoreOfRow(scores, question(2))?.turn).toBe(2)
   })
 
-  test('is none on a turn without a score, on imported history, and on the rows that only mark something', () => {
+  test('is none on a turn without a score, on imported history, and on every row but the question', () => {
     const rows: StudioTimelineItem[] = [
       question(1),
       question(2, true),
-      { kind: 'assistant', ...at, turn: 2, text: 'earlier', answeredByAdmission: false, imported: true },
+      { kind: 'assistant', ...at, turn: 2, text: 'ok', answeredByAdmission: false, imported: false },
+      { kind: 'tool', ...at, turn: 2, callId: 'c', name: 'lookup', arguments: {}, isError: false, cards: [], pruned: false },
       { kind: 'skill', ...at, turn: 2, skill: 'refund' },
       { kind: 'aux', ...at, turn: 2, purpose: 'router', durationMs: 5 },
       { kind: 'compaction', ...at, turn: 2, replaced: 4 },
@@ -81,7 +86,7 @@ describe('the score a timeline row carries', () => {
 describe('a score\'s badge', () => {
   test('writes the score with one decimal in the verdict\'s tone, and lists the dimensions and the summary in its tooltip', () => {
     expect(studioFlywheelScoreBadgeText(turnScore(1, { score: 4.25, summary: '答对了，引用了订单。' }))).toEqual({
-      text: '自动 4.3',
+      score: '4.3',
       tone: 'ok',
       title: '自动评分：任务解决 4/5 · 结果忠实 4/5 · 技能匹配 5/5\n答对了，引用了订单。',
     })
@@ -95,7 +100,7 @@ describe('a score\'s badge', () => {
 
   test('shows a dash without a score and one tooltip line without a summary', () => {
     expect(studioFlywheelScoreBadgeText(turnScore(1, { score: null, verdict: 'uncertain', dimensionScores: {} }))).toEqual({
-      text: '自动 —',
+      score: '—',
       tone: 'idle',
       title: '自动评分：任务解决 — · 结果忠实 — · 技能匹配 —',
     })

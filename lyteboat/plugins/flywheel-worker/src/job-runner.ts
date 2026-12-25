@@ -196,8 +196,8 @@ export class FlywheelJobRunner {
     if (agent?.model === undefined) return this.putBack(attempt, { delayMs: scanIntervalMs, errorCode: 'agent_not_served', countsAsAttempt: false })
     const outcome = await this.reports.write(target, agent.model, attempt.signal)
     if (outcome.kind === 'written') {
-      const { markdown, references, coverage, usedTokens } = outcome
-      return this.endReport(attempt, { status: 'completed', markdown, references, coverage, usedTokens })
+      const { markdown, references, coverage, stamp, usedTokens } = outcome
+      return this.endReport(attempt, { status: 'completed', markdown, references, coverage, stamp, usedTokens })
     }
     const { failure } = outcome
     if (failure.code === 'aborted') return this.settleLostAttempt(attempt, failure.usedTokens)

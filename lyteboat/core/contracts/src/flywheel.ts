@@ -762,7 +762,7 @@ export type FlywheelInsightAlignment = FlywheelDayRange & {
   previousPeriod: FlywheelInsightPreviousPeriod | null
 }
 
-/** One step of a path: the capability, and the scores of the turns at that step. */
+/** One step of a path: the primary capability of one turn, and the scores of the turns the path's sessions have at that step. */
 export type FlywheelInsightPathNode = {
   /** From 1. */
   step: number
@@ -773,7 +773,12 @@ export type FlywheelInsightPathNode = {
   contextLossCount: number
 }
 
-/** The capabilities a session's turns went through, in order, and how many sessions went the same way. */
+/**
+ * The primary capabilities of a session's turns, in turn order, and how many
+ * sessions went the same way. Each turn that has a primary capability is one
+ * step, so a capability used twice in a row is two steps; a turn without one
+ * is no step.
+ */
 export type FlywheelInsightPath = {
   /** The capability ids joined, which names the path. */
   pathKey: string
@@ -783,12 +788,49 @@ export type FlywheelInsightPath = {
   nodes: FlywheelInsightPathNode[]
 }
 
-/** One capability's share of a distribution. */
-export type FlywheelInsightShare = {
-  capabilityId: string
-  name: string
+/**
+ * What sessions started with: each session is placed by its first judged turn
+ * of the span, under the first of these that holds. The turn was turned away
+ * and no judge found that wrong (`rejected`); its primary capability is a
+ * built one (`capability`); it is a new demand (`new_demand`); anything else
+ * (`other`).
+ */
+export type FlywheelInsightEntryShare =
+  | { kind: 'capability'; capabilityId: string; name: string; count: number; /** `count` over the span's sessions. */ share: number }
+  | { kind: 'rejected' | 'new_demand' | 'other'; count: number; share: number }
+
+/**
+ * How a session ended, read from its last judged turn of the span; the first
+ * that holds, in this order. Turned away at the session's first turn
+ * (`first_turn_rejected`) or at a later one (`rejected`), unless a judge found
+ * that wrong; wrongly refused (`false_rejection`); crossed a boundary
+ * (`boundary_violation`); failed to run (`run_error`); asked for
+ * clarification and no judged turn followed (`clarification_unanswered`); no
+ * score that counts (`unscored`); then by score: at or above
+ * {@link FLYWHEEL_GOOD_MIN_SCORE} (`high_score`), below
+ * {@link FLYWHEEL_LOW_SCORE_BELOW} (`low_score`), between them (`fair_score`).
+ */
+export const FLYWHEEL_SESSION_ENDINGS = [
+  'first_turn_rejected',
+  'rejected',
+  'false_rejection',
+  'boundary_violation',
+  'run_error',
+  'clarification_unanswered',
+  'unscored',
+  'high_score',
+  'fair_score',
+  'low_score',
+] as const
+
+/** One of {@link FLYWHEEL_SESSION_ENDINGS}. */
+export type FlywheelSessionEnding = typeof FLYWHEEL_SESSION_ENDINGS[number]
+
+/** The sessions of a span that ended one way. */
+export type FlywheelInsightExitShare = {
+  ending: FlywheelSessionEnding
   count: number
-  /** `count` over the distribution's total. */
+  /** `count` over the span's sessions. */
   share: number
 }
 
@@ -799,9 +841,10 @@ export type FlywheelInsightPaths = FlywheelDayRange & {
   paths: FlywheelInsightPath[]
   transitions: FlywheelInsightTransition[]
   sessionDepth: FlywheelInsightSessionDepth
-  /** The capabilities sessions started with, and the ones they ended with. */
-  entryDistribution: FlywheelInsightShare[]
-  exitDistribution: FlywheelInsightShare[]
+  /** What sessions started with, the six kinds with the most sessions; every session of the span is placed, the six listed or not. */
+  entryDistribution: FlywheelInsightEntryShare[]
+  /** How sessions ended, most sessions first; every session of the span is in one. */
+  exitDistribution: FlywheelInsightExitShare[]
 }
 
 /** One agent's new demands over a span of days, and what a demand can be merged into. */
@@ -879,6 +922,14 @@ export type FlywheelDailyReportCoverage = {
   unfinishedTurns: number
 }
 
+/** What wrote a daily report. */
+export type FlywheelDailyReportStamp = {
+  /** `provider/model`; absent when no model was called: the day held no judged turn. */
+  model?: string
+  /** The version of the report prompt, which also covers the report written without a model. */
+  promptVersion: string
+}
+
 /**
  * One attempt at one agent's report of one day. Revisions count from 1; a
  * failed attempt keeps its revision, and the next attempt takes the next.
@@ -889,14 +940,18 @@ export type FlywheelDailyReport = {
   day: string
   revision: number
   status: FlywheelDailyReportStatus
-  /** Why a failed attempt failed, for a person. */
+  /** Why a failed attempt failed, for a person; absent once its retention ran out. */
   error?: string
-  /** The report's text; present on a completed attempt until its retention ran out. */
+  /** The code a failed attempt's job ended with; absent when the job's row was gone before the attempt was read as given up. */
+  errorCode?: string
+  /** The report's text; present on a completed attempt until its retention ran out. A report the model stopped writing at its output limit ends with a line that says so. */
   markdown?: string
   /** The quotes the text cites; empty until completed and after retention. */
   references: FlywheelDailyReportReference[]
   /** Present once completed. */
   coverage?: FlywheelDailyReportCoverage
+  /** Present once completed. */
+  stamp?: FlywheelDailyReportStamp
   createdAt: number
   /** When the attempt ended. */
   generatedAt?: number
@@ -941,6 +996,7 @@ export type FlywheelDailyReportWriting = {
   markdown: string
   /** The marks of the samples the text cites, each once, in the order first cited; a mark the material does not hold is never among them. */
   citedRefs: string[]
+  stamp: FlywheelDailyReportStamp
   modelCalls: number
   usedTokens: number
 }

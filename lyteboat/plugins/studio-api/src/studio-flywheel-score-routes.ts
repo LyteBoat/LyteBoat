@@ -1,7 +1,8 @@
 /**
  * The scores the Studio's other pages show, for any signed-in role:
  * `flywheel/fleet-summary` (every agent's judged turns over a span of the
- * Studio's days, for the overview; reused for 30 seconds) and
+ * Studio's days, for the overview; reused for 30 seconds, and never across a
+ * demand merge) and
  * `flywheel/agents/:id/sessions/:sid/evaluations` (one session's judged
  * turns, for the session page).
  * @module @lyteboat/studio-api/studio-flywheel-score-routes
@@ -15,7 +16,7 @@ import { studioFlywheelAgentOf, studioFlywheelDayRangeOf } from './studio-flywhe
 import type { StudioFlywheelServices } from './studio-flywheel-services.ts'
 import { STUDIO_FIGURES_REUSE_MS, StudioReusedAnswers } from './studio-reused-answers.ts'
 
-type StudioFlywheelScoreServices = Pick<StudioFlywheelServices, 'store' | 'insight' | 'agents'>
+type StudioFlywheelScoreServices = Pick<StudioFlywheelServices, 'store' | 'insight' | 'agents' | 'merges'>
 
 async function flywheelFleetSummary({ agents, insight }: StudioFlywheelScoreServices, days: FlywheelDayRange): Promise<StudioFlywheelFleetSummary> {
   const fleet = await insight.fleetSummary(days)
@@ -52,7 +53,7 @@ async function flywheelSessionScores({ agents, store }: StudioFlywheelScoreServi
 
 /**
  * The routes.
- * @param services - the flywheel's store services.
+ * @param services - the flywheel's store services, and the demand merges made so far.
  */
 export function studioFlywheelScoreRoutes(services: StudioFlywheelScoreServices): StudioApiRoute[] {
   const fleets = new StudioReusedAnswers<StudioFlywheelFleetSummary>(STUDIO_FIGURES_REUSE_MS)
@@ -61,7 +62,7 @@ export function studioFlywheelScoreRoutes(services: StudioFlywheelScoreServices)
       method: 'GET', path: 'flywheel/fleet-summary', access: 'viewer',
       handle: (call) => {
         const days = studioFlywheelDayRangeOf(call.query)
-        return fleets.get(`${days.fromDay} ${days.toDay}`, () => flywheelFleetSummary(services, days))
+        return fleets.get(`${days.fromDay} ${days.toDay} ${String(services.merges.total())}`, () => flywheelFleetSummary(services, days))
       },
     },
     {

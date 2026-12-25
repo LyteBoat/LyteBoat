@@ -1,7 +1,10 @@
 /**
- * The worker's local clock: the day and the time of day of a moment in the
- * worker's time zone, the day before a day, and the instants a day covers
- * there. The daily purge and the daily reports are due by it.
+ * The clock the worker reads a time zone by: the day and the time of day of
+ * a moment there, the day before a day, and the instants a day covers. The
+ * worker configures no time zone of its own. A daily report is due by the
+ * clock of its agent's time zone and the daily purge by the clock of the
+ * database's, both as the flywheel store records them, so the worker's days
+ * are the days the evaluations are filed under.
  * @module @lyteboat/flywheel-worker/worker-clock
  */
 
@@ -21,19 +24,15 @@ export function minutesOfTimeOfDay(timeOfDay: string): number {
 }
 
 /** The clock of one time zone. */
-export class FlywheelWorkerClock {
+class FlywheelWorkerClock {
   private readonly localClock: Intl.DateTimeFormat
 
-  /**
-   * @param timeZone - an IANA time zone.
-   * @throws when the time zone is not one the runtime knows.
-   */
   constructor(timeZone: string) {
     try {
       this.localClock = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
     } catch {
       // Intl rejects only the time zone here; every other option is a literal.
-      throw new Error(`lyteboat flywheel worker: timeZone ${JSON.stringify(timeZone)} is not an IANA time zone`)
+      throw new Error(`lyteboat flywheel worker: the time zone ${JSON.stringify(timeZone)} the flywheel store records is not an IANA time zone`)
     }
   }
 
@@ -77,4 +76,20 @@ export class FlywheelWorkerClock {
     }
     return reached
   }
+}
+
+const clocks = new Map<string, FlywheelWorkerClock>()
+
+/**
+ * @param timeZone - an IANA time zone, as the flywheel store records it.
+ * @returns the clock of that time zone.
+ * @throws when the time zone is not one the runtime knows.
+ */
+export function flywheelWorkerClockOf(timeZone: string): FlywheelWorkerClock {
+  let clock = clocks.get(timeZone)
+  if (clock === undefined) {
+    clock = new FlywheelWorkerClock(timeZone)
+    clocks.set(timeZone, clock)
+  }
+  return clock
 }

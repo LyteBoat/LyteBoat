@@ -47,11 +47,11 @@ function StudioEvalsFirstAgent() {
   return <div className="evals-empty"><strong>暂无智能体</strong></div>
 }
 
-/** The flywheel's pages: nothing until the shell has read whether the Studio shows the flywheel, and the overview when it does not. */
+/** The flywheel's pages: nothing until the shell has read whether the Studio shows the flywheel, and the overview when it does not or that could not be read. */
 function StudioFlywheelRoute() {
-  const { flywheel } = useStudioShell()
-  if (flywheel === null) return null
-  if (!flywheel.available) return <Navigate replace to="/" />
+  const { flywheelShown } = useStudioShell()
+  if (flywheelShown === null) return null
+  if (!flywheelShown) return <Navigate replace to="/" />
   return <Outlet />
 }
 

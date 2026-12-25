@@ -56,6 +56,7 @@ import { studioEvalRoutes } from './studio-eval-routes.ts'
 import { studioFlywheelAgentRoutes } from './studio-flywheel-agent-routes.ts'
 import { gatedStudioFlywheelRoutes, studioFlywheelGateRoutes } from './studio-flywheel-gate.ts'
 import { studioFlywheelInsightRoutes } from './studio-flywheel-insight-routes.ts'
+import { StudioFlywheelMergeCounts } from './studio-flywheel-merge-counts.ts'
 import { studioFlywheelReportRoutes } from './studio-flywheel-report-routes.ts'
 import { studioFlywheelScoreRoutes } from './studio-flywheel-score-routes.ts'
 import type { StudioFlywheelServices } from './studio-flywheel-services.ts'
@@ -181,6 +182,7 @@ export default class StudioApiRoutes {
         metrics: ctx.turnMetricsReader,
         calendar,
         audit,
+        merges: new StudioFlywheelMergeCounts(),
         workerStaleMs: studioApiConfig.flywheelWorkerStaleMs ?? STUDIO_DEFAULT_FLYWHEEL_WORKER_STALE_MS,
         warn: message => ctx.logger.warn(message),
       }

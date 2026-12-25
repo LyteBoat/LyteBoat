@@ -72,6 +72,14 @@ test('the flow chart keeps the six busiest nodes of a column, and drops the edge
   expect(layout.height).toBe(28 + 5 * 56 + 44 + 8)
 })
 
+test('a capability used twice in a row is a node at each step, with an edge between them that takes no tone from a switch', () => {
+  const layout = studioInsightFlowLayout([pathOf(3, [nodeOf(1, 'a'), nodeOf(2, 'a', 2, 1), nodeOf(3, 'b')])], [transitionOf('a', 'b', 0.9)])
+
+  expect(layout.nodes.map(node => [node.key, node.sessions, node.mean])).toEqual([['0:a', 3, 4], ['1:a', 3, 2], ['2:b', 3, 4]])
+  expect(layout.edges.map(edge => [edge.key, edge.sessions, edge.tone])).toEqual([['0:a->1:a', 3, 'loss'], ['1:a->2:b', 3, 'gain']])
+  expect(studioInsightFlowLayout([pathOf(1, [nodeOf(1, 'a'), nodeOf(2, 'a')])], [transitionOf('a', 'b', 0.9)]).edges.map(edge => edge.tone)).toEqual(['neutral'])
+})
+
 test('the same capability at two steps is two nodes', () => {
   const layout = studioInsightFlowLayout([pathOf(2, [nodeOf(1, 'a'), nodeOf(2, 'b'), nodeOf(3, 'a')])], [])
 

@@ -1,7 +1,8 @@
 /**
  * The daily report's prompt text, as versioned constants: the system prompt
- * of the one call that writes a report, and the fixed report of a day without
- * a judged turn. The system prompt holds only what the framework wrote; the
+ * of the one call that writes a report, the fixed report of a day without a
+ * judged turn, and the line that closes a report the model did not finish.
+ * The system prompt holds only what the framework wrote; the
  * day's statistics and sample turns, which stem from users' words, go in the
  * user message, as data. The text is Chinese, the language of the judged
  * conversations, and names no business domain.
@@ -18,6 +19,9 @@ export const FLYWHEEL_REPORT_PROMPT_VERSION = '1'
 
 /** What a number the material does not have reads as. */
 export const FLYWHEEL_REPORT_UNKNOWN = '未知'
+
+/** The last line of a report the model stopped writing at its output limit: the text before it is kept, and a reader must see that it is not whole. */
+export const FLYWHEEL_REPORT_CUT_OFF_NOTICE = '（正文在输出上限处中断，以上内容不完整。）'
 
 /** The system prompt of the call that writes a daily report. */
 export const FLYWHEEL_REPORT_SYSTEM = `根据用户消息里的材料，写一份 Agent 当日业务洞察日报的正文。材料由程序统计得出，依次是覆盖情况、总体、漏斗、能力分布、未受理、转出、新需求、能力切换和抽样轮次。页面已经显示日报的标题和日期，正文不写标题行，从第一节写起。

@@ -156,7 +156,11 @@ describe('flywheel/paths and flywheel/demands', () => {
 
     expect(paths).toEqual({ status: 200, body: JSON.parse(JSON.stringify(await ctx.flywheelStoreInsight.paths(query))) })
     expect(demands).toEqual({ status: 200, body: JSON.parse(JSON.stringify(await ctx.flywheelStoreInsight.demands(query))) })
-    expect(paths.body.paths.length).toBeGreaterThan(0)
+    expect(paths.body).toMatchObject({
+      paths: [{ label: 'Order lookup → Refunds', sessionCount: 1 }],
+      entryDistribution: [{ kind: 'capability', name: 'Order lookup', count: 1, share: 1 }],
+      exitDistribution: [{ ending: 'high_score', count: 1, share: 1 }],
+    })
     expect(demands.body).toMatchObject({ totalNewDemandTurns: 1, demands: [{ name: 'Change address', turnCount: 1 }] })
   })
 

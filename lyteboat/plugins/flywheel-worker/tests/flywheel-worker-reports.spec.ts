@@ -69,6 +69,7 @@ describe('the flywheel worker\'s daily reports', () => {
         agentId: 'desk', day: ASKED_DAY, revision: 1, status: 'completed', markdown: REPORT_TEXT,
         references: [{ agentId: 'desk', sessionId: 's-1', turn: 1, ref: 'Q1', evaluationId: evaluation?.evaluationId, evaluationRevision: 1 }],
         coverage: { requestCount: 1, evaluatedTurns: 1, scoredTurns: 1, unfinishedTurns: 0 },
+        stamp: { model: 'judge/judge-1', promptVersion: '1' },
         createdAt: expect.any(Number) as number, generatedAt: expect.any(Number) as number,
       },
       outdated: false,
@@ -108,6 +109,61 @@ describe('the flywheel worker\'s daily reports', () => {
     expect(beforeTheDeadline.latestRevision).toBe(0)
     expect((await fixture.reportOf(ASKED_DAY)).report).toMatchObject({ status: 'completed', coverage: { requestCount: 2, evaluatedTurns: 1, scoredTurns: 1, unfinishedTurns: 1 } })
     expect((await fixture.jobs()).filter(job => job.target.kind === 'evaluate').map(job => job.status)).toEqual(['done', 'queued'])
+  })
+
+  it('does not wait for the scoring of today\'s turns, and counts none of it as yesterday\'s unfinished turns', async () => {
+    // The second turn is asked after midnight; its judging fails and waits three days, so its job stays queued.
+    const fixture = await workerWithJudgedTurn([down, textResponse(REPORT_TEXT)], { retryBaseMs: 3 * DAY, retryMaxMs: 3 * DAY })
+    await scannedAt(fixture, nextDayAt('00:01:00'))
+    await fixture.ask('s-2', 'How long do returns take?')
+    await vi.waitFor(async () => { expect((await fixture.jobs()).map(job => [job.status, job.errorCode])).toEqual([['done', undefined], ['queued', 'provider_error']]) })
+
+    vi.setSystemTime(nextDayAt('00:05:00'))
+
+    await vi.waitFor(async () => { expect((await fixture.reportOf(ASKED_DAY)).report).toBeDefined() })
+    expect((await fixture.reportOf(ASKED_DAY)).report).toMatchObject({ status: 'completed', coverage: { requestCount: 1, evaluatedTurns: 1, scoredTurns: 1, unfinishedTurns: 0 } })
+    expect((await fixture.jobs()).filter(job => job.target.kind === 'evaluate').map(job => job.status)).toEqual(['done', 'queued'])
+  })
+
+  it('counts only the day\'s own unfinished turns in a report asked for while later turns wait too', async () => {
+    useMovableClock(MORNING_OF_ASKED_DAY)
+    const answers = [textResponse('It ships on Monday.'), textResponse('Returns take five days.'), textResponse('It left the warehouse.')]
+    // Both later turns fail their judging and wait three days: one was asked on the day, one the day after.
+    const fixture = await workerFixture({ agents: answers, judge: [judgeAnswer('order-status'), down, down, textResponse(REPORT_TEXT)] }, ['desk'])
+    await fixture.startWorker({ model: JUDGE_MODEL, retryBaseMs: 3 * DAY, retryMaxMs: 3 * DAY })
+    const evaluateJobs = async (): Promise<unknown[]> => (await fixture.jobs()).filter(job => job.target.kind === 'evaluate').map(job => [job.status, job.errorCode])
+    await fixture.ask('s-1', 'When does order 17 ship?')
+    await vi.waitFor(async () => { expect(await evaluateJobs()).toEqual([['done', undefined]]) })
+    await fixture.ask('s-2', 'How long do returns take?')
+    await vi.waitFor(async () => { expect(await evaluateJobs()).toEqual([['done', undefined], ['queued', 'provider_error']]) })
+    await scannedAt(fixture, nextDayAt('00:01:00'))
+    await fixture.ask('s-3', 'Where is order 18?')
+    await vi.waitFor(async () => { expect(await evaluateJobs()).toEqual([['done', undefined], ['queued', 'provider_error'], ['queued', 'provider_error']]) })
+
+    await fixture.ctx.flywheelStoreReports.begin({ agentId: 'desk', day: ASKED_DAY, expectedRevision: 0, now: Date.now() })
+
+    await vi.waitFor(async () => { expect((await fixture.reportOf(ASKED_DAY)).report).toBeDefined() })
+    expect((await fixture.reportOf(ASKED_DAY)).report?.coverage).toEqual({ requestCount: 2, evaluatedTurns: 1, scoredTurns: 1, unfinishedTurns: 1 })
+  })
+
+  it('cuts yesterday, and the day its requests are counted over, in the time zone the store records for the agent', async () => {
+    // 01:00 on 1 March in Shanghai is 22:30 on 28 February in Kolkata: a request of the day before there.
+    useMovableClock(Date.parse('2026-03-01T01:00:00+08:00'))
+    const fixture = await workerFixture({ agents: [textResponse('It ships on Monday.')], judge: [judgeAnswer('order-status'), textResponse(REPORT_TEXT)] }, ['desk'], 'Asia/Kolkata')
+    fixture.recordMetric('s-early', 1)
+    vi.setSystemTime(MORNING_OF_ASKED_DAY)
+    await fixture.startWorker({ model: JUDGE_MODEL })
+    await fixture.ask('s-1', 'When does order 17 ship?')
+    await vi.waitFor(async () => { expect((await fixture.jobs()).map(job => job.status)).toEqual(['done']) })
+
+    // 00:10 on 2 March in Shanghai is 21:40 on 1 March in Kolkata: the day has not ended there.
+    await scannedAt(fixture, nextDayAt('00:10:00'))
+    const beforeTheDayEnded = await fixture.reportOf(ASKED_DAY)
+    vi.setSystemTime(Date.parse('2026-03-02T00:05:00+05:30'))
+
+    await vi.waitFor(async () => { expect((await fixture.reportOf(ASKED_DAY)).report).toBeDefined() })
+    expect(beforeTheDayEnded.latestRevision).toBe(0)
+    expect((await fixture.reportOf(ASKED_DAY)).report?.coverage).toEqual({ requestCount: 1, evaluatedTurns: 1, scoredTurns: 1, unfinishedTurns: 0 })
   })
 
   it('asks for no report of a day without a judged turn, and makes up no day before yesterday', async () => {

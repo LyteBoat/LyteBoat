@@ -37,6 +37,25 @@ describe('flywheel/fleet-summary', () => {
     expect(answer.body.agents[0]?.skills).toMatchObject([{ skill: 'orders', name: 'Order lookup', turnCount: 2 }])
   })
 
+  it('gives the same answer again within the reuse window when a turn was judged meanwhile, and a new one after a demand merge', async () => {
+    const { ctx, get, post } = await studioFlywheelFixture()
+    await syncFlywheelAgent(ctx)
+    await recordJudgedTurns(ctx, [judgedTurn(1, { newDemand: { label: 'Change address', goal: 'Change where an order ships.' } })])
+    const candidate = (await ctx.flywheelStoreAgents.capabilities('alpha')).find(capability => capability.kind === 'candidate')
+    const path = `flywheel/fleet-summary?${ONE_DAY}`
+    const first = await get<StudioFlywheelFleetSummary>(path)
+    await recordJudgedTurns(ctx, [judgedTurn(2)])
+
+    const reused = await get<StudioFlywheelFleetSummary>(path)
+    const merge = await post('flywheel/demands/merge', { agentId: 'alpha', sourceCapabilityId: candidate?.capabilityId, targetCapabilityId: 'skill-orders' })
+    const afterMerge = await get<StudioFlywheelFleetSummary>(path)
+
+    expect(first.body.agents[0]).toMatchObject({ turnCount: 1, newDemandCount: 1 })
+    expect(reused.body).toEqual(first.body)
+    expect(merge.status).toBe(200)
+    expect(afterMerge.body.agents[0]).toMatchObject({ turnCount: 2 })
+  })
+
   it('lists no agent and no user when the store knows none', async () => {
     const { get } = await studioFlywheelFixture()
 

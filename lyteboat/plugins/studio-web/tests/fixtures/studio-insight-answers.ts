@@ -68,7 +68,7 @@ export function studioInsightAlignmentFixture(overrides: Partial<StudioFlywheelA
   }
 }
 
-/** An agent that is scored, ready, and has nothing queued on the day. */
+/** An agent that is scored, ready, served by a scoring process, and has nothing queued on the day. */
 export function studioInsightStatusFixture(overrides: Partial<StudioFlywheelStatus> = {}): StudioFlywheelStatus {
-  return { evaluationEnabled: true, ready: true, monitoringPaused: false, day: '2026-12-14', turnDayCounts: { completed: 40, pending: 0, running: 0, failed: 0 }, ...overrides }
+  return { evaluationEnabled: true, ready: true, served: true, monitoringPaused: false, day: '2026-12-14', turnDayCounts: { completed: 40, pending: 0, running: 0, failed: 0 }, ...overrides }
 }

@@ -17,14 +17,14 @@ const NO_SCORES: StudioFlywheelScoresByTurn = new Map()
  * which is never asked.
  */
 export function useStudioFlywheelSessionScores(agentId: string, sessionId: string): StudioFlywheelScoresByTurn {
-  const shown = useStudioShell().flywheel?.available === true
+  const shown = useStudioShell().flywheelShown === true
   const [read, setRead] = useState<{ agentId: string; sessionId: string; scores: StudioFlywheelScoresByTurn } | null>(null)
 
   useEffect(() => {
     if (!shown) return undefined
     let cancelled = false
-    void readStudioFlywheelSessionScores(offset => studioApi.flywheelSessionScores(agentId, sessionId, offset)).then(
-      (scores) => { if (!cancelled) setRead({ agentId, sessionId, scores }) },
+    void readStudioFlywheelSessionScores(offset => studioApi.flywheelSessionScores(agentId, sessionId, offset), () => cancelled).then(
+      (scores) => { if (scores !== null) setRead({ agentId, sessionId, scores }) },
       // Scores that cannot be read leave the session as it is without them; the page has no error to show for it.
       () => undefined,
     )

@@ -119,7 +119,9 @@ export interface FlywheelJobsTable {
 /**
  * One attempt at one agent's report of one day. `markdown` and `quotes` (the
  * JSON list of the turns the text cites) are null until the attempt completes
- * and again once their retention ran out; `coverage` is JSON and stays.
+ * and again once their retention ran out, as a failed attempt's `error` is;
+ * `coverage` is JSON and stays, with the model and the report prompt's
+ * version that wrote the text (`model` is null for a text no model wrote).
  */
 export interface FlywheelDailyReportsTable {
   agent_id: string
@@ -127,9 +129,12 @@ export interface FlywheelDailyReportsTable {
   revision: number
   status: string
   error: string | null
+  error_code: string | null
   markdown: string | null
   quotes: string | null
   coverage: string | null
+  model: string | null
+  prompt_version: string | null
   created_at: number
   generated_at: number | null
 }

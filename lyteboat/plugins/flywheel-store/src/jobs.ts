@@ -62,6 +62,8 @@ export interface FlywheelJobQuery {
   kinds?: FlywheelJobKind[]
   statuses?: FlywheelJobStatus[]
   errorCode?: string
+  /** Only the jobs queued at or after this time (epoch ms). */
+  createdSince?: number
   limit: number
   offset?: number
 }
@@ -252,6 +254,7 @@ export default class FlywheelStoreJobsService extends Service implements Flywhee
     if (query.kinds !== undefined) matching = matching.where('kind', 'in', query.kinds)
     if (query.statuses !== undefined) matching = matching.where('status', 'in', query.statuses)
     if (query.errorCode !== undefined) matching = matching.where('error_code', '=', query.errorCode)
+    if (query.createdSince !== undefined) matching = matching.where('created_at', '>=', query.createdSince)
     const { total } = await matching.select(({ fn }) => fn.countAll<number>().as('total')).executeTakeFirstOrThrow()
     const rows = await matching.selectAll().orderBy('created_at', 'desc').orderBy('id', 'desc').limit(query.limit).offset(query.offset ?? 0).execute()
     return { jobs: rows.map(flywheelJobOf), total: Number(total) }

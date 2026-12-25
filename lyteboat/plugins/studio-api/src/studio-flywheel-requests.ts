@@ -12,8 +12,7 @@ import type { LyteboatTurnMetric } from '@lyteboat/contracts'
 import type { FlywheelAgentState, FlywheelDayRange } from '@lyteboat/contracts/flywheel'
 import type { StudioFlywheelToolHeat } from '@lyteboat/contracts/studio-flywheel'
 import type { TurnMetricsReaderService } from '@lyteboat/turn-metrics/reader'
-import { StudioCalendar } from './studio-calendar.ts'
-import { studioFlywheelDayNames } from './studio-flywheel-query.ts'
+import { StudioCalendar, studioDayNames } from './studio-calendar.ts'
 
 /** dsh's tool that loads a skill: a step of routing, not a call the agent's work made. */
 const SKILL_LOAD_TOOL = 'skill'
@@ -48,7 +47,7 @@ export async function studioFlywheelTurnsOf(source: StudioFlywheelMetricsSource,
  * @returns how many of the turns started on each day of the span that has one.
  */
 export function studioFlywheelRequestsByDay(turns: readonly LyteboatTurnMetric[], agent: FlywheelAgentState, days: FlywheelDayRange): Map<string, number> {
-  const names = studioFlywheelDayNames(days)
+  const names = studioDayNames(days.fromDay, days.toDay)
   const spans = new StudioCalendar(agent.timeZone).days(days.fromDay, days.toDay)
   const counts = new Map<string, number>()
   for (const turn of turns) {

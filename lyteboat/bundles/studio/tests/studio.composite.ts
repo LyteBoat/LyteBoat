@@ -628,8 +628,8 @@ describe('the flywheel\'s database a scoring process made, read by lyteboat stud
       status: 200,
       body: {
         agents: [
-          { agentId: 'helper', name: 'Helper', evaluationEnabled: true, ready: true, monitoringPaused: false },
-          { agentId: 'retired', name: 'retired', evaluationEnabled: true, ready: false, notReadyReason: 'the agent declares no model', monitoringPaused: false },
+          { agentId: 'helper', name: 'Helper', evaluationEnabled: true, ready: true, served: false, monitoringPaused: false },
+          { agentId: 'retired', name: 'retired', evaluationEnabled: true, ready: false, notReadyReason: 'the agent declares no model', served: false, monitoringPaused: false },
         ],
       },
     })

@@ -69,14 +69,15 @@ export function StudioInsightPathFlow({ layout }: { layout: StudioInsightFlowLay
       {layout.edges.map((edge) => {
         const { x1, y1, x2, y2, mx } = flowEdgeCurve(edge)
         return (
-          <path
-            d={`M${String(x1)} ${String(y1)} C${String(mx)} ${String(y1)},${String(mx)} ${String(y2)},${String(x2)} ${String(y2)}`}
-            fill="none"
-            key={edge.key}
-            stroke={EDGE_STROKES[edge.tone]}
-            strokeOpacity={edge.tone === 'neutral' ? 0.55 : 1}
-            strokeWidth={2 + (4 * edge.sessions) / maxSessions}
-          />
+          <g key={edge.key}>
+            <path
+              d={`M${String(x1)} ${String(y1)} C${String(mx)} ${String(y1)},${String(mx)} ${String(y2)},${String(x2)} ${String(y2)}`}
+              fill="none"
+              stroke={EDGE_STROKES[edge.tone]}
+              strokeOpacity={edge.tone === 'neutral' ? 0.55 : 1}
+              strokeWidth={2 + (4 * edge.sessions) / maxSessions}
+            />
+          </g>
         )
       })}
       {layout.edges.filter(edge => edge.tone === 'loss').map((edge) => {

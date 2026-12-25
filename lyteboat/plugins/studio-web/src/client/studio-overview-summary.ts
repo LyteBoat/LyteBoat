@@ -57,7 +57,7 @@ async function readStudioOverviewFleet(range: StudioDayRange, agents: readonly S
  * first visit each part shows as it arrives. When other days are chosen the
  * old figures stay until all the new ones are in, so the page neither blinks
  * nor mixes two periods.
- * @param ready - whether the agents are read; the evals' note names one of them.
+ * @param ready - whether the agents are read (the evals' note names one of them) and whether the Studio shows the flywheel is known.
  * @param scored - whether the Studio shows the flywheel; its endpoint is called only then.
  */
 export function useStudioOverviewSummary({ agents, ready, scored, range: { fromDay, toDay } }: {

@@ -11,8 +11,8 @@ import { StudioSessionDetailLine } from './studio-session-detail-table.tsx'
 
 /** The badge: `自动` and the score, in the verdict's tone. */
 export function StudioFlywheelScoreBadge({ score }: { score: StudioFlywheelTurnScore }) {
-  const { text, tone, title } = studioFlywheelScoreBadgeText(score)
-  return <span className={`sd-verdict ${tone}`} title={title}>{text}</span>
+  const { score: scoreText, tone, title } = studioFlywheelScoreBadgeText(score)
+  return <span className={`sd-verdict ${tone}`} title={title}>自动 {scoreText}</span>
 }
 
 /** The 自动评分 line of a detail table, and the 评语 line when the judge's summary is kept. */

@@ -4,10 +4,11 @@
  * {@link flywheelDatabase}, a key the package does not export, so the other
  * two reach it and nothing outside the package can.
  *
- * A process that migrates opens the tables once, when it starts, and fails
- * to start when it cannot. A process that does not migrate reads the state
- * again on every probe: tables that are missing, older, or in another time
- * zone become usable, or stop being so, without a restart.
+ * A process that migrates brings the tables up once, when it mounts or when
+ * it is told to ({@link FlywheelDatabase.bringUp}), and that fails when it
+ * cannot. A process that does not migrate reads the state again on every
+ * probe: tables that are missing, older, or in another time zone become
+ * usable, or stop being so, without a restart.
  * @module @lyteboat/flywheel-store/flywheel-database
  */
 
@@ -17,24 +18,24 @@ import { FLYWHEEL_TABLES_OWNER, flywheelMigrations } from './flywheel-migrations
 import type { FlywheelTables } from './flywheel-tables.ts'
 import type { FlywheelStoreAvailability } from './index.ts'
 
-/** How a process uses the flywheel's tables. */
-interface FlywheelDatabaseSettings {
-  /** Whether this process creates and migrates the tables. */
-  migrate: boolean
-  /** The time zone this process cuts days in. */
-  timeZone: string
-}
 
 /** The flywheel's tables as one process sees them. */
 export class FlywheelDatabase {
   private db: Kysely<FlywheelTables> | undefined
   private state: FlywheelStoreAvailability = { available: false, reason: 'missing', message: 'the flywheel\'s tables were not opened yet' }
 
-  constructor(readonly datasource: DatasourceSql, private readonly settings: FlywheelDatabaseSettings) {}
+  /** Whether this process creates and migrates the tables. */
+  private migrating = false
 
-  /** The time zone this process cuts days in. */
-  get timeZone(): string {
-    return this.settings.timeZone
+  /**
+   * @param datasource - the deployment's SQL database.
+   * @param timeZone - the time zone this process cuts days in.
+   */
+  constructor(readonly datasource: DatasourceSql, readonly timeZone: string) {}
+
+  /** Whether this process brought the tables up, so it need not read their state again. */
+  get migrates(): boolean {
+    return this.migrating
   }
 
   /** Whether the tables are usable, as of the last probe. */
@@ -52,12 +53,22 @@ export class FlywheelDatabase {
   }
 
   /**
+   * Create the database and migrate the tables to this build; from then on this process is one that migrates.
+   * @returns the availability it found.
+   * @throws when the tables cannot be brought up or record another time zone.
+   */
+  bringUp(): Promise<FlywheelStoreAvailability> {
+    this.migrating = true
+    return this.probe()
+  }
+
+  /**
    * Open the tables, or read their state again.
    * @returns the availability it found.
    * @throws in a migrating process, when the tables cannot be brought up or record another time zone.
    */
   async probe(): Promise<FlywheelStoreAvailability> {
-    const opened = await this.datasource.open<FlywheelTables>({ name: FLYWHEEL_TABLES_OWNER, migrations: flywheelMigrations, mode: this.settings.migrate ? 'migrate' : 'existing' })
+    const opened = await this.datasource.open<FlywheelTables>({ name: FLYWHEEL_TABLES_OWNER, migrations: flywheelMigrations, mode: this.migrating ? 'migrate' : 'existing' })
     if (opened.state !== 'ready') {
       this.db = undefined
       this.state = { available: false, reason: opened.state, message: opened.message }
@@ -65,13 +76,13 @@ export class FlywheelDatabase {
     }
     this.db = opened.db
     const recorded = await recordedFlywheelTimeZone(opened.db)
-    if (recorded !== undefined && recorded !== this.settings.timeZone) {
-      const message = `the database cuts days in ${recorded}, and this process is configured for ${this.settings.timeZone}`
-      if (this.settings.migrate) throw new Error(`lyteboat flywheel store: ${message}`)
+    if (recorded !== undefined && recorded !== this.timeZone) {
+      const message = `the database cuts days in ${recorded}, and this process is configured for ${this.timeZone}; set the flywheel store's \`timeZone\` to ${recorded}`
+      if (this.migrating) throw new Error(`lyteboat flywheel store: ${message}`)
       this.state = { available: false, reason: 'time_zone', message }
       return this.state
     }
-    this.state = { available: true, schemaVersion: opened.version }
+    this.state = { available: true, schemaVersion: opened.version, timeZone: this.timeZone }
     return this.state
   }
 }

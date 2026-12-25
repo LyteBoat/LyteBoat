@@ -136,8 +136,9 @@ interface WorkerFixture {
  * Build the worker's surroundings for the running test.
  * @param script - what the agents' model and the judge's model answer, call by call.
  * @param agentIds - the fixture agents to serve; all of them when absent.
+ * @param storeTimeZone - the time zone the flywheel store cuts days in.
  */
-export async function workerFixture(script: { agents?: ModelScript; judge?: ModelScript }, agentIds?: string[]): Promise<WorkerFixture> {
+export async function workerFixture(script: { agents?: ModelScript; judge?: ModelScript }, agentIds?: string[], storeTimeZone = 'Asia/Shanghai'): Promise<WorkerFixture> {
   const root = lyteboatTempDir('flywheel-worker')
   const metricsDir = join(root, 'run-metrics')
   const databaseFile = join(root, 'db', 'lyteboat.sqlite')
@@ -164,7 +165,7 @@ export async function workerFixture(script: { agents?: ModelScript; judge?: Mode
   await ctx.plugin(TurnMetricsRecorder, { dir: metricsDir, heartbeatMs: 60_000 })
   await ctx.plugin(TurnMetricsReaderService, { dir: metricsDir })
   await ctx.plugin(DatasourceSqlService, { file: databaseFile, lockWaitMs: 5_000 })
-  await ctx.plugin(FlywheelStoreService, { migrate: true, timeZone: 'Asia/Shanghai', probeIntervalMs: 5_000 })
+  await ctx.plugin(FlywheelStoreService, { migrate: true, timeZone: storeTimeZone, probeIntervalMs: 5_000 })
   await ctx.plugin(FlywheelStoreAgentsService)
   await ctx.plugin(FlywheelStoreJobsService)
   await ctx.plugin(FlywheelStoreInsightService)

@@ -7,7 +7,8 @@
 # handles only, and the turn-metrics reader the metrics serve's recorder
 # writes. The SQL datasource opens the database; the flywheel store's five
 # rows hold its tables, and only the scoring process (and a `score --save`)
-# creates and migrates them. The judge scores a turn and writes a daily report
+# creates and migrates them: the last row asks the store to, so the store's
+# row carries no config and a patch may set its `timeZone`. The judge scores a turn and writes a daily report
 # with a model, and the worker finds ended turns, queues and runs the scoring
 # and report jobs, and purges, once the last row starts it; a command leaves it
 # idle. No agent instance is created and no session is written. The last row
@@ -43,11 +44,10 @@
     - id: datasource-sql
       name: '@lyteboat/datasource-sql'
 
+    # No config here: a patch replaces a row's config whole, so a setting the
+    # process depends on would be dropped by a patch that sets another.
     - id: flywheel-store
       name: '@lyteboat/flywheel-store'
-      inject: [lyteboatFlywheelStartup]
-      config:
-        migrate: !!js ctx.lyteboatFlywheelStartup.migrate
 
     - id: flywheel-store-agents
       name: '@lyteboat/flywheel-store/agents'

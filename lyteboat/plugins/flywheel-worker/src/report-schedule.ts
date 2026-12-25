@@ -1,14 +1,15 @@
 /**
- * When the worker asks for a daily report: once the local time has passed
- * `reportAfter`, for yesterday, for every served agent whose scoring is
- * enabled and not paused and whose yesterday has no report attempt yet. A
- * day with a judged turn gets its report as soon as scoring is finished: no
- * scoring job of the agent waits or runs, and the scan has passed the day's
- * end. While scoring is unfinished the report waits, until `reportDeadline`;
- * from then on it is asked for with what is judged. A day without a judged
- * turn gets a report only when the deadline finds scoring unfinished and the
- * turn metrics hold a turn of that day to score; otherwise it gets none. No
- * day before yesterday is made up.
+ * When the worker asks for a daily report: once the time in the agent's time
+ * zone has passed `reportAfter`, for the agent's yesterday, for every served
+ * agent whose scoring is enabled and not paused and whose yesterday has no
+ * report attempt yet. A day with a judged turn gets its report as soon as its
+ * scoring is finished: the scan has passed the day's end, and no scoring job
+ * of a turn of that day waits or runs. The jobs of today's turns hold nothing
+ * up. While the day's scoring is unfinished the report waits, until
+ * `reportDeadline`; from then on it is asked for with what is judged. A day
+ * without a judged turn gets a report only when the deadline finds scoring
+ * unfinished and the turn metrics hold a turn of that day to score; otherwise
+ * it gets none. No day before yesterday is made up.
  * @module @lyteboat/flywheel-worker/report-schedule
  */
 
@@ -22,7 +23,8 @@ import type {} from '@lyteboat/turn-metrics/reader'
 import type { FlywheelWorkerConfig } from './flywheel-worker-config.ts'
 import type { FlywheelServedAgent } from './served-agents.ts'
 import { isFlywheelScoredTurn } from './turn-discovery.ts'
-import { minutesOfTimeOfDay, type FlywheelWorkerClock } from './worker-clock.ts'
+import { countFlywheelUnfinishedTurnsOf, readFlywheelUnfinishedScoring } from './unfinished-scoring.ts'
+import { flywheelWorkerClockOf, minutesOfTimeOfDay } from './worker-clock.ts'
 
 /** The daily reports' schedule, and the day each agent was last settled for. */
 export class FlywheelReportSchedule {
@@ -34,9 +36,8 @@ export class FlywheelReportSchedule {
   /**
    * @param ctx - the worker's context.
    * @param scheduleConfig - the two times of day.
-   * @param clock - the worker's local clock.
    */
-  constructor(private readonly ctx: Context, scheduleConfig: Pick<FlywheelWorkerConfig, 'reportAfter' | 'reportDeadline'>, private readonly clock: FlywheelWorkerClock) {
+  constructor(private readonly ctx: Context, scheduleConfig: Pick<FlywheelWorkerConfig, 'reportAfter' | 'reportDeadline'>) {
     this.reportAfterMinutes = minutesOfTimeOfDay(scheduleConfig.reportAfter)
     this.reportDeadlineMinutes = minutesOfTimeOfDay(scheduleConfig.reportDeadline)
   }
@@ -48,16 +49,18 @@ export class FlywheelReportSchedule {
    * @param now - the time (epoch ms).
    */
   async beginDueReports(agents: readonly FlywheelServedAgent[], now: number): Promise<void> {
-    const { day: today, minutes } = this.clock.at(now)
-    if (minutes < this.reportAfterMinutes) return
-    const yesterday = this.clock.dayBefore(today)
-    const due = agents.filter(agent => agent.model !== undefined && this.settledDays.get(agent.agentId) !== yesterday)
-    if (due.length === 0) return
+    const judged = agents.filter(agent => agent.model !== undefined)
+    if (judged.length === 0) return
     const states = new Map((await this.ctx.flywheelStoreAgents.list(now)).map(state => [state.agentId, state]))
-    for (const { agentId } of due) {
+    for (const { agentId } of judged) {
       const state = states.get(agentId)
       // A paused agent's jobs are not leased, so its report waits with them until it is resumed.
       if (state?.enabled !== true || state.paused) continue
+      const clock = flywheelWorkerClockOf(state.timeZone)
+      const { day: today, minutes } = clock.at(now)
+      if (minutes < this.reportAfterMinutes) continue
+      const yesterday = clock.dayBefore(today)
+      if (this.settledDays.get(agentId) === yesterday) continue
       try {
         if (await this.settle(state, yesterday, { now, pastDeadline: minutes >= this.reportDeadlineMinutes })) this.settledDays.set(agentId, yesterday)
       } catch (error: unknown) {
@@ -75,7 +78,7 @@ export class FlywheelReportSchedule {
     const unfinished = await this.hasUnfinishedScoring(agent, day)
     // A turn that started yesterday and ended after midnight is found by a later scan, so the day stays open until the deadline.
     if (!time.pastDeadline && (unfinished || !hasJudgedTurn)) return false
-    // The unfinished jobs may all be today's turns: only a turn of the day itself makes a report of a day nothing was judged on.
+    // Unfinished may mean only that the scan has not passed the day's end: a report of a day nothing was judged on needs a turn of that day to score.
     if (!hasJudgedTurn && !(unfinished && await this.hasTurnToScore(agent, day))) return true
     const start = await this.ctx.flywheelStoreReports.begin({ agentId, day, expectedRevision: 0, now: time.now })
     // Refused: another process asked first, which settles the day just the same.
@@ -84,15 +87,18 @@ export class FlywheelReportSchedule {
   }
 
   private async hasTurnToScore(agent: FlywheelAgentState, day: string): Promise<boolean> {
-    const { startedAt, endedAt } = this.clock.spanOf(day)
+    const { startedAt, endedAt } = flywheelWorkerClockOf(agent.timeZone).spanOf(day)
     // The reader's range includes its end.
     const turns = await this.ctx.turnMetricsReader.records(startedAt, endedAt - 1, agent.agentId)
     return turns.some(turn => turn.startedAt >= agent.startedAt && isFlywheelScoredTurn(turn))
   }
 
   private async hasUnfinishedScoring(agent: FlywheelAgentState, day: string): Promise<boolean> {
-    if (agent.scannedTo < this.clock.spanOf(day).endedAt) return true
-    const { evaluate } = await this.ctx.flywheelStoreJobs.counts(agent.agentId)
-    return evaluate.queued + evaluate.running > 0
+    const { startedAt, endedAt } = flywheelWorkerClockOf(agent.timeZone).spanOf(day)
+    if (agent.scannedTo < endedAt) return true
+    const unfinished = await readFlywheelUnfinishedScoring(this.ctx, agent.agentId, startedAt)
+    if (unfinished.length === 0) return false
+    // The reader's range includes its end.
+    return countFlywheelUnfinishedTurnsOf(unfinished, await this.ctx.turnMetricsReader.records(startedAt, endedAt - 1, agent.agentId)) > 0
   }
 }

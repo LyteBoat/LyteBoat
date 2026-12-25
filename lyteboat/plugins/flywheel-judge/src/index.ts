@@ -38,7 +38,7 @@ import {
 } from './judge-prompt.ts'
 import { readFlywheelReportCitations } from './report-citations.ts'
 import { layOutFlywheelDailyReport } from './report-layout.ts'
-import { FLYWHEEL_REPORT_PROMPT_VERSION, FLYWHEEL_REPORT_SYSTEM, flywheelReportWithoutTurns } from './report-prompt.ts'
+import { FLYWHEEL_REPORT_CUT_OFF_NOTICE, FLYWHEEL_REPORT_PROMPT_VERSION, FLYWHEEL_REPORT_SYSTEM, flywheelReportWithoutTurns } from './report-prompt.ts'
 import { flywheelItemExcerpt, flywheelVerifiableToolsOf, layOutFlywheelTurn, layOutFlywheelVerification } from './turn-layout.ts'
 import type { FlywheelTurnLayout } from './turn-layout.ts'
 import { flywheelDimensionScoresOf, flywheelTotalScoreOf, flywheelVerdictOf } from './turn-scoring.ts'
@@ -202,7 +202,7 @@ export default class FlywheelJudgeService extends Service implements FlywheelJud
   async writeDailyReport(request: FlywheelJudgeReportRequest, signal: AbortSignal): Promise<FlywheelJudgeReportOutcome> {
     const { material, model } = request
     if (material.alignment.totals.evaluatedTurns === 0) {
-      return { ok: true, report: { markdown: flywheelReportWithoutTurns(material.day, material.coverage), citedRefs: [], modelCalls: 0, usedTokens: 0 } }
+      return { ok: true, report: { markdown: flywheelReportWithoutTurns(material.day, material.coverage), citedRefs: [], stamp: { promptVersion: FLYWHEEL_REPORT_PROMPT_VERSION }, modelCalls: 0, usedTokens: 0 } }
     }
     const layout = layOutFlywheelDailyReport(material, this.judgeConfig.reportMaterialMaxChars)
     const answer = await callFlywheelJudgeModel(this.ctx.llm, {
@@ -222,10 +222,12 @@ export default class FlywheelJudgeService extends Service implements FlywheelJud
     if (answer.text.trim() === '') {
       return { ok: false, failure: { code: 'invalid_output', message: 'the model wrote an empty report', retryable: false, ...cost, rawOutputs: [answer.text] } }
     }
-    if (answer.cutOff) this.ctx.logger.warn(`lyteboat flywheel judge: the report of agent ${material.agentId} for ${material.day} stopped at the limit of ${this.judgeConfig.reportMaxOutputTokens} output tokens`)
-    const { markdown, citedRefs } = readFlywheelReportCitations(answer.text.trim(), new Set(layout.shownRefs))
-    this.ctx.logger.debug(`lyteboat flywheel judge: wrote the report of agent ${material.agentId} for ${material.day} with report prompt ${FLYWHEEL_REPORT_PROMPT_VERSION}: ${layout.shownRefs.length} sample(s) shown, ${layout.droppedSamples} left out, ${citedRefs.length} cited`)
-    return { ok: true, report: { markdown, citedRefs, ...cost } }
+    if (answer.cutOff) this.ctx.logger.warn(`lyteboat flywheel judge: the report of agent ${material.agentId} for ${material.day} stopped at the limit of ${this.judgeConfig.reportMaxOutputTokens} output tokens; it is kept and closed with a line that says so`)
+    const read = readFlywheelReportCitations(answer.text.trim(), new Set(layout.shownRefs))
+    // A blank line first: the text may stop inside a table or a list, which the line must not join.
+    const markdown = answer.cutOff ? `${read.markdown}\n\n${FLYWHEEL_REPORT_CUT_OFF_NOTICE}` : read.markdown
+    this.ctx.logger.debug(`lyteboat flywheel judge: wrote the report of agent ${material.agentId} for ${material.day}: ${layout.shownRefs.length} sample(s) shown, ${layout.droppedSamples} left out, ${read.citedRefs.length} cited`)
+    return { ok: true, report: { markdown, citedRefs: read.citedRefs, stamp: { model: `${model.provider}/${model.model}`, promptVersion: FLYWHEEL_REPORT_PROMPT_VERSION }, ...cost } }
   }
 
   /**

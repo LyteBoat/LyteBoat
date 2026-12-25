@@ -9,14 +9,14 @@
  */
 
 import { Context, Service } from '@deepseek-ai/cordis'
-import type { FlywheelDailyReport, FlywheelDailyReportCoverage, FlywheelDailyReportReference, FlywheelDailyReportSample, FlywheelJobClaim } from '@lyteboat/contracts/flywheel'
+import type { FlywheelDailyReport, FlywheelDailyReportCoverage, FlywheelDailyReportReference, FlywheelDailyReportSample, FlywheelDailyReportStamp, FlywheelJobClaim } from '@lyteboat/contracts/flywheel'
 import type { Kysely } from 'kysely'
 import { flywheelDailyReportOf, type FlywheelDailyReportGivenUp } from './daily-report-rows.ts'
 import { readFlywheelDailyReportSamples } from './daily-report-samples.ts'
 import { FLYWHEEL_COLUMN_LENGTHS, assertFlywheelTextFits } from './flywheel-column-lengths.ts'
 import type { FlywheelDatabase } from './flywheel-database.ts'
 import type { FlywheelDailyReportsTable, FlywheelTables } from './flywheel-tables.ts'
-import { chargeFlywheelJobAttempt, endFlywheelJobAttempt, flywheelJobRow, isFlywheelJobClaimCurrent } from './job-rows.ts'
+import { chargeFlywheelJobAttempt, endFlywheelJobAttempt, flywheelJobDedupeKey, flywheelJobRow, isFlywheelJobClaimCurrent } from './job-rows.ts'
 import { sharedFlywheelDatabase } from './shared-flywheel-database.ts'
 
 /** What one day's reports read as. */
@@ -51,7 +51,7 @@ export type FlywheelDailyReportStart =
 
 /** How an attempt ended, with what its job is charged. */
 export type FlywheelDailyReportEnd = { now: number; durationMs: number; usedTokens: number } & (
-  | { status: 'completed'; markdown: string; references: FlywheelDailyReportReference[]; coverage: FlywheelDailyReportCoverage }
+  | { status: 'completed'; markdown: string; references: FlywheelDailyReportReference[]; coverage: FlywheelDailyReportCoverage; stamp: FlywheelDailyReportStamp }
   | { status: 'failed'; /** Why, for a person; cut to what the column holds. */ error: string; /** The job's error code. */ errorCode: string }
 )
 
@@ -60,7 +60,7 @@ export interface FlywheelStoreReports {
   /**
    * @param agentId - the agent.
    * @param day - the day.
-   * @returns the day's newest completed report and the attempt after it; a report past its retention has no text and no references.
+   * @returns the day's newest completed report and the attempt after it; a report past its retention has no text and no references, and a failed attempt past it no reason.
    */
   read(agentId: string, day: string): Promise<FlywheelDailyReportReading>
   /**
@@ -107,7 +107,7 @@ function newestAttemptRow(db: Kysely<FlywheelTables>, agentId: string, day: stri
 /** @returns undefined while the pending attempt's job is queued or running; otherwise how the job ended, or that its row is gone. */
 async function givenUpOf(db: Kysely<FlywheelTables>, attempt: FlywheelDailyReportsTable): Promise<FlywheelDailyReportGivenUp | undefined> {
   const job = await db.selectFrom('flywheel_jobs').select(['status', 'ended_at', 'error_code'])
-    .where('agent_id', '=', attempt.agent_id).where('kind', '=', 'report').where('day', '=', attempt.day).where('report_revision', '=', attempt.revision)
+    .where('dedupe_key', '=', flywheelJobDedupeKey({ kind: 'report', agentId: attempt.agent_id, day: attempt.day, revision: attempt.revision }))
     .executeTakeFirst()
   if (job === undefined) return {}
   if (UNENDED_JOB_STATUSES.has(job.status)) return undefined
@@ -150,7 +150,7 @@ export default class FlywheelStoreReportsService extends Service implements Flyw
       if (request.expectedRevision !== latestRevision) return { ok: false, reason: 'stale_revision', latestRevision }
       if (newest?.status === 'pending' && await givenUpOf(trx, newest) === undefined) return { ok: false, reason: 'pending', latestRevision }
       const revision = latestRevision + 1
-      const row: FlywheelDailyReportsTable = { agent_id: agentId, day, revision, status: 'pending', error: null, markdown: null, quotes: null, coverage: null, created_at: now, generated_at: null }
+      const row: FlywheelDailyReportsTable = { agent_id: agentId, day, revision, status: 'pending', error: null, error_code: null, markdown: null, quotes: null, coverage: null, model: null, prompt_version: null, created_at: now, generated_at: null }
       const job = flywheelJobRow({ kind: 'report', agentId, day, revision }, now, 0)
       assertFlywheelTextFits('flywheel_daily_reports', row)
       assertFlywheelTextFits('flywheel_jobs', job)
@@ -166,9 +166,9 @@ export default class FlywheelStoreReportsService extends Service implements Flyw
     if (target.kind !== 'report') throw new Error(`lyteboat flywheel store: job ${claim.job.id} is a ${target.kind} job; only a report job ends a daily report`)
     const { now, usedTokens, durationMs } = end
     const ended = end.status === 'completed'
-      ? { status: end.status, markdown: end.markdown, quotes: JSON.stringify(end.references), coverage: JSON.stringify(end.coverage), generated_at: now }
+      ? { status: end.status, markdown: end.markdown, quotes: JSON.stringify(end.references), coverage: JSON.stringify(end.coverage), model: end.stamp.model ?? null, prompt_version: end.stamp.promptVersion, generated_at: now }
       // By code point: a cut inside a surrogate pair would store half a character.
-      : { status: end.status, error: Array.from(end.error).slice(0, FLYWHEEL_COLUMN_LENGTHS.flywheel_daily_reports.error).join(''), generated_at: now }
+      : { status: end.status, error: Array.from(end.error).slice(0, FLYWHEEL_COLUMN_LENGTHS.flywheel_daily_reports.error).join(''), error_code: end.errorCode, generated_at: now }
     return this.database.handle().transaction().execute(async (trx) => {
       if (!await isFlywheelJobClaimCurrent(trx, claim)) {
         await chargeFlywheelJobAttempt(trx, claim, usedTokens, now)

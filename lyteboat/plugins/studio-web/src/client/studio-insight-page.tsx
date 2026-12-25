@@ -22,7 +22,7 @@ import { StudioInsightLoadError } from './studio-insight-primitives.tsx'
 import { StudioInsightRadarTab } from './studio-insight-radar-tab.tsx'
 import { useStudioInsightReading } from './studio-insight-reading.ts'
 import { StudioInsightReportTab } from './studio-insight-report-tab.tsx'
-import { studioInsightTurnProgress } from './studio-insight-status-badge.ts'
+import { isStudioInsightScoringUnderWay } from './studio-insight-status-badge.ts'
 import { STUDIO_INSIGHT_TABS, studioInsightLandingAgentId, studioInsightPath, studioInsightTabOf, type StudioInsightTabId, type StudioInsightWorkspace } from './studio-insight-workspace.ts'
 import { readStudioLastAgentId } from './studio-last-agent.ts'
 
@@ -44,7 +44,7 @@ export function StudioInsightLanding() {
   const { search } = useLocation()
   const agents = useStudioReading(studioApi.flywheelAgents)
 
-  if (agents.answer === null) return agents.error === null ? null : <div className="flywheel-empty-page">载入失败：{agents.error}</div>
+  if (agents.answer === null) return <div className="flywheel-empty-page">{agents.error === null ? '载入中…' : `载入失败：${agents.error}`}</div>
   const agentId = studioInsightLandingAgentId(agents.answer.agents, readStudioLastAgentId(user?.userId ?? ''))
   if (agentId === null) return <div className="flywheel-empty-page">没有接入飞轮的智能体</div>
   return <Navigate replace to={studioInsightPath(agentId, DEFAULT_TAB, search)} />
@@ -62,7 +62,7 @@ function StudioInsightScoringOff({ agentName, hasHistory }: { agentName: string;
 
 /**
  * Read a day's scoring state again while its scoring is under way, and the whole page once when it ends, so the figures on screen are the finished day's.
- * @param analysing - whether scoring jobs of the day are queued or running.
+ * @param analysing - whether scoring jobs of the day are queued or running under a scoring process.
  * @param readStatus - reads the scoring state again.
  * @param reloadPage - reads the whole page again.
  */
@@ -107,7 +107,7 @@ function StudioInsightAgentPage({ agentId, tab }: { agentId: string; tab: Studio
     useMemo(() => (readable && fromDay !== null && toDay !== null ? () => studioApi.flywheelAlignment(agentId, { fromDay, toDay }) : null), [readable, agentId, fromDay, toDay]),
     refreshKey,
   )
-  useStudioInsightScoringWatch(studioInsightTurnProgress(status.answer).active > 0, status.reload, reload)
+  useStudioInsightScoringWatch(isStudioInsightScoringUnderWay(status.answer), status.reload, reload)
 
   const selectRange = useCallback((next: StudioDayRange) => setSearchParams(current => studioWithDayRange(current, next), { replace: true }), [setSearchParams])
   const agentName = agent?.name ?? agentId
@@ -124,6 +124,7 @@ function StudioInsightAgentPage({ agentId, tab }: { agentId: string; tab: Studio
     reload,
   }
   const loadError = agents.error ?? availability.error ?? status.error ?? alignment.error
+  const unknownAgent = agents.answer !== null && !known
 
   return (
     <div className="flywheel-page">
@@ -141,7 +142,8 @@ function StudioInsightAgentPage({ agentId, tab }: { agentId: string; tab: Studio
       {alignment.loading && alignment.answer !== null && <div aria-hidden="true" className="flywheel-loading-line" />}
       <div className="flywheel-body">
         {loadError !== null && <StudioInsightLoadError error={loadError} onRetry={reload} />}
-        {agents.answer !== null && !known && <div className="flywheel-empty-page">{agentId} 没有接入飞轮</div>}
+        {loadError === null && workspace === null && !unknownAgent && <div className="empty-surface">载入中…</div>}
+        {unknownAgent && <div className="flywheel-empty-page">{agentId} 没有接入飞轮</div>}
         {status.answer !== null && !scored && <StudioInsightScoringOff agentName={agentName} hasHistory={hasHistory} />}
         {workspace !== null && readable && <StudioInsightTabBody tab={tab} workspace={workspace} />}
       </div>

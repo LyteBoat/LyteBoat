@@ -51,8 +51,13 @@ const scoreText = (score: number | null): string => score === null ? NO_SCORE : 
 
 const rateText = (rate: number): string => `${String(Math.round(rate * 100))}%`
 
+/** Every way a text breaks a line; a user's words must stay on the line the layout gives them. */
+const LINE_BREAKS = /\r\n|[\r\n\u2028\u2029]/gu
+
+const onOneLine = (text: string): string => text.replaceAll(LINE_BREAKS, ' ')
+
 function tableCell(text: string): string {
-  return text.replaceAll('\\', '\\\\').replaceAll('|', '\\|').replaceAll('\r', '').replaceAll('\n', ' ')
+  return onOneLine(text.replaceAll('\\', '\\\\').replaceAll('|', '\\|'))
 }
 
 const tableRow = (cells: readonly string[]): string => `| ${cells.map(tableCell).join(' | ')} |`
@@ -87,7 +92,7 @@ function capabilityLines(capabilities: readonly FlywheelInsightCapability[]): st
 }
 
 function excerptLine(label: string, excerpts: readonly string[]): string[] {
-  return excerpts.length === 0 ? [] : [`- ${label}：${excerpts.slice(0, MAX_EXCERPTS).map(excerpt => `「${excerpt.replaceAll('\n', ' ')}」`).join('；')}`]
+  return excerpts.length === 0 ? [] : [`- ${label}：${excerpts.slice(0, MAX_EXCERPTS).map(excerpt => `「${onOneLine(excerpt)}」`).join('；')}`]
 }
 
 function statisticLines(material: FlywheelDailyReportMaterial): string[] {
@@ -124,8 +129,9 @@ function statisticLines(material: FlywheelDailyReportMaterial): string[] {
     ...capabilityLines(alignment.capabilities),
     '',
     '## 未受理',
-    `- 被拦下 ${String(rejections.totalRejected)} 轮：会话首轮 ${String(rejections.misdispatchCount)}，后续轮 ${String(rejections.normalSwitchCount)}`,
-    `- 其中判为误拦 ${String(rejections.falseRejectionCount)} 轮，计为新需求 ${String(rejections.newDemandCount)} 轮`,
+    // The three kinds are apart and add up to the total; a new demand is counted across them.
+    `- 被拦下 ${String(rejections.totalRejected)} 轮：判为误拦 ${String(rejections.falseRejectionCount)}，其余的会话首轮 ${String(rejections.misdispatchCount)}、后续轮 ${String(rejections.normalSwitchCount)}`,
+    `- 被拦下的轮次里计为新需求的 ${String(rejections.newDemandCount)} 轮`,
     ...excerptLine('首轮被拦的提问', rejections.misdispatchSamples),
     ...excerptLine('后续轮被拦的提问', rejections.normalSwitchSamples),
     ...excerptLine('误拦的提问', rejections.falseRejectionSamples),

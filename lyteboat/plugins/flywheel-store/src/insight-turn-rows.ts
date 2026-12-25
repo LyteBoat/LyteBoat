@@ -30,9 +30,10 @@ export interface FlywheelInsightTurn {
   verificationFailed: boolean
   boundary: string
   toolError: boolean
-  /** The turn asked for clarification, and `clarifying` while the next judged turn has not resolved it. */
+  /** The turn asked for clarification; `clarifying` while the next judged turn has not resolved it, `clarificationUnanswered` while no judged turn follows it. */
   clarification: boolean
   clarifying: boolean
+  clarificationUnanswered: boolean
   clarificationCapabilityId: string | undefined
   newDemandCapabilityId: string | undefined
   contextLost: boolean
@@ -95,6 +96,7 @@ export async function readFlywheelInsightTurns(db: Kysely<FlywheelTables>, span:
       toolError: hasToolError(row.attributions),
       clarification: row.clarification === 1,
       clarifying: row.clarification === 1 && row.clarification_resolved !== 1,
+      clarificationUnanswered: row.clarification === 1 && row.clarification_resolved === null,
       clarificationCapabilityId: capabilities.canonicalId(row.clarification_capability_id),
       newDemandCapabilityId: capabilities.canonicalId(row.new_demand_capability_id),
       contextLost: row.context_lost === 1,

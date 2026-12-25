@@ -12,7 +12,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Link, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom'
 import type { StudioAgent, StudioAgentFailure } from '@lyteboat/contracts/studio'
-import type { StudioFlywheelGate } from '@lyteboat/contracts/studio-flywheel'
 import { StudioAccountMenu } from './studio-account-menu.tsx'
 import { studioApi } from './studio-api-client.ts'
 import { canManageStudioUsers, canTestStudioAgents, useStudioAuth } from './studio-auth-context.tsx'
@@ -21,6 +20,7 @@ import { StudioChatConversationsProvider } from './studio-chat-conversations.tsx
 import { StudioChatDock } from './studio-chat-dock.tsx'
 import { StudioCollapsedRail, StudioRailToggle, useStudioRailCollapse } from './studio-collapsible-rail.tsx'
 import { useStudioDockWidth } from './studio-dock-width.ts'
+import { isStudioFlywheelShown } from './studio-flywheel-score-gate.ts'
 import { ChatIcon, GearIcon, LyteboatMarkIcon, RefreshIcon, SearchIcon } from './studio-icons.tsx'
 import { STUDIO_INSIGHT_PATH, STUDIO_INSIGHT_TABS, studioInsightPath, studioInsightTabOf } from './studio-insight-workspace.ts'
 import { keepStudioLastAgentId } from './studio-last-agent.ts'
@@ -51,8 +51,8 @@ interface StudioShellContextValue {
   timeZoneError: string | null
   /** Reads the zone again. */
   readTimeZone(): Promise<void>
-  /** Whether the Studio shows the flywheel's pages and scores, and why not; null until it is read, and when it could not be. */
-  flywheel: StudioFlywheelGate | null
+  /** Whether the Studio shows the flywheel's pages and scores; null until that is read, false when it could not be. */
+  flywheelShown: boolean | null
 }
 
 const StudioShellContext = createContext<StudioShellContextValue | null>(null)
@@ -275,10 +275,10 @@ export function StudioShell() {
   const openDock = dockState === 'none' ? null : dock.show
   const timeZone = zone.answer?.timeZone ?? null
   const { reload: readTimeZone } = zone
-  const flywheel = flywheelGate.answer
+  const flywheelShown = isStudioFlywheelShown(flywheelGate)
   const shell = useMemo((): StudioShellContextValue => ({
-    agents, failures, agentsLoading, agentsError, refreshAgents, selectedAgent, activeSection, openDock, timeZone, timeZoneError: zone.error, readTimeZone, flywheel,
-  }), [agents, failures, agentsLoading, agentsError, refreshAgents, selectedAgent, activeSection, openDock, timeZone, zone.error, readTimeZone, flywheel])
+    agents, failures, agentsLoading, agentsError, refreshAgents, selectedAgent, activeSection, openDock, timeZone, timeZoneError: zone.error, readTimeZone, flywheelShown,
+  }), [agents, failures, agentsLoading, agentsError, refreshAgents, selectedAgent, activeSection, openDock, timeZone, zone.error, readTimeZone, flywheelShown])
   const mainStyle: StudioMainStyle = { '--decision-dock-width': `${String(dock.width)}px` }
 
   // Picking another agent keeps the page: the same tab and the same days under 业务洞察, the datasets under 评测, the same section under 轻舟.
@@ -295,7 +295,7 @@ export function StudioShell() {
   return (
     <StudioChatConversationsProvider key={userId}>
       <div className="studio-shell">
-        <StudioTopBar drawerOpen={drawerShown} flywheelShown={flywheel?.available === true} openDrawer={() => setDrawerOpen(true)} />
+        <StudioTopBar drawerOpen={drawerShown} flywheelShown={flywheelShown === true} openDrawer={() => setDrawerOpen(true)} />
         <div className={studioMainClass({ rail, dock: dockState })} style={mainStyle}>
           {rail === 'collapsed' && (
             <aside aria-label="智能体" className="agent-radar agent-radar-collapsed">

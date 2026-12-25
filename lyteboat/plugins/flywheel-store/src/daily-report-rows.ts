@@ -48,15 +48,17 @@ export function flywheelDailyReportOf(row: FlywheelDailyReportsTable, givenUp?: 
   const attempt = { agentId: row.agent_id, day: row.day, revision: row.revision, createdAt: row.created_at }
   if (status === 'pending' && givenUp !== undefined) {
     const error = `the report's job was given up before it wrote the report${givenUp.errorCode === undefined ? '' : ` (${givenUp.errorCode})`}`
-    return { ...attempt, status: 'failed', error, references: [], ...(givenUp.endedAt === undefined ? {} : { generatedAt: givenUp.endedAt }) }
+    return { ...attempt, status: 'failed', error, ...(givenUp.errorCode === undefined ? {} : { errorCode: givenUp.errorCode }), references: [], ...(givenUp.endedAt === undefined ? {} : { generatedAt: givenUp.endedAt }) }
   }
   return {
     ...attempt,
     status,
     ...(row.error === null ? {} : { error: row.error }),
+    ...(row.error_code === null ? {} : { errorCode: row.error_code }),
     ...(row.markdown === null ? {} : { markdown: row.markdown }),
     references: row.quotes === null ? [] : referencesSchema.parse(JSON.parse(row.quotes)),
     ...(row.coverage === null ? {} : { coverage: coverageSchema.parse(JSON.parse(row.coverage)) }),
+    ...(row.prompt_version === null ? {} : { stamp: { ...(row.model === null ? {} : { model: row.model }), promptVersion: row.prompt_version } }),
     ...(row.generated_at === null ? {} : { generatedAt: row.generated_at }),
   }
 }

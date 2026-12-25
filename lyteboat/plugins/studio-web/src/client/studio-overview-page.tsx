@@ -72,14 +72,16 @@ function StudioOverviewLower({ summary, model, insight, width }: {
 
 /** The page at `/`. */
 export function StudioOverviewPage() {
-  const { agents, agentsError, agentsLoading, flywheel } = useStudioShell()
-  const flywheelShown = flywheel?.available === true
+  const shell = useStudioShell()
+  const { agents, agentsError, agentsLoading } = shell
+  const flywheelShown = shell.flywheelShown === true
   const timeZone = useStudioTimeZone()
   const [searchParams, setSearchParams] = useSearchParams()
   const [today] = useState(() => studioToday(new Date(), timeZone))
   const range = studioOverviewDaysIn(searchParams, today)
   const daySearch = `?${studioWithDayRange(new URLSearchParams(), range).toString()}`
-  const summary = useStudioOverviewSummary({ agents, ready: !agentsLoading, scored: flywheelShown, range })
+  // The first reading waits for the gate too: one that started without it would be made again, with the scores, once it opens.
+  const summary = useStudioOverviewSummary({ agents, ready: !agentsLoading && shell.flywheelShown !== null, scored: flywheelShown, range })
   const [pageRef, pageWidth] = useStudioElementWidth<HTMLDivElement>()
   const { fleet, evals } = summary
   // Scores that are on their way or could not be read leave the river as it is without them.

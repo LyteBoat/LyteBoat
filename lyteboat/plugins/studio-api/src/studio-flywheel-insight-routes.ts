@@ -7,8 +7,8 @@
  * metrics, read for the same days in the agent's time zone; when they do not
  * read, an answer holds the judged turns alone. An answer is reused for 30
  * seconds. `POST flywheel/demands/merge` (editor) merges a candidate
- * capability into another, is written to the audit log, and drops the agent's
- * reused answers, so the next read shows the merge.
+ * capability into another, is written to the audit log, and ends the reuse of
+ * every answer made before it, so the next read shows the merge.
  * @module @lyteboat/studio-api/studio-flywheel-insight-routes
  */
 
@@ -25,12 +25,13 @@ import {
 } from '@lyteboat/contracts/studio-flywheel'
 import { StudioApiError, type StudioApiCall, type StudioApiRoute } from './studio-api-router.ts'
 import { studioCallerOf, studioRequestOf } from './studio-auth-routes.ts'
-import { studioFlywheelAgentIdOf, studioFlywheelAgentOf, studioFlywheelDay, studioFlywheelDayNames, studioFlywheelDayRangeOf, studioFlywheelDaysEndingAt, studioFlywheelMonthOf } from './studio-flywheel-query.ts'
+import { studioDayNames } from './studio-calendar.ts'
+import { studioFlywheelAgentIdOf, studioFlywheelAgentOf, studioFlywheelDay, studioFlywheelDayRangeOf, studioFlywheelDaysEndingAt, studioFlywheelMonthOf } from './studio-flywheel-query.ts'
 import { studioFlywheelRequestsByDay, studioFlywheelToolHeat, studioFlywheelTurnsOf } from './studio-flywheel-requests.ts'
 import type { StudioFlywheelServices } from './studio-flywheel-services.ts'
 import { STUDIO_FIGURES_REUSE_MS, StudioReusedAnswers } from './studio-reused-answers.ts'
 
-type StudioFlywheelInsightServices = Pick<StudioFlywheelServices, 'agents' | 'insight' | 'metrics' | 'audit' | 'warn'>
+type StudioFlywheelInsightServices = Pick<StudioFlywheelServices, 'agents' | 'insight' | 'metrics' | 'audit' | 'merges' | 'warn'>
 
 async function flywheelAlignment(services: StudioFlywheelInsightServices, agent: FlywheelAgentState, days: FlywheelDayRange): Promise<StudioFlywheelAlignment> {
   const { funnel, previousPeriod, ...alignment } = await services.insight.alignment({ agentId: agent.agentId, ...days, now: Date.now() })
@@ -65,7 +66,7 @@ async function flywheelCalendar(services: StudioFlywheelInsightServices, agent: 
   const requests = await requestsByDayOf(services, agent, days)
   return {
     month,
-    days: studioFlywheelDayNames(days).flatMap((day) => {
+    days: studioDayNames(days.fromDay, days.toDay).flatMap((day) => {
       const requestCount = requests === undefined ? null : requests.get(day) ?? 0
       const judgedDay = judged.get(day)
       if (judgedDay === undefined && (requestCount ?? 0) === 0) return []
@@ -74,21 +75,22 @@ async function flywheelCalendar(services: StudioFlywheelInsightServices, agent: 
   }
 }
 
-/** Merge the candidate a call names, audited; answers the agent whose capabilities changed. */
-async function mergeFlywheelDemand(services: StudioFlywheelInsightServices, call: StudioApiCall): Promise<string> {
+/** Merge the candidate a call names: counted the moment the store has made it, so no answer from before it is reused, then audited. */
+async function mergeFlywheelDemand(services: StudioFlywheelInsightServices, call: StudioApiCall): Promise<StudioFlywheelDemandMergeAnswer> {
   const actor = studioCallerOf(call).userId
   const { agentId, sourceCapabilityId, targetCapabilityId } = await studioRequestOf(call, studioFlywheelDemandMergeRequestSchema)
   await studioFlywheelAgentOf(services.agents, agentId)
   const merge = await services.agents.mergeDemand(agentId, { sourceCapabilityId, targetCapabilityId, now: Date.now() })
   if (!merge.ok && merge.reason === 'source_not_found') throw new StudioApiError('not_found', `agent ${agentId} has no unmerged candidate capability ${sourceCapabilityId}`)
   if (!merge.ok) throw new StudioApiError('conflict', `capability ${sourceCapabilityId} of agent ${agentId} cannot be merged into ${targetCapabilityId}: the target must be another unmerged candidate or an enabled capability of the agent`)
+  services.merges.record(agentId)
   await services.audit.record({ actor, action: 'flywheel.demand.merge', agentId, source: sourceCapabilityId, target: targetCapabilityId })
-  return agentId
+  return { merged: true }
 }
 
 /**
  * The routes.
- * @param services - the flywheel's store services, the turn metrics, the audit log, and where turn metrics that do not read are reported.
+ * @param services - the flywheel's store services, the turn metrics, the audit log, the demand merges made so far, and where turn metrics that do not read are reported.
  */
 export function studioFlywheelInsightRoutes(services: StudioFlywheelInsightServices): StudioApiRoute[] {
   const alignments = new StudioReusedAnswers<StudioFlywheelAlignment>(STUDIO_FIGURES_REUSE_MS)
@@ -96,9 +98,7 @@ export function studioFlywheelInsightRoutes(services: StudioFlywheelInsightServi
   const demands = new StudioReusedAnswers<StudioFlywheelDemands>(STUDIO_FIGURES_REUSE_MS)
   const trends = new StudioReusedAnswers<StudioFlywheelTrends>(STUDIO_FIGURES_REUSE_MS)
   const calendars = new StudioReusedAnswers<StudioFlywheelCalendar>(STUDIO_FIGURES_REUSE_MS)
-  // A merge moves an agent's judged turns between capabilities: its count is part of every key, so no answer made before it is given again.
-  const merges = new Map<string, number>()
-  const keyOf = (agentId: string, days: string): string => `${days} ${String(merges.get(agentId) ?? 0)} ${agentId}`
+  const keyOf = (agentId: string, days: string): string => `${days} ${String(services.merges.of(agentId))} ${agentId}`
   const agentOf = (call: StudioApiCall): Promise<FlywheelAgentState> => studioFlywheelAgentOf(services.agents, studioFlywheelAgentIdOf(call.query))
   /** The span a call names and its agent: a bad span is refused before an agent the store does not know. */
   const agentSpanOf = async (call: StudioApiCall): Promise<{ agent: FlywheelAgentState; days: FlywheelDayRange; key: string }> => {
@@ -128,15 +128,7 @@ export function studioFlywheelInsightRoutes(services: StudioFlywheelInsightServi
         return demands.get(key, () => services.insight.demands({ agentId: agent.agentId, ...days, now: Date.now() }))
       },
     },
-    {
-      method: 'POST', path: 'flywheel/demands/merge', access: 'editor',
-      handle: async (call) => {
-        const agentId = await mergeFlywheelDemand(services, call)
-        merges.set(agentId, (merges.get(agentId) ?? 0) + 1)
-        const answer: StudioFlywheelDemandMergeAnswer = { merged: true }
-        return answer
-      },
-    },
+    { method: 'POST', path: 'flywheel/demands/merge', access: 'editor', handle: call => mergeFlywheelDemand(services, call) },
     {
       method: 'GET', path: 'flywheel/trends', access: 'viewer',
       handle: async (call) => {

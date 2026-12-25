@@ -1,8 +1,9 @@
 /**
  * The flywheel's endpoints about an agent's scoring state, over a real
  * listener: the agents the store knows with the catalog's names, an agent's
- * latest judged day and today in its time zone, and a day's scoring jobs by
- * state; an agent the store does not know and a malformed day are refused.
+ * latest judged day and today in its time zone, a day's scoring jobs by
+ * state, and whether a scoring process serves the agent, by its heartbeat;
+ * an agent the store does not know and a malformed day are refused.
  */
 import { describe, expect, it } from 'vitest'
 import type { StudioFlywheelAgentsAnswer, StudioFlywheelAvailability, StudioFlywheelStatus } from '@lyteboat/contracts/studio-flywheel'
@@ -24,12 +25,24 @@ describe('flywheel/agents', () => {
       status: 200,
       body: {
         agents: [
-          { agentId: 'alpha', name: 'Alpha', evaluationEnabled: true, ready: true, monitoringPaused: false },
-          { agentId: 'beta', name: 'beta', evaluationEnabled: false, ready: true, monitoringPaused: true },
-          { agentId: 'ghost', name: 'ghost', evaluationEnabled: true, ready: false, notReadyReason: 'the agent declares no model', monitoringPaused: false },
+          { agentId: 'alpha', name: 'Alpha', evaluationEnabled: true, ready: true, served: false, monitoringPaused: false },
+          { agentId: 'beta', name: 'beta', evaluationEnabled: false, ready: true, served: false, monitoringPaused: true },
+          { agentId: 'ghost', name: 'ghost', evaluationEnabled: true, ready: false, notReadyReason: 'the agent declares no model', served: false, monitoringPaused: false },
         ],
       },
     })
+  })
+
+  it('says an agent is served while its scoring process\'s heartbeat is fresh, and not once it is stale', async () => {
+    const { ctx, get } = await studioFlywheelFixture({ config: { flywheelWorkerStaleMs: 60_000 } })
+    await syncFlywheelAgent(ctx, 'alpha')
+    await syncFlywheelAgent(ctx, 'beta')
+    await ctx.flywheelStoreAgents.heartbeat('alpha', { workerId: 'w1', now: Date.now() })
+    await ctx.flywheelStoreAgents.heartbeat('beta', { workerId: 'w1', now: Date.now() - 61_000 })
+
+    const { body } = await get<StudioFlywheelAgentsAnswer>('flywheel/agents')
+
+    expect(body.agents.map(agent => [agent.agentId, agent.served])).toEqual([['alpha', true], ['beta', false]])
   })
 
   it('lists no agent when no scoring process has served one', async () => {
@@ -88,9 +101,25 @@ describe('flywheel/status', () => {
 
     expect(answer).toEqual({
       status: 200,
-      body: { evaluationEnabled: true, ready: true, monitoringPaused: true, day: DAY, turnDayCounts: { completed: 1, pending: 1, running: 1, failed: 1 } },
+      body: { evaluationEnabled: true, ready: true, served: false, monitoringPaused: true, day: DAY, turnDayCounts: { completed: 1, pending: 1, running: 1, failed: 1 } },
     })
     expect(nextDay.body.turnDayCounts).toEqual({ completed: 0, pending: 1, running: 0, failed: 0 })
+  })
+
+  it('says no scoring process serves the agent while jobs are queued, when its heartbeat is stale or was never written', async () => {
+    const { ctx, get } = await studioFlywheelFixture({ config: { flywheelWorkerStaleMs: 60_000 } })
+    await syncFlywheelAgent(ctx)
+    await ctx.flywheelStoreJobs.enqueue([{ kind: 'evaluate', agentId: 'alpha', sessionId: 's1', turn: 1 }], MORNING)
+    const path = `flywheel/status?agent=alpha&day=${DAY}`
+
+    const never = await get<StudioFlywheelStatus>(path)
+    await ctx.flywheelStoreAgents.heartbeat('alpha', { workerId: 'w1', now: Date.now() })
+    const fresh = await get<StudioFlywheelStatus>(path)
+    await ctx.flywheelStoreAgents.heartbeat('alpha', { workerId: 'w1', now: Date.now() - 61_000 })
+    const stale = await get<StudioFlywheelStatus>(path)
+
+    expect([never.body.served, fresh.body.served, stale.body.served]).toEqual([false, true, false])
+    expect(stale.body.turnDayCounts.pending).toBe(1)
   })
 
   it('counts nothing on a day without scoring jobs', async () => {

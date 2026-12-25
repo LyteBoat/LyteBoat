@@ -2,6 +2,12 @@
  * Merging a candidate capability into another capability: the one write, and
  * the rules a merge must meet. Judged turns are not rewritten; the statistics
  * resolve a merged candidate to its target when they read.
+ *
+ * A merge reads the source and the target and then writes. That is safe
+ * where write transactions run one after another, as on SQLite. A dialect
+ * that runs them side by side must lock the two rows it reads (`for
+ * update`): without the lock, two opposite merges committed together point
+ * the candidates at each other.
  * @module @lyteboat/flywheel-store/demand-merge
  */
 

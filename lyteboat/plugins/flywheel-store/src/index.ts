@@ -23,7 +23,13 @@ import { flywheelEvaluationId, storedFlywheelEvaluationOf, writeFlywheelEvaluati
 
 /** Whether this process can use the flywheel's tables, and why not. */
 export type FlywheelStoreAvailability =
-  | { available: true; /** The last migration applied. */ schemaVersion: string }
+  | {
+    available: true
+    /** The last migration applied. */
+    schemaVersion: string
+    /** The IANA time zone the database's days are cut in: every agent's, and this process's. */
+    timeZone: string
+  }
   | {
     available: false
     /**
@@ -66,7 +72,7 @@ export interface FlywheelEvaluationWrite {
 export interface FlywheelPurgeCounts {
   evidence: number
   jobs: number
-  /** Daily reports whose text and quotes were cleared; the rows stay. */
+  /** Daily report attempts whose text and quotes, or failure reason, were cleared; the rows stay. */
   reports: number
 }
 
@@ -74,6 +80,15 @@ export interface FlywheelPurgeCounts {
 export interface FlywheelStore {
   /** @returns whether the tables are usable by this process; a process that migrates never sees `older`. */
   availability(): FlywheelStoreAvailability
+  /**
+   * Create the database and migrate the flywheel's tables to this build, as a
+   * process configured with `migrate: true` does when it mounts; from then on
+   * this process is one that migrates. A composition's runner calls it for
+   * the invocations that write, so the choice is not a row's config.
+   * @returns the availability it found: `newer` or `read_only` when the tables cannot be brought up.
+   * @throws when a migration fails, or the database records another time zone than this process is configured for.
+   */
+  migrate(): Promise<FlywheelStoreAvailability>
   /**
    * Store one judged turn in one transaction: its evaluation row (replacing
    * the turn's earlier one, with the next revision), its long text, the
@@ -100,8 +115,10 @@ export interface FlywheelStore {
   readEvaluation(turn: FlywheelTurnRef): Promise<FlywheelStoredEvaluation | undefined>
   /**
    * Remove what outlived its retention: evaluations' long text, ended jobs,
-   * and daily reports' text and quotes; the evaluation rows stay, and so do
-   * each report's day, revision, and coverage.
+   * and daily reports' text, quotes, and failure reasons; the evaluation rows
+   * stay, and so do each report's day, revision, and coverage. A report's
+   * retention counts from the end of the day it is about, whenever it was
+   * written, so its text does not outlive the long text of the turns it quotes.
    * @param now - the time (epoch ms).
    * @param retentionDays - how many days long text is kept.
    * @returns how many rows of each table were removed or cleared.
@@ -118,7 +135,7 @@ declare module '@deepseek-ai/cordis' {
 }
 
 export interface Config {
-  /** Whether this process creates the database and migrates the flywheel's tables; only the scoring process does. Default false. */
+  /** Whether this process creates the database and migrates the flywheel's tables when it mounts; default false. A process that decides later calls the service's `migrate()`. */
   migrate?: boolean
   /** The IANA time zone days are cut in; the database records it, and a process configured for another cannot use the tables. Default `Asia/Shanghai`. */
   timeZone?: string
@@ -148,16 +165,20 @@ export default class FlywheelStoreService extends Service implements FlywheelSto
     const timeZone = flywheelStoreConfig.timeZone ?? DEFAULT_TIME_ZONE
     // An unknown time zone fails here, at load, and not at the first judged turn.
     flywheelDayOf(0, timeZone)
-    this[flywheelDatabase] = new FlywheelDatabase(ctx.datasourceSql, { migrate: flywheelStoreConfig.migrate === true, timeZone })
+    this[flywheelDatabase] = new FlywheelDatabase(ctx.datasourceSql, timeZone)
   }
 
   async [Service.init](): Promise<void> {
     const database = this[flywheelDatabase]
+    if (this.flywheelStoreConfig.migrate === true) {
+      await database.bringUp()
+      return
+    }
     await database.probe()
-    // A process that migrates has brought the tables up or failed to start; the others wait for it to.
-    if (this.flywheelStoreConfig.migrate === true) return
     this.ctx.effect(() => {
       const probing = setInterval(() => {
+        // A process that migrates has brought the tables up; only the others wait for one that does.
+        if (database.migrates) return
         database.probe().catch((error: unknown) => { this.ctx.logger.warn(`lyteboat flywheel store: reading the tables' state failed: ${String(error)}`) })
       }, this.flywheelStoreConfig.probeIntervalMs ?? DEFAULT_PROBE_INTERVAL_MS)
       probing.unref()
@@ -167,6 +188,10 @@ export default class FlywheelStoreService extends Service implements FlywheelSto
 
   availability(): FlywheelStoreAvailability {
     return this[flywheelDatabase].availability
+  }
+
+  migrate(): Promise<FlywheelStoreAvailability> {
+    return this[flywheelDatabase].bringUp()
   }
 
   recordEvaluation(record: FlywheelEvaluationRecord, write: FlywheelEvaluationWrite): Promise<boolean> {
@@ -222,11 +247,14 @@ export default class FlywheelStoreService extends Service implements FlywheelSto
 
   purgeExpired(now: number, retentionDays: number): Promise<FlywheelPurgeCounts> {
     const before = now - retentionDays * 86_400_000
+    // A report's `day` is in the database's time zone, and `YYYY-MM-DD` sorts as the days do.
+    const firstKeptDay = flywheelDayOf(before, this[flywheelDatabase].timeZone)
     return this[flywheelDatabase].handle().transaction().execute(async (trx) => {
       const evidence = await trx.deleteFrom('flywheel_turn_evidence').where('evaluated_at', '<', before).executeTakeFirst()
       const jobs = await trx.deleteFrom('flywheel_jobs').where('status', 'in', ['done', 'failed', 'cancelled']).where('ended_at', '<', before).executeTakeFirst()
-      const reports = await trx.updateTable('flywheel_daily_reports').set({ markdown: null, quotes: null })
-        .where('generated_at', '<', before).where('markdown', 'is not', null)
+      const reports = await trx.updateTable('flywheel_daily_reports').set({ markdown: null, quotes: null, error: null })
+        .where('day', '<', firstKeptDay)
+        .where(({ eb, or }) => or([eb('markdown', 'is not', null), eb('error', 'is not', null)]))
         .executeTakeFirst()
       return { evidence: Number(evidence.numDeletedRows), jobs: Number(jobs.numDeletedRows), reports: Number(reports.numUpdatedRows) }
     })

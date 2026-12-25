@@ -5,10 +5,12 @@
  * first saw the agent, judges each once, and stores the scores; a second start finds
  * nothing new and judges nothing again; `status` reads the database, `score`
  * judges one turn on request, and `db export` prints the tables' DDL; the day
- * after, the scoring process writes the day's report. The scoring process
- * never writes a session log.
+ * after, the scoring process writes the day's report. A patch that sets only
+ * the store's time zone still gets a database, in that zone, and a process
+ * configured for another zone than the database records does not start. The
+ * scoring process never writes a session log.
  */
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
@@ -151,8 +153,10 @@ describe('lyteboat flywheel (in process, scripted model)', () => {
 
     expect(run.code, run.stderr).toBe(0)
     const after = await status()
-    expect(after.database).toEqual({ available: true, schemaVersion: expect.any(String) as string })
+    expect(after.database).toEqual({ available: true, schemaVersion: expect.any(String) as string, timeZone: 'Asia/Shanghai' })
     expect(after.agents).toEqual([expect.objectContaining({ agentId: 'desk', enabled: true, paused: false, timeZone: 'Asia/Shanghai' })])
+    // The process stopped cleanly, so it ended its heartbeat: nobody serves the agent now.
+    expect(after.agents[0]).not.toHaveProperty('heartbeatAt')
     expect(after.jobs?.evaluate).toEqual({ queued: 0, running: 0, done: 0, failed: 0, cancelled: 0 })
   })
 
@@ -165,7 +169,8 @@ describe('lyteboat flywheel (in process, scripted model)', () => {
     expect(run.code, run.stderr).toBe(0)
     expect(judgeRequests()).toHaveLength(3)
     const after = await status()
-    expect(after.agents[0]?.usedTokensToday).toBeGreaterThan(0)
+    // Read from the row: `usedTokensToday` is 0 again once midnight has passed.
+    expect(Number(rowsOf('select used_tokens from flywheel_agents')[0]?.['used_tokens'])).toBeGreaterThan(0)
     expect(after.jobs?.evaluate).toEqual({ queued: 0, running: 0, done: 3, failed: 0, cancelled: 0 })
     expect(findSessionLogs(home).map(file => readFileSync(file))).toEqual(logsBefore)
   })
@@ -215,6 +220,8 @@ describe('lyteboat flywheel (in process, scripted model)', () => {
 
   it('writes the day\'s report with the scripted model once the next day has come, citing the turns it quotes', async () => {
     const day = String(rowsOf('select max(day) as day from flywheel_turn_evaluations')[0]?.['day'])
+    // The three turns were asked seconds apart, and midnight may have fallen between them.
+    const turnsOfDay = Number(rowsOf(`select count(*) as n from flywheel_turn_evaluations where day = '${day}'`)[0]?.['n'])
     const [dayYear = 0, dayMonth = 0, dayOfMonth = 0] = day.split('-').map(Number)
     // Noon of the next day in the store's time zone (UTC+8): the judged day is yesterday, and the report time has passed.
     vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true, now: Date.UTC(dayYear, dayMonth - 1, dayOfMonth + 1, 4) })
@@ -225,18 +232,47 @@ describe('lyteboat flywheel (in process, scripted model)', () => {
     const run = await running.stop()
 
     expect(run.code, run.stderr).toBe(0)
-    const [report] = rowsOf('select agent_id, day, revision, markdown, quotes, coverage from flywheel_daily_reports')
-    expect(report).toMatchObject({ agent_id: 'desk', day, revision: 1, markdown: '## 覆盖与总体\n当日的订单查询都答上了 [Q1]。' })
-    expect(JSON.parse(String(report?.['coverage']))).toEqual({ requestCount: 3, evaluatedTurns: 3, scoredTurns: 3, unfinishedTurns: 0 })
+    const [report] = rowsOf('select agent_id, day, revision, markdown, quotes, coverage, model, prompt_version from flywheel_daily_reports')
+    expect(report).toMatchObject({ agent_id: 'desk', day, revision: 1, markdown: '## 覆盖与总体\n当日的订单查询都答上了 [Q1]。', model: 'deepseek-official/deepseek-flash', prompt_version: expect.any(String) as string })
+    expect(JSON.parse(String(report?.['coverage']))).toEqual({ requestCount: turnsOfDay, evaluatedTurns: turnsOfDay, scoredTurns: turnsOfDay, unfinishedTurns: 0 })
     const quotes = JSON.parse(String(report?.['quotes'])) as { ref: string; agentId: string; sessionId: string; turn: number; evaluationId: string; evaluationRevision: number }[]
     expect(quotes).toEqual([{ agentId: 'desk', sessionId: expect.any(String) as string, turn: expect.any(Number) as number, ref: 'Q1', evaluationId: expect.any(String) as string, evaluationRevision: 1 }])
     expect(rowsOf('select session_id, turn from flywheel_turn_evaluations').map(row => `${String(row['session_id'])} ${String(row['turn'])}`)).toContain(`${quotes[0]?.sessionId ?? ''} ${String(quotes[0]?.turn)}`)
     const reportRequests = model.requests.filter(isReportRequest)
     expect(reportRequests).toHaveLength(1)
     expect(reportRequests[0]?.latestMessage).toContain(`# ${day} `)
-    expect(reportRequests[0]?.latestMessage).toContain('- 已评价轮次：3')
-    expect(reportRequests[0]?.latestMessage).toContain('| Q3 |')
+    expect(reportRequests[0]?.latestMessage).toContain(`- 已评价轮次：${String(turnsOfDay)}`)
+    expect(reportRequests[0]?.latestMessage).toContain(`| Q${String(turnsOfDay)} |`)
     expect(rowsOf('select status from flywheel_jobs where kind = \'report\'')).toEqual([{ status: 'done' }])
+  })
+
+  it('creates the database in the patched time zone when a patch sets only the store\'s time zone, and refuses to start in another', async () => {
+    const other = scratch.run('flywheel-zone')
+    const zoneFile = join(other.home, 'db', 'lyteboat.sqlite')
+    const inKolkata: PatchOptions = { id: 'flywheel-store', config: { timeZone: 'Asia/Kolkata' } }
+    const running = startComposition({ bundles: LYTEBOAT_FLYWHEEL_BUNDLES, args: ['--agents', AGENTS], patches: [FAST_WORKER, inKolkata], cwd: other.workspace, home: other.home, env: scriptedModelEnv(model), timeoutMs: 100_000 })
+    await running.waitForStdout(/^lyteboat flywheel: scoring desk /mu)
+    const recordedZones = (): unknown[] => {
+      if (!existsSync(zoneFile)) return []
+      const database = new DatabaseSync(zoneFile, { readOnly: true })
+      try {
+        return database.prepare('select time_zone from flywheel_agents').all().map(row => row['time_zone'])
+      } catch {
+        // The tables are being created.
+        return []
+      } finally {
+        database.close()
+      }
+    }
+    await vi.waitFor(() => { expect(recordedZones()).toEqual(['Asia/Kolkata']) }, { timeout: 60_000, interval: 50 })
+    const patched = await running.stop()
+
+    const unpatched = await bootComposition({ bundles: LYTEBOAT_FLYWHEEL_BUNDLES, args: ['--agents', AGENTS], cwd: other.workspace, home: other.home, env: scriptedModelEnv(model) })
+
+    expect(patched.code, patched.stderr).toBe(0)
+    expect(unpatched.code).toBe(1)
+    expect(unpatched.stderr).toContain('the database cuts days in Asia/Kolkata, and this process is configured for Asia/Shanghai; set the flywheel store\'s `timeZone` to Asia/Kolkata')
+    expect(unpatched.stdout).not.toContain('lyteboat flywheel: scoring')
   })
 
   it('is a usage error to run the scoring process without an agents directory', async () => {

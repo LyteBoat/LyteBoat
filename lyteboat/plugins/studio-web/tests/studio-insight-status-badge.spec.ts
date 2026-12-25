@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { studioInsightStatusBadge, studioInsightTurnProgress } from '../src/client/studio-insight-status-badge.ts'
+import { isStudioInsightScoringUnderWay, studioInsightStatusBadge, studioInsightTurnProgress } from '../src/client/studio-insight-status-badge.ts'
 import { studioInsightStatusFixture } from './fixtures/studio-insight-answers.ts'
 
 test('the badge says nothing until the scoring state is read', () => {
@@ -11,6 +11,22 @@ test('the badge warns that scoring is off before anything else', () => {
   const off = studioInsightStatusFixture({ evaluationEnabled: false, ready: false, notReadyReason: 'no model', turnDayCounts: { completed: 1, pending: 2, running: 0, failed: 0 } })
 
   expect(studioInsightStatusBadge(off)).toEqual({ text: '飞轮已关闭', tone: 'warn', dot: 'none' })
+})
+
+test('the badge says no scoring process runs, before the model\'s state and the day\'s queued jobs, when none serves the agent', () => {
+  const stopped = studioInsightStatusFixture({ served: false, ready: false, notReadyReason: 'no model', turnDayCounts: { completed: 1, pending: 2, running: 0, failed: 0 } })
+
+  expect(studioInsightStatusBadge(stopped)).toMatchObject({ text: '评分服务没有运行', tone: 'warn', dot: 'none' })
+  expect(studioInsightStatusBadge(studioInsightStatusFixture({ served: false, evaluationEnabled: false }))?.text).toBe('飞轮已关闭')
+})
+
+test('the day\'s scoring is under way only while jobs are queued or running and a scoring process serves the agent', () => {
+  const queued = { completed: 1, pending: 2, running: 0, failed: 0 }
+
+  expect(isStudioInsightScoringUnderWay(studioInsightStatusFixture({ turnDayCounts: queued }))).toBe(true)
+  expect(isStudioInsightScoringUnderWay(studioInsightStatusFixture({ turnDayCounts: queued, served: false }))).toBe(false)
+  expect(isStudioInsightScoringUnderWay(studioInsightStatusFixture())).toBe(false)
+  expect(isStudioInsightScoringUnderWay(null)).toBe(false)
 })
 
 test('the badge says the model is not ready, with the reason as its tooltip when there is one', () => {

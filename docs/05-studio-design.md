@@ -14,10 +14,10 @@ lyteboat 不改从 lyteboat-nano 来的样式，自己的样式另放文件。�
 
 | 文件 | 内容 | 能不能改 |
 |---|---|---|
-| `nano/index.css`、`nano/overview.css`、`nano/agentOverview.css`、`nano/evals.css` | 颜色变量、字号、组件和各页的样式 | 不能。四个文件和 lyteboat-nano 逐字节相同 |
+| `nano/index.css`、`nano/overview.css`、`nano/agentOverview.css`、`nano/evals.css`、`nano/flywheel.css` | 颜色变量、字号、组件和各页的样式；`flywheel.css` 是业务洞察页的，类名都以 `flywheel-` 开头 | 不能。五个文件和 lyteboat-nano 逐字节相同 |
 | `studio-lyteboat-<页>.css` | 只有 lyteboat 才有的元素，现有 `agent`、`chat`、`evals`、`session`、`shell` 五个 | 能 |
 
-- `studio-main.tsx` 按 `index`、`overview`、`agentOverview`、`evals` 的顺序导入四个 nano 文件，顺序就是层叠的先后。
+- `studio-main.tsx` 按 `index`、`overview`、`agentOverview`、`evals`、`flywheel` 的顺序导入五个 nano 文件，顺序就是层叠的先后。
 - `studio-lyteboat-<页>.css` 由用到它的组件导入。
 
 ### 1.1 lyteboat 自己的样式怎么写
@@ -33,7 +33,7 @@ lyteboat 不改从 lyteboat-nano 来的样式，自己的样式另放文件。�
 
 ### 1.2 同步 lyteboat-nano 的新样式
 
-1. 把四个文件从 lyteboat-nano 的 `src/lyteboat_nano/plugins/` 原样复制过来，不改一个字节。`index.css`、`overview.css`、`agentOverview.css` 来自 `studio/frontend/src/`，`evals.css` 来自 `evals/ui/`。
+1. 把五个文件从 lyteboat-nano 的 `src/lyteboat_nano/plugins/` 原样复制过来，不改一个字节。`index.css`、`overview.css`、`agentOverview.css` 来自 `studio/frontend/src/`，`evals.css` 来自 `evals/ui/`，`flywheel.css` 来自 `flywheel/ui/`。
 2. 更新 `lyteboat/plugins/studio-web/tests/studio-styles.spec.ts` 里的 `NANO_COMMIT` 和 `NANO_STYLESHEETS`：前者是来源提交号，后者是每个文件的 sha256。
 3. 对照新样式改组件的标签和类名，再核对本文的取值。
 4. 跑 `pnpm run build` 和 `pnpm run test:unit`，在深色和浅色下各看一遍每个页面。
@@ -134,6 +134,40 @@ lyteboat 不改从 lyteboat-nano 来的样式，自己的样式另放文件。�
 - 用户消息是靠右的气泡，回答不套气泡。思考过程在回答时展开，结束后收成一行。
 - 业务卡片排在回答的正文里，不进思考过程。卡片能用的颜色变量见 [03 §1.3](03-agent-development.md#13-每个文件每个字段)。
 - 只有 lyteboat 有的部分写在 `studio-lyteboat-chat.css`：历史会话、请求上下文、开场问题、业务卡片、回答末尾的「看过程」。
+
+### 4.3 业务洞察页
+
+业务洞察页一次看一个 agent 的自动评分，有总览、能力雷达、用户心智、日报四个标签页。每个标签页看什么，见 [03 §4.18](03-agent-development.md#418-给线上对话打分lyteboat-flywheel-与-diagnosisyml)。
+
+- 入口在顶栏的「评测」和「山海图」之间。它和别的页面上的飞轮入口一样，只在 `GET config/flywheel` 回答可用时出现（`useStudioShell().flywheel`）；不可用时 `/business` 转回首页。
+- 左栏是 agent 列表。换 agent 时标签页和日子不变。
+- 日子写在地址里：`day` 是最后一天，`from` 是第一天，只看一天时没有 `from`。读写用 `studio-days.ts` 的 `studioDayRangeIn` 和 `studioWithDayRange`。
+- 日报里的引用和各处的分数，都链到会话页的那一轮：`/agents/<agentId>/sessions?session=<sessionId>&turn=<n>`。
+- 合并新需求用弹窗填目标能力。合并和重新生成日报只给 editor 及以上（`canEditStudioFlywheel`）。
+- 在排队的日报每 2.5 秒重读一次，直到它结束；没有打分进程在服务这个 agent 时不重读。失败的那次显示原因，不再等。
+- 接口的报错是英文，页面按错误码给中文（`studio-insight-error-copy.ts`）。没有打分进程在跑时写「评分服务没有运行」。
+
+和 lyteboat-nano 的页面有这几处不同：
+
+| 不同 | 原因 |
+|---|---|
+| 没有「飞轮」页，也没有通向它的「明细」下钻和可点的漏斗格 | 飞轮页还没做。没有后端的功能不画（第 5 节） |
+| 「待关注」里没有「问题」一行 | 问题台账在飞轮页里，同上 |
+| 页头没有「运行」按钮和它的抽屉，页面上不能开关打分，没有轮次抽屉 | 它们指向的飞轮页和抽屉在下一步做 |
+| 日报的引用直接链到会话页，不经过引用详情 | 日报的回答已经带着每条引用通向哪一轮 |
+| 重新生成日报只排一个任务 | Studio 不调模型，日报由打分进程写（[01 §1.6](01-architecture.md#16-飞轮打分进程只读会话分数进数据库)） |
+| 页头徽标多一种状态「评分服务没有运行」 | 没有打分进程在服务这个 agent 时，排队的任务不会动，页面也不再轮询 |
+| 排队的日报在没有打分进程时显示等待说明，按钮写「排队中…」 | 这份日报要等打分进程启动才会写 |
+| 日报失败的原因按失败码显示中文 | 失败的原文可能带着模型服务商的话，只给 editor 和 admin 看；失败码所有角色都看得到 |
+| 日报正文不渲染站外链接：只有引用是链接，别的链接只显示文字，图片只显示替代文字 | 正文是模型写的，还引着用户的话，按不可信的 Markdown 处理 |
+
+### 4.4 概览和会话页上的分数
+
+两处分数都只在飞轮可用时出现，口径和业务洞察页一致：一轮的总分低于 3 分算低分。
+
+- **概览的河面。** 带子从技能接着流到「自动评分」一列，分成「3 分及以上」「低于 3 分」「没评分」三段。低分用 `--err`，没评分用 `--line-strong`。技能条上用红色标出这个技能低分轮次占的那一截。
+- **概览的上半部分。** 「业务洞察」一格的数字合计全部 agent，页面却一次只看一个 agent，所以点它打开在这个数字里占比最大的那个 agent。全部 agent 都关了打分时，写「飞轮已关闭」。
+- **会话页。** 评过分的轮次在时间线的状态格里有徽章，写「自动」加总分，如「自动 4.2」。颜色按结论取：差用红，一般用黄，好和不确定不上色。悬停给各维度的分数和评语；点开这一轮，详情里有「自动评分」和「评语」两行。
 
 ---
 

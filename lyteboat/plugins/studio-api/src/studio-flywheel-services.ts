@@ -14,6 +14,7 @@ import type { FlywheelStoreReports } from '@lyteboat/flywheel-store/reports'
 import type { TurnMetricsReaderService } from '@lyteboat/turn-metrics/reader'
 import type { StudioAudit } from './studio-audit.ts'
 import type { StudioCalendar } from './studio-calendar.ts'
+import type { StudioFlywheelMergeCounts } from './studio-flywheel-merge-counts.ts'
 
 /** The services and settings the flywheel's endpoints share. */
 export interface StudioFlywheelServices {
@@ -27,6 +28,8 @@ export interface StudioFlywheelServices {
   /** The Studio's calendar, for the endpoints that take the Studio's days; an agent's days are cut in the time zone its flywheel state records. */
   calendar: StudioCalendar
   audit: StudioAudit
+  /** The demand merges made so far, which the endpoints that reuse answers key them by. */
+  merges: StudioFlywheelMergeCounts
   /** A scoring process serves an agent while its last heartbeat is younger than this. */
   workerStaleMs: number
   /** Where a degraded answer is reported: figures the turn metrics could not supply. */

@@ -43,7 +43,7 @@
 - **业务 agent 只拿到它自己声明的能力。** `serve`、`eval`、`studio`、`inspect`、`flywheel` 五种业务模式都带业务底座（`@lyteboat/base`）：没有编码工具，没有沙箱和人工审批；模型请求里没有宿主的 persona、工作目录的 AGENTS.md 和本机装了哪些包。agent 要用的 dsh 工具和它的技能，写在它自己的组合里。
 - **与 dsh 生态兼容。** 轻舟是 dsh 的一个发行版：它以原包名接管 dsh 内核 16 个包的源码（`dsh/`），官方包和社区插件不改一行就跑在轻舟的实现上。与所跟踪的 dsh 版本在协议、接口、行为上保持兼容，由 G1–G6 六道闸门证明（[`dsh-compat/`](dsh-compat/README.md)）。
 - **有迹可查。** 模型看到的一切都能从会话日志还原；轻舟记录的事实都放在 dsh 已有的日志信封里。
-- **线上对话自动打分。** `lyteboat flywheel` 是和 `serve` 并列的常驻进程：只读会话日志，用模型给已经结束的轮次按四个维度打分，得出 good、fair、bad、uncertain 四种结论，存进本机的 SQLite 数据库。打分不写会话，每个 agent 有自己的 token 预算。
+- **线上对话自动打分。** `lyteboat flywheel` 是和 `serve` 并列的常驻进程：只读会话日志，用模型给已经结束的轮次按四个维度打分，得出 good、fair、bad、uncertain 四种结论，存进本机的 SQLite 数据库。打分不写会话，每个 agent 有自己的 token 预算。分数在 Studio 里看：顶栏多一页「业务洞察」，概览和会话页带上分数；打分进程每天给前一天写一份日报。
 
 ## 快速开始
 
@@ -108,7 +108,7 @@ lyteboat flywheel status                                       # 数据库是否
 | `lyteboat eval [选项]` | 跑一个 agent 的评测用例并逐轮检查（profile `eval`）；`lyteboat eval compare <前> <后>` 比较两次运行 |
 | `lyteboat release [选项]` | 让一个 agent 过发布闸门，通过就写下它的发布锁 `<agent>/agent.release.json`（profile `eval`，同 `lyteboat eval release`）；`--agents`、`--agent` 必填；通过退出 0，被拒退出 1 并在 stderr 说明是哪一步 |
 | `lyteboat inspect [选项]` | 按业务模式的样子挂上一个 agent，打印它由什么组成：工具（怎样到达模型）、技能及每个技能的检查、评测用例文件（profile `inspect`）；不建 agent 实例，不调模型；挂上退出 0，挂不上退出 1 并说明原因 |
-| `lyteboat studio [选项]` | 启动 Studio 工作台（profile `studio`）：查看 agent；editor 可以在对话栏里和 agent 对话，会话归 editor 的账户（operator），和业务会话存在一起，概览的数字不计入；用自己的账户与角色（admin、editor、viewer）或经授权网关登录；页面在 `/studio/`：首页是全部 agent 的概览，每个 agent 有概览、技能、工具、会话四个页签，评测在 `/studio/evals`，系统信息和用户角色在右侧抽屉里；API 在 `/api/studio`；`lyteboat studio account add \| set-password \| remove \| list` 管账户，口令从标准输入读；`lyteboat studio --help` |
+| `lyteboat studio [选项]` | 启动 Studio 工作台（profile `studio`）：查看 agent；editor 可以在对话栏里和 agent 对话，会话归 editor 的账户（operator），和业务会话存在一起，概览的数字不计入；用自己的账户与角色（admin、editor、viewer）或经授权网关登录；页面在 `/studio/`：首页是全部 agent 的概览，每个 agent 有概览、技能、工具、会话四个页签，评测在 `/studio/evals`，打分进程建过数据库时还有「业务洞察」（`/studio/business`），系统信息和用户角色在右侧抽屉里；API 在 `/api/studio`；`lyteboat studio account add \| set-password \| remove \| list` 管账户，口令从标准输入读；`lyteboat studio --help` |
 | `lyteboat flywheel [选项]` | 给线上对话打分的常驻进程（profile `flywheel`）：从轮次指标里发现 `--agents` 下各 agent 新结束的轮次，在每个 agent 的 token 预算内用模型逐轮打分，分数存进数据库；只读会话日志，不建 agent 实例；`status` 看数据库和打分状态，`score` 现评一轮，`db export` 打印建表语句；`lyteboat flywheel --help` |
 | `lyteboat config dump [选项]` | 打印组合后的插件树并退出；`--default` 只看 bundle 层 |
 
@@ -194,7 +194,7 @@ lyteboat flywheel status                                       # 数据库是否
 | `score --agent <id> --session <id> --turn <n> [--save]` | 现在就评这一轮并打印结果，`--save` 把结果存成这一轮的评分；评了退出 0，没评成退出 1 并说明原因 |
 | `db export` | 打印飞轮各表的建表语句，给不能自己建表的数据库账号用 |
 
-不带子命令时它常驻运行，启动后打印一行 `lyteboat flywheel: scoring <agent> (<provider>/<model>), …`。它只给真人用户的轮次打分，Studio 对话栏里的测试和用户取消的轮次不打；一个 agent 从打分进程第一次见到它起才打分，之前的轮次不补。打分的模型调用不属于任何会话，不写进会话日志，用量和复查要用的原始输出记在数据库里。评分口径、预算和 agent 自述文件 `diagnosis.yml` 见[开发业务 agent](docs/03-agent-development.md) §4.18。
+不带子命令时它常驻运行，启动后打印一行 `lyteboat flywheel: scoring <agent> (<provider>/<model>), …`。它只给真人用户的轮次打分，Studio 对话栏里的测试和用户取消的轮次不打；一个 agent 从打分进程第一次见到它起才打分，之前的轮次不补。打分的模型调用不属于任何会话，不写进会话日志，用量和复查要用的原始输出记在数据库里。常驻时它还每天给每个 agent 写前一天的日报。分数和日报在 Studio 的「业务洞察」页、概览和会话页里看。评分口径、预算、日报和 agent 自述文件 `diagnosis.yml` 见[开发业务 agent](docs/03-agent-development.md) §4.18。
 
 ### 编写业务 agent
 
@@ -226,7 +226,7 @@ configDependencies:
 - 每个 agent 有自己的工作目录 `$LYTEBOAT_HOME/agent-workdirs/<id>`：`/chat` 和评测的会话都记在它下面，不管进程从哪个目录启动，所以从任何目录启动的 `lyteboat serve` 都能用 `session_id` 续聊。
 - 每条请求记着是谁发的：`/chat` 记 `user:<user_id>`，评测记 `system:eval`。
 - 会话日志是唯一的事实来源。卡片和状态增量记在 `tool/result.meta.lyteboat` 上，请求上下文和准入判定记在人类消息的 `source.lyteboatRequest` 上，路由选中的技能是 dsh 自己的技能调用消息，拒识回复是 `source.provider` 为 `lyteboat` 的助手消息，导入的历史是一串已关闭的普通 turn；旁路调用的审计 `plugin:lyteboat/aux-llm-call` 是 dsh 的 plugin record，不认识它的读者会跳过。所以这些会话可以被 dsh 自己的持久化层重新打开。
-- 飞轮的评分、任务队列和各 agent 的打分状态存在 SQLite 数据库 `$LYTEBOAT_HOME/db/lyteboat.sqlite` 里（WAL 模式，本机多个进程可以同时读写）。会话、轮次指标、评测运行和 Studio 账户仍是文件。
+- 飞轮的评分、日报、任务队列和各 agent 的打分状态存在 SQLite 数据库 `$LYTEBOAT_HOME/db/lyteboat.sqlite` 里（WAL 模式，本机多个进程可以同时读写）。会话、轮次指标、评测运行和 Studio 账户仍是文件。
 - 内核的 dsh-base 关掉了上游默认打开的三项上传：随请求附带的会话日志（`session-log-deepseek`）、插件清单（`plugin-package-inventory-deepseek`），以及用户反馈后导出的会话遥测（`session-telemetry-otel`）。模型服务只收到请求本身，会话不离开本机（[`dsh-compat/COMPAT.md`](dsh-compat/COMPAT.md) §8）。
 
 ## 文档
@@ -268,8 +268,8 @@ dsh.upstream.json     所跟踪的 dsh 版本
 | `lyteboat/bundles/eval` | `@lyteboat/eval` | `lyteboat eval` 背后的 bundle：只声明选中的 agent，挂上 session-controller（不带 Web 界面）和 eval-runner，跑完按结果退出 |
 | `lyteboat/bundles/serve` | `@lyteboat/serve` | `lyteboat serve` 背后的服务 bundle：声明 `--agents` 里的全部 agent，挂上 dsh 的 session-controller（不带 Web 界面）、`/chat` 和轮次指标记录器 |
 | `lyteboat/bundles/inspect` | `@lyteboat/inspect` | `lyteboat inspect` 背后的 bundle：带业务底座，按 serve、eval 的样子挂上一个 agent（挂不上就报原因，退出码 1），用 agent-inspector 与评测记录读出它的工具（怎样到达模型）、技能及每个技能的检查、用例文件，打印成文字或一个 JSON 对象（`--result json`）；不建 agent 实例，不调模型 |
-| `lyteboat/bundles/studio` | `@lyteboat/studio` | `lyteboat studio` 背后的 bundle：带业务底座，agent 的工具和技能按 serve 的样子挂上；声明 `--agents` 里的全部 agent（目录变了就重载），挂上 agent-inspector、session-index、轮次指标读取器、评测记录、studio-auth、studio-api 与 studio-web；对话栏经 session-controller 和不开路由的 chat-api 跑会话，不提供 `/chat`、dsh 自己的 `/api` 和 `/api/remote.mux`；它起的评测运行是 `lyteboat eval` 子进程；`account` 子命令管账户 |
-| `lyteboat/bundles/flywheel` | `@lyteboat/flywheel` | `lyteboat flywheel` 背后的 bundle：带业务底座，声明 `--agents` 里的全部 agent（目录变了就重载，挂不上的只记日志），挂上 agent-inspector、session-index、轮次指标读取器、datasource-sql 和飞轮的 store、judge、worker；常驻时启动 worker 并报告给哪些 agent 打分、用什么模型，`status`、`score`、`db export` 答完就退出；不建 agent 实例，不写会话 |
+| `lyteboat/bundles/studio` | `@lyteboat/studio` | `lyteboat studio` 背后的 bundle：带业务底座，agent 的工具和技能按 serve 的样子挂上；声明 `--agents` 里的全部 agent（目录变了就重载），挂上 agent-inspector、session-index、轮次指标读取器、评测记录、studio-auth、studio-api 与 studio-web；另挂 datasource-sql 和飞轮 store 的五个服务，用打分进程建好的数据库，自己不建表、不迁移，也不挂 judge；对话栏经 session-controller 和不开路由的 chat-api 跑会话，不提供 `/chat`、dsh 自己的 `/api` 和 `/api/remote.mux`；它起的评测运行是 `lyteboat eval` 子进程；`account` 子命令管账户 |
+| `lyteboat/bundles/flywheel` | `@lyteboat/flywheel` | `lyteboat flywheel` 背后的 bundle：带业务底座，声明 `--agents` 里的全部 agent（目录变了就重载，挂不上的只记日志），挂上 agent-inspector、session-index、轮次指标读取器、datasource-sql 和飞轮的 store（五个服务）、judge、worker；常驻时启动 worker（打分、写日报、清理）并报告给哪些 agent 打分、用什么模型，`status`、`score`、`db export` 答完就退出；不建 agent 实例，不写会话 |
 | `lyteboat/plugins/distro` | `@lyteboat/distro` | `lyteboatDistro` 服务：内核来自哪个 dsh 版本、这次构建带了哪些内核扩展 |
 | `lyteboat/plugins/tool-policy` | `@lyteboat/tool-policy` | 工具可见性、状态增量；`./agent` 在 agent 的组合文件里声明策略，`inherited: visible \| hidden` 决定没有声明点名的继承工具是否可见；`visible(scope)` 回答一个新 agent 在某个常驻作用域下、激活之前看得到的工具；`foldState(events)` 从一份存下的日志折出会话状态 |
 | `lyteboat/plugins/model-side-call` | `@lyteboat/model-side-call` | 旁路模型调用（技能路由、准入分类）：各自带超时，每次调用在会话里留一条 plugin record 审计记录；在 `maxTokens` 处截断的回答算失败；`reasoningEffort` 配置旁路调用请求的推理强度 |
@@ -287,13 +287,13 @@ dsh.upstream.json     所跟踪的 dsh 版本
 | `lyteboat/plugins/chat-api` | `@lyteboat/chat-api` | `/chat`：业务调用方的入口。消息经 dsh 的 session-controller 进会话，请求（owner、trace id、上下文）记在人类消息上，请求带的外部历史先排进会话；回答是一个 JSON 或 enterprise 事件流，卡片放在正文标记处；共享密钥鉴权、会话归属、重复 `message_id` 检查、断连取消；agent 行可以登记帧装饰器给帧加字段；`routes: false` 时不开路由，只给 Studio 的对话栏答题 |
 | `lyteboat/plugins/eval-runner` | `@lyteboat/eval-runner` | 评测：读用例（YAML，严格校验），每个用例一个新会话、逐轮经 session-controller 提交，从会话日志读出每轮的表现并检查；real 模式录下会话，replay 模式不调模型、按录音回放；写出运行结果与报告，比较两次运行；`./records` 给 Studio 读磁盘上的运行与用例文件 |
 | `lyteboat/plugins/studio-auth` | `@lyteboat/studio-auth` | Studio 的登录：运维用命令建的账户（scrypt 口令）、admin/editor/viewer 角色授予（不能改自己的角色，至少留一个 admin）、签名令牌、网关模式（共享密钥头加用户 id 头）、登录限流（同一用户名与来源连续 5 次失败，锁 30 秒）；`./accounts` 给账户命令用 |
-| `lyteboat/plugins/studio-web` | `@lyteboat/studio-web` | Studio 的页面：按 lyteboat-nano 的界面重做的 React 单页应用（`src/client`，数据从 `/api/studio` 取），顶栏有「概览」「轻舟」「评测」「山海图」四项。「概览」画出全部 agent 在所选日子里的轮次和技能，「轻舟」下每个 agent 有概览、技能、工具、会话，「评测」有数据集、用例、运行和对比，「山海图」还是占位页；系统信息和用户角色在右侧抽屉里；深色和浅色两套主题，默认深色，规则见 [Studio 界面规范](docs/05-studio-design.md)。agent 各页的右边是对话栏：流式显示思考、工具调用、正文和 A2UI 卡片，默认 16 种以外的组件由 agent 的 `web/card-components.js` 画（没有就是灰色占位框，这个文件在 `/studio/agents/<id>/card-components.js` 免登录提供），每条回答下有技能、结局、用时和「看过程」，点开就是会话页里的那一轮；`pnpm run build` 用 Vite 构建到 `lib/web`，在 `/studio` 下以严格的 CSP 提供 |
-| `lyteboat/plugins/studio-api` | `@lyteboat/studio-api` | Studio 的 HTTP API，挂在宿主 web server 的 `/api/studio`：Host 允许名单、按角色检查、请求体按 contracts 的 schema 严格校验；供登录、用户与角色、系统信息、agent 列表（带卡片组件模块的内容哈希）与工作台、会话、概览和评测（运行是 `lyteboat eval` 子进程）使用；概览的天按 `timeZone` 配置的时区算，默认 `Asia/Shanghai`，admin 能热修已有技能的 SKILL.md；editor 经 `POST agents/:id/chat` 在对话栏里发消息，回答是 `/chat` 的 enterprise 事件流；每次改动和每条测试消息写进审计日志 |
+| `lyteboat/plugins/studio-web` | `@lyteboat/studio-web` | Studio 的页面：按 lyteboat-nano 的界面重做的 React 单页应用（`src/client`，数据从 `/api/studio` 取），顶栏有「概览」「轻舟」「评测」「山海图」四项。「概览」画出全部 agent 在所选日子里的轮次和技能，「轻舟」下每个 agent 有概览、技能、工具、会话，「评测」有数据集、用例、运行和对比，「山海图」还是占位页；打分进程建过数据库时，「评测」和「山海图」之间多一项「业务洞察」，有总览、能力雷达、用户心智、日报四个标签页，editor 可以把一条新需求并入另一项能力、重新生成日报，概览的河面这时按分数给每个技能的轮次分色，会话页每个评过分的轮次旁有分数徽章和评语；系统信息和用户角色在右侧抽屉里；深色和浅色两套主题，默认深色，规则见 [Studio 界面规范](docs/05-studio-design.md)。agent 各页的右边是对话栏：流式显示思考、工具调用、正文和 A2UI 卡片，默认 16 种以外的组件由 agent 的 `web/card-components.js` 画（没有就是灰色占位框，这个文件在 `/studio/agents/<id>/card-components.js` 免登录提供），每条回答下有技能、结局、用时和「看过程」，点开就是会话页里的那一轮；`pnpm run build` 用 Vite 构建到 `lib/web`，在 `/studio` 下以严格的 CSP 提供 |
+| `lyteboat/plugins/studio-api` | `@lyteboat/studio-api` | Studio 的 HTTP API，挂在宿主 web server 的 `/api/studio`：Host 允许名单、按角色检查、请求体按 contracts 的 schema 严格校验；供登录、用户与角色、系统信息、agent 列表（带卡片组件模块的内容哈希）与工作台、会话、概览和评测（运行是 `lyteboat eval` 子进程）使用；概览的天按 `timeZone` 配置的时区算，默认 `Asia/Shanghai`，admin 能热修已有技能的 SKILL.md；`GET config/flywheel` 回答飞轮的数据能不能看，`flywheel/` 下的 13 个路由只在飞轮 store 的五个服务都挂上时才有，数据库不能用时回 `not_found`；editor 经 `POST agents/:id/chat` 在对话栏里发消息，回答是 `/chat` 的 enterprise 事件流；每次改动和每条测试消息写进审计日志 |
 | `lyteboat/plugins/datasource-sql` | `@lyteboat/datasource-sql` | SQL 数据源：打开部署的数据库，在一把锁下跑各表拥有者的迁移，把方言差异收在 `datasourceSql` 服务后面，自己不认识任何表。现在只有 SQLite（`node:sqlite` 加 Kysely），文件默认在 `$LYTEBOAT_HOME/db/lyteboat.sqlite`，WAL 模式，本机多个进程可以同时读写 |
-| `lyteboat/plugins/flywheel-store` | `@lyteboat/flywheel-store` | 飞轮的表、迁移和表上的全部查询，分三个服务：评分记录（`flywheelStore`）、agent 的打分状态和 token 预算（`./agents`）、任务队列（`./jobs`）；只有常驻的打分进程和 `score --save` 建表、迁移 |
-| `lyteboat/plugins/flywheel-judge` | `@lyteboat/flywheel-judge` | 飞轮的 judge：把一轮对话连同 agent 的能力目录和 `diagnosis.yml` 交给模型，按评分标准判定，校验模型的输出，算出各维度的分数和结论；不读数据库，模型调用不写会话日志 |
-| `lyteboat/plugins/flywheel-worker` | `@lyteboat/flywheel-worker` | 飞轮的 worker：从轮次指标里发现新结束的轮次并排队，在每个 agent 的每日和每分钟 token 预算内领任务、调 judge、存结果，按保留期清理；`scoreTurn` 在队列之外现评一轮 |
-| `lyteboat/core/contracts` | `@lyteboat/contracts` | 轻舟在 dsh 接缝上的声明：工具与技能元数据、内核的 `lyteboat/*` 事件（再导出）、日志节点、投影键、提示词顺序、`LyteboatDistro`，以及所声明 JSON 类型的 zod schema；`./studio` 是 Studio API 的请求与回答类型，`./cli` 是 `lyteboat inspect --result json` 输出的类型与 schema、`lyteboat flywheel status --result json` 输出的类型，以及模式 runner 的 id 表，`./flywheel` 是飞轮的评分标准常量和各包共用的类型与 schema |
+| `lyteboat/plugins/flywheel-store` | `@lyteboat/flywheel-store` | 飞轮的表、迁移和表上的全部查询，分五个服务：评分记录（`flywheelStore`）、agent 的打分状态、token 预算和新需求的合并（`./agents`）、任务队列（`./jobs`）、业务洞察页的七个统计（`./insight`）、日报（`./reports`）；只有常驻的打分进程和 `score --save` 建表、迁移 |
+| `lyteboat/plugins/flywheel-judge` | `@lyteboat/flywheel-judge` | 飞轮的 judge：把一轮对话连同 agent 的能力目录和 `diagnosis.yml` 交给模型，按评分标准判定，校验模型的输出，算出各维度的分数和结论；`writeDailyReport` 拿一天的统计和样本轮次写日报；不读数据库，模型调用不写会话日志 |
+| `lyteboat/plugins/flywheel-worker` | `@lyteboat/flywheel-worker` | 飞轮的 worker：从轮次指标里发现新结束的轮次并排队，在每个 agent 的每日和每分钟 token 预算内领任务、调 judge、存结果，按保留期清理；每天过了 `reportAfter` 给前一天排日报任务，评分没完就等到 `reportDeadline`；`scoreTurn` 在队列之外现评一轮 |
+| `lyteboat/core/contracts` | `@lyteboat/contracts` | 轻舟在 dsh 接缝上的声明：工具与技能元数据、内核的 `lyteboat/*` 事件（再导出）、日志节点、投影键、提示词顺序、`LyteboatDistro`，以及所声明 JSON 类型的 zod schema；`./studio` 是 Studio API 的请求与回答类型，`./cli` 是 `lyteboat inspect --result json` 输出的类型与 schema、`lyteboat flywheel status --result json` 输出的类型，以及模式 runner 的 id 表，`./flywheel` 是飞轮的评分标准常量和各包共用的类型与 schema，`./studio-flywheel` 是 Studio 飞轮路由的请求与回答类型 |
 | `examples/agents/finance` | `@lyteboat/agent-finance` | 金融智能体：刻意做到最小的示例业务 agent，只用公开理财常识。资产总览、按「100 减年龄」的配置诊断（两张卡）、三个概念的投资者教育，三个路由技能；每轮第一步先准入（未授权出门槛卡、范围外拒识、投教与寒暄放行），客户由请求上下文指明 |
 | `lyteboat/test-support/testkit` | `@lyteboat/testkit` | 测试支撑：单元宿主（dsh 服务、内核的 agent loop）与 `MockAdapter`、进程内组合启动（评测、inspect 这类跑到退出，serve、Studio 这类边跑边测）、每个测试文件的临时 home 与工作区、会话日志读取与重开检查、JSON Lines 文件读取、脚本化模型、`/chat` 与 Studio 对话栏的测试客户端、启动器进程 |
 
@@ -328,7 +328,7 @@ dsh.upstream.json     所跟踪的 dsh 版本
 
 - 跟踪 dsh **0.2.2-rc.5**（`dsh.upstream.json`）。内核是它的导入，加上轻舟登记的三个扩展（`agent-loop-intake`、`agent-loop-pre-assemble`、`session-controller-prompt-source`）和 dsh-base 的一项发行版策略（关掉三项上传，COMPAT §8），上面所有闸门都对它通过。
 - 提供九个命令：原生底座的 `lyteboat web`（dsh 的 web 应用）和 `headless`（一次性任务，dsh 自己的 agent 作答）；业务底座的 `serve`（`/chat` 服务）、`eval`（评测用例）、`release`（发布闸门与发布锁）、`inspect`（agent 由什么组成）、`studio`（Studio 工作台）、`flywheel`（给线上对话打分）；以及看任一 profile 组合后插件树的 `config dump`，以及它们背后的能力插件、金融智能体、发行版工具与 16 包内核、兼容性闸门 G1–G6。完整清单见 [CHANGELOG](CHANGELOG.md)。
-- 飞轮分四步做，第一步已经做完：打分进程 `lyteboat flywheel`、SQL 数据源（SQLite）、评分表与任务队列、judge 和 worker。还没做的依次是：业务洞察页面和日报；深度复盘和转评测用例；MySQL。评分质量还没有用真模型对照过。
+- 飞轮分四步做，前两步已经做完。第一步：打分进程 `lyteboat flywheel`、SQL 数据源（SQLite）、评分表与任务队列、judge 和 worker。第二步：Studio 的「业务洞察」页、概览和会话页上的分数、日报。还没做的依次是：飞轮页（对话明细、深度评审、问题台账）和转评测用例；MySQL。评分质量还没有用真模型对照过。
 - 已知限制：
   - 业务模式的模型请求里还有几处宿主的痕迹：dsh 的技能调用消息带着技能目录的绝对路径；上下文压缩的摘要指令是按编码助手写的；每个循环请求带一条 working-directory 运行时上下文，内容是服务器上 agent 工作目录的绝对路径。persona 里不能再写 `{{cwd}}`：dsh 不再提供这个变量，留着它请求前就报错。另外，启动器仍会读它启动目录里的 `.env`（留给运维放部署配置）。
   - 没有记忆和推荐问。旁路调用默认用 agent 自己的模型；技能路由可以在 `lyteboatAgentDef` 的 `skillRouting` 里另指 provider 和 model，准入分类还不能单独指定。

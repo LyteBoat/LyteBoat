@@ -5,13 +5,14 @@
  */
 import { describe, expect, test } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
-import type { FlywheelDailyReportCoverage, FlywheelDailyReportReference, FlywheelJobClaim } from '@lyteboat/contracts/flywheel'
+import type { FlywheelDailyReportCoverage, FlywheelDailyReportReference, FlywheelDailyReportStamp, FlywheelJobClaim } from '@lyteboat/contracts/flywheel'
 import type { FlywheelDailyReportEnd } from '@lyteboat/flywheel-store/reports'
 import { DAY_MS, MINUTE_MS, MORNING, flywheelDatabaseFile, mountFlywheelStore, runOnFlywheelTables, sampleRecord, scoredCapability, syncHelper } from './fixtures/flywheel-store-host.ts'
 
 const DAY = '2026-03-10'
 const LEASE_MS = 120_000
 const COVERAGE: FlywheelDailyReportCoverage = { requestCount: 12, evaluatedTurns: 9, scoredTurns: 8, unfinishedTurns: 1 }
+const STAMP: FlywheelDailyReportStamp = { model: 'mock/judge', promptVersion: '1' }
 
 async function hostWithHelper(): Promise<Context> {
   const ctx = await mountFlywheelStore(flywheelDatabaseFile())
@@ -29,7 +30,7 @@ async function claimReport(ctx: Context, now = MORNING): Promise<FlywheelJobClai
 }
 
 const completed = (references: FlywheelDailyReportReference[] = [], now = MORNING + MINUTE_MS): FlywheelDailyReportEnd =>
-  ({ status: 'completed', now, durationMs: 800, usedTokens: 4_000, markdown: 'Orders went well [Q1].', references, coverage: COVERAGE })
+  ({ status: 'completed', now, durationMs: 800, usedTokens: 4_000, markdown: 'Orders went well [Q1].', references, coverage: COVERAGE, stamp: STAMP })
 
 const failed = (error = 'provider_error: upstream is down', now = MORNING + MINUTE_MS): FlywheelDailyReportEnd =>
   ({ status: 'failed', now, durationMs: 300, usedTokens: 150, error, errorCode: 'provider_error' })
@@ -86,7 +87,7 @@ describe('flywheelStoreReports.begin', () => {
     const givenUp = await ctx.flywheelStoreReports.read('helper', DAY)
     const next = await begin(ctx, 1, MORNING + 2 * DAY_MS + 1)
 
-    expect(givenUp.attempt).toEqual({ agentId: 'helper', day: DAY, revision: 1, status: 'failed', error: expect.stringContaining('given up') as string, references: [], createdAt: MORNING, generatedAt: MORNING + 2 * DAY_MS })
+    expect(givenUp.attempt).toEqual({ agentId: 'helper', day: DAY, revision: 1, status: 'failed', error: expect.stringContaining('given up') as string, errorCode: 'expired', references: [], createdAt: MORNING, generatedAt: MORNING + 2 * DAY_MS })
     expect(givenUp.attempt?.error).toContain('expired')
     expect(next).toEqual({ ok: true, revision: 2 })
     expect((await ctx.flywheelStoreReports.read('helper', DAY)).attempt).toMatchObject({ revision: 2, status: 'pending' })
@@ -128,7 +129,7 @@ describe('flywheelStoreReports.begin', () => {
 })
 
 describe('flywheelStoreReports.finish', () => {
-  test('stores the report with its quotes and coverage and ends the job done when the attempt completed', async () => {
+  test('stores the report with its quotes, its coverage, and what wrote it, and ends the job done when the attempt completed', async () => {
     const ctx = await hostWithHelper()
     await begin(ctx, 0)
     const reference: FlywheelDailyReportReference = { agentId: 'helper', sessionId: 's1', turn: 1, ref: 'Q1', evaluationId: 'e'.repeat(32), evaluationRevision: 1 }
@@ -137,11 +138,20 @@ describe('flywheelStoreReports.finish', () => {
 
     expect(ended).toBe(true)
     expect((await ctx.flywheelStoreReports.read('helper', DAY)).report).toEqual({
-      agentId: 'helper', day: DAY, revision: 1, status: 'completed', markdown: 'Orders went well [Q1].', references: [reference], coverage: COVERAGE,
+      agentId: 'helper', day: DAY, revision: 1, status: 'completed', markdown: 'Orders went well [Q1].', references: [reference], coverage: COVERAGE, stamp: STAMP,
       createdAt: MORNING, generatedAt: MORNING + MINUTE_MS,
     })
     expect(await reportJobs(ctx)).toEqual([{ target: { kind: 'report', agentId: 'helper', day: DAY, revision: 1 }, status: 'done', usedTokens: 4_000 }])
     expect((await ctx.flywheelStoreAgents.list(MORNING + MINUTE_MS))[0]?.usedTokensToday).toBe(4_000)
+  })
+
+  test('stores a report no model wrote with the report prompt\'s version alone', async () => {
+    const ctx = await hostWithHelper()
+    await begin(ctx, 0)
+
+    await ctx.flywheelStoreReports.finish(await claimReport(ctx), { status: 'completed', now: MORNING + MINUTE_MS, durationMs: 1, usedTokens: 0, markdown: 'Nothing was judged.', references: [], coverage: COVERAGE, stamp: { promptVersion: '1' } })
+
+    expect((await ctx.flywheelStoreReports.read('helper', DAY)).report?.stamp).toEqual({ promptVersion: '1' })
   })
 
   test('keeps the reason, cut to what its column holds, and ends the job failed with the code when the attempt failed', async () => {
@@ -152,7 +162,7 @@ describe('flywheelStoreReports.finish', () => {
 
     expect(ended).toBe(true)
     const reading = await ctx.flywheelStoreReports.read('helper', DAY)
-    expect(reading).toMatchObject({ outdated: false, attempt: { revision: 1, status: 'failed', references: [], generatedAt: MORNING + MINUTE_MS }, latestRevision: 1 })
+    expect(reading).toMatchObject({ outdated: false, attempt: { revision: 1, status: 'failed', errorCode: 'provider_error', references: [], generatedAt: MORNING + MINUTE_MS }, latestRevision: 1 })
     expect(reading).not.toHaveProperty('report')
     expect(reading.attempt?.error).toBe(`${'x'.repeat(1023)}\u{1F600}`)
     expect(await reportJobs(ctx)).toEqual([{ target: { kind: 'report', agentId: 'helper', day: DAY, revision: 1 }, status: 'failed', usedTokens: 150, errorCode: 'provider_error' }])
@@ -239,7 +249,7 @@ describe('flywheelStoreReports.read', () => {
 
     expect([tooEarly.reports, purged.reports, again.reports]).toEqual([0, 1, 0])
     expect(await ctx.flywheelStoreReports.read('helper', DAY)).toEqual({
-      report: { agentId: 'helper', day: DAY, revision: 1, status: 'completed', references: [], coverage: COVERAGE, createdAt: MORNING, generatedAt: MORNING + MINUTE_MS },
+      report: { agentId: 'helper', day: DAY, revision: 1, status: 'completed', references: [], coverage: COVERAGE, stamp: STAMP, createdAt: MORNING, generatedAt: MORNING + MINUTE_MS },
       outdated: false,
       latestRevision: 1,
     })

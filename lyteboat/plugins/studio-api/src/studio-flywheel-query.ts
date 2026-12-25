@@ -3,7 +3,8 @@
  * month. An agent the flywheel's store does not know is `not_found`; a
  * malformed day or month, a span that runs backwards, and one longer than
  * {@link STUDIO_FLYWHEEL_MAX_DAYS} are `invalid_request`. A day is a calendar
- * name only; which instants it covers is the agent's time zone's to say.
+ * name only; which instants it covers, and which day a time falls on, is for
+ * the `StudioCalendar` of the agent's time zone to say.
  * @module @lyteboat/studio-api/studio-flywheel-query
  */
 
@@ -11,9 +12,7 @@ import type { FlywheelAgentState, FlywheelDayRange } from '@lyteboat/contracts/f
 import { STUDIO_FLYWHEEL_MAX_DAYS } from '@lyteboat/contracts/studio-flywheel'
 import type { FlywheelStoreAgents } from '@lyteboat/flywheel-store/agents'
 import { StudioApiError } from './studio-api-router.ts'
-import { isStudioDay, studioDayCount } from './studio-calendar.ts'
-
-const DAY_MS = 86_400_000
+import { isStudioDay, studioDayAfter, studioDayCount } from './studio-calendar.ts'
 
 /**
  * @param agents - the flywheel's agents.
@@ -26,6 +25,16 @@ export async function studioFlywheelAgentOf(agents: FlywheelStoreAgents, agentId
   const agent = (await agents.list(now)).find(candidate => candidate.agentId === agentId)
   if (agent === undefined) throw new StudioApiError('not_found', `the flywheel knows no agent ${agentId}`)
   return agent
+}
+
+/**
+ * @param agent - an agent's scoring state.
+ * @param now - the time.
+ * @param workerStaleMs - how old a scoring process's heartbeat may be.
+ * @returns whether a scoring process serves the agent: one that stopped cleanly has no heartbeat, one that died has a heartbeat that grows old.
+ */
+export function isStudioFlywheelAgentServed(agent: FlywheelAgentState, now: number, workerStaleMs: number): boolean {
+  return agent.heartbeatAt !== undefined && now - agent.heartbeatAt < workerStaleMs
 }
 
 /**
@@ -78,24 +87,5 @@ export function studioFlywheelMonthOf(query: URLSearchParams): FlywheelDayRange 
  * @returns the span.
  */
 export function studioFlywheelDaysEndingAt(lastDay: string, count: number): FlywheelDayRange {
-  return { fromDay: new Date(Date.parse(`${lastDay}T00:00:00Z`) - (count - 1) * DAY_MS).toISOString().slice(0, 10), toDay: lastDay }
-}
-
-/**
- * @param range - a span of days.
- * @returns the name of each of its days, oldest first.
- */
-export function studioFlywheelDayNames({ fromDay, toDay }: FlywheelDayRange): string[] {
-  const first = Date.parse(`${fromDay}T00:00:00Z`)
-  return Array.from({ length: studioDayCount(fromDay, toDay) }, (_, index) => new Date(first + index * DAY_MS).toISOString().slice(0, 10))
-}
-
-/**
- * @param timeZone - an IANA time zone name.
- * @param at - a time (epoch ms).
- * @returns the day that time falls on there.
- */
-export function studioFlywheelDayAt(timeZone: string, at: number): string {
-  // The en-CA date is written YYYY-MM-DD.
-  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at)
+  return { fromDay: studioDayAfter(lastDay, 1 - count), toDay: lastDay }
 }

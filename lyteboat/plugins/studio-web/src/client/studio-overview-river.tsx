@@ -143,8 +143,7 @@ function RiverScoreLabels({ column, scores }: { column: StudioRiverScoreColumn; 
   )
 }
 
-function RiverOutputBox({ caption, name, figure: { value, text, note, to }, x, width, span: { y, height } }: {
-  caption: string
+function RiverOutputBox({ name, figure: { value, text, note, to }, x, width, span: { y, height } }: {
   name: string
   figure: RiverOutputFigure
   x: number
@@ -153,19 +152,16 @@ function RiverOutputBox({ caption, name, figure: { value, text, note, to }, x, w
 }) {
   const textX = x + 16
   return (
-    <>
-      <text className="overview-caption" x={x} y={y - 10}>{caption}</text>
-      <Link aria-label={`${name}：${value ?? ''} ${text}`} className="overview-link" to={to}>
-        <rect className="overview-output" height={height} rx="6" width={width} x={x} y={y} />
-        <text className="overview-name" x={textX} y={y + 24}>{name}</text>
-        <text className="overview-chevron" textAnchor="end" x={x + width - 16} y={y + 24}>›</text>
-        <text x={textX} y={y + 49}>
-          {value !== null && <tspan className="overview-value">{value}</tspan>}
-          <tspan className="overview-unit" dx={value === null ? 0 : 6}>{text}</tspan>
-        </text>
-        {note !== null && <text className="overview-unit" x={textX} y={y + 69}>{studioDrawingFitText(note, 12, width - 32)}</text>}
-      </Link>
-    </>
+    <Link aria-label={`${name}：${value ?? ''} ${text}`} className="overview-link" to={to}>
+      <rect className="overview-output" height={height} rx="6" width={width} x={x} y={y} />
+      <text className="overview-name" x={textX} y={y + 24}>{name}</text>
+      <text className="overview-chevron" textAnchor="end" x={x + width - 16} y={y + 24}>›</text>
+      <text x={textX} y={y + 49}>
+        {value !== null && <tspan className="overview-value">{value}</tspan>}
+        <tspan className="overview-unit" dx={value === null ? 0 : 6}>{text}</tspan>
+      </text>
+      {note !== null && <text className="overview-unit" x={textX} y={y + 69}>{studioDrawingFitText(note, 12, width - 32)}</text>}
+    </Link>
   )
 }
 
@@ -236,6 +232,7 @@ export function StudioOverviewRiver({ width, model, evals, insight }: {
     [columns.output, '产出'],
   ]
   const evalsFigure: RiverOutputFigure = evals.state === 'ready' ? evals.data.output : { value: null, text: LOAD_FAILED, note: null, to: '/evals' }
+  const insightOutput = scoreColumn !== null && insight !== null ? { figure: insight.output, span: scoreColumn.insight } : null
 
   return (
     <div className="overview-layers" style={{ height }}>
@@ -257,10 +254,12 @@ export function StudioOverviewRiver({ width, model, evals, insight }: {
           <RiverSkillLabel barX={columns.skill} key={skill.key} room={skillRoom} scored={scoreColumn !== null} skill={skill} />
         ))}
         {scoreColumn !== null && model.scores !== null && <RiverScoreLabels column={scoreColumn} scores={model.scores} />}
-        {scoreColumn !== null && insight !== null && (
-          <RiverOutputBox caption="业务价值" figure={insight.output} name="业务洞察" span={scoreColumn.insight} width={layout.output.width} x={columns.output} />
+        {insightOutput !== null && <text className="overview-caption" x={columns.output} y={insightOutput.span.y - 10}>业务价值</text>}
+        <text className="overview-caption" x={columns.output} y={layout.output.y - 10}>智能体优化</text>
+        {insightOutput !== null && (
+          <RiverOutputBox figure={insightOutput.figure} name="业务洞察" span={insightOutput.span} width={layout.output.width} x={columns.output} />
         )}
-        <RiverOutputBox caption="智能体优化" figure={evalsFigure} name="评测" span={layout.output} width={layout.output.width} x={columns.output} />
+        <RiverOutputBox figure={evalsFigure} name="评测" span={layout.output} width={layout.output.width} x={columns.output} />
       </svg>
     </div>
   )

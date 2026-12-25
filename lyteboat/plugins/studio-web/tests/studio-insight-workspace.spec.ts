@@ -3,7 +3,7 @@ import type { StudioFlywheelAgent } from '@lyteboat/contracts/studio-flywheel'
 import { studioInsightLandingAgentId, studioInsightPath, studioInsightTabOf } from '../src/client/studio-insight-workspace.ts'
 
 function agentOf(agentId: string): StudioFlywheelAgent {
-  return { agentId, name: agentId, evaluationEnabled: true, ready: true, monitoringPaused: false }
+  return { agentId, name: agentId, evaluationEnabled: true, ready: true, served: true, monitoringPaused: false }
 }
 
 test('the landing opens the agent the user last had open when the flywheel knows it', () => {

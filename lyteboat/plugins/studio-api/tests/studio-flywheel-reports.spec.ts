@@ -1,10 +1,12 @@
 /**
  * The daily report's endpoints over a real listener: a day's report with
  * where its quotes lead, the attempt after it while that one is pending or
- * failed, and a report whose text was purged; asking for the next attempt,
- * which needs a scoring process that serves the agent, queues the report's
- * job, is audited, and is refused while an attempt is pending or the
- * revision is stale; and the queries the endpoints refuse.
+ * failed (a failure's code for every role, its own text for an editor or an
+ * admin only), whether a scoring process serves the agent, and a report
+ * whose text was purged; asking for the next attempt, which needs a scoring
+ * process that serves the agent and a day that has begun, queues the
+ * report's job, is audited, and is refused while an attempt is pending or
+ * the revision is stale; and the queries the endpoints refuse.
  */
 import { describe, expect, it } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
@@ -13,6 +15,7 @@ import { DAY, DAY_MS, MINUTE_MS, MORNING, claimReportJob, judgedTurn, recordJudg
 
 const REPORT = `flywheel/reports?agent=alpha&day=${DAY}`
 const COVERAGE = { requestCount: 4, evaluatedTurns: 2, scoredTurns: 2, unfinishedTurns: 0 }
+const shanghaiDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' })
 const generate = (expectedRevision: number, agentId = 'alpha', day = DAY): { agentId: string; day: string; expectedRevision: number } => ({ agentId, day, expectedRevision })
 
 /** Say a scoring process serves `alpha` now. */
@@ -29,6 +32,7 @@ async function writeReport(ctx: Context, expectedRevision: number, now: number):
     markdown: 'Orders went well [Q1]; one refund was slow [Q2].',
     references: [await reportReferenceTo(ctx, 1, 'Q1'), await reportReferenceTo(ctx, 2, 'Q2')],
     coverage: COVERAGE,
+    stamp: { model: 'mock/judge', promptVersion: '1' },
   })
 }
 
@@ -51,6 +55,7 @@ describe('flywheel/reports', () => {
         },
         attempt: null,
         latestRevision: 1,
+        served: false,
       },
     })
   })
@@ -59,10 +64,10 @@ describe('flywheel/reports', () => {
     const { ctx, get } = await studioFlywheelFixture()
     await syncFlywheelAgent(ctx)
 
-    expect(await get(REPORT)).toEqual({ status: 200, body: { report: null, attempt: null, latestRevision: 0 } })
+    expect(await get(REPORT)).toEqual({ status: 200, body: { report: null, attempt: null, latestRevision: 0, served: false } })
   })
 
-  it('answers the pending attempt after the report, and the failed one with why', async () => {
+  it('answers the pending attempt after the report, and the failed one with its code for a viewer and with the failure\'s own text too for an admin', async () => {
     const { ctx, get } = await studioFlywheelFixture()
     await syncFlywheelAgent(ctx)
     await recordJudgedTurns(ctx, [judgedTurn(1), judgedTurn(2)])
@@ -71,13 +76,41 @@ describe('flywheel/reports', () => {
 
     const pending = await get<StudioFlywheelReportAnswer>(REPORT)
     await ctx.flywheelStoreReports.finish(await claimReportJob(ctx, MORNING + 2 * DAY_MS), {
-      status: 'failed', now: MORNING + 2 * DAY_MS + MINUTE_MS, durationMs: 1_000, usedTokens: 0, error: 'the model answered no report', errorCode: 'invalid_output',
+      status: 'failed', now: MORNING + 2 * DAY_MS + MINUTE_MS, durationMs: 1_000, usedTokens: 0, error: 'SERVER: upstream http://10.0.0.7 answered 500', errorCode: 'provider_error',
     })
     const failed = await get<StudioFlywheelReportAnswer>(REPORT)
+    const failedForAdmin = await get<StudioFlywheelReportAnswer>(REPORT, 'admin')
 
     expect(pending.body).toMatchObject({ report: { revision: 1 }, attempt: { revision: 2, status: 'pending' }, latestRevision: 2 })
     expect(pending.body.attempt).toEqual({ revision: 2, status: 'pending' })
-    expect(failed.body).toMatchObject({ report: { revision: 1 }, attempt: { revision: 2, status: 'failed', error: 'the model answered no report' }, latestRevision: 2 })
+    expect(failed.body).toMatchObject({ report: { revision: 1 }, latestRevision: 2 })
+    expect(failed.body.attempt).toEqual({ revision: 2, status: 'failed', errorCode: 'provider_error' })
+    expect(failedForAdmin.body.attempt).toEqual({ revision: 2, status: 'failed', errorCode: 'provider_error', error: 'SERVER: upstream http://10.0.0.7 answered 500' })
+  })
+
+  it('answers an attempt whose job was given up for its age as failed with the code expired', async () => {
+    const { ctx, get } = await studioFlywheelFixture()
+    await syncFlywheelAgent(ctx)
+    await ctx.flywheelStoreReports.begin({ agentId: 'alpha', day: DAY, expectedRevision: 0, now: MORNING })
+    await ctx.flywheelStoreJobs.abandon({ createdBefore: MORNING + 1, now: MORNING + 2 * DAY_MS })
+
+    const { body } = await get<StudioFlywheelReportAnswer>(REPORT)
+
+    expect(body.attempt).toEqual({ revision: 1, status: 'failed', errorCode: 'expired' })
+  })
+
+  it('says whether a scoring process serves the agent, which a pending attempt waits for', async () => {
+    const { ctx, get } = await studioFlywheelFixture({ config: { flywheelWorkerStaleMs: 60_000 } })
+    await syncFlywheelAgent(ctx)
+    await ctx.flywheelStoreReports.begin({ agentId: 'alpha', day: DAY, expectedRevision: 0, now: MORNING })
+    await beat(ctx)
+
+    const served = await get<StudioFlywheelReportAnswer>(REPORT)
+    await beat(ctx, Date.now() - 61_000)
+    const stopped = await get<StudioFlywheelReportAnswer>(REPORT)
+
+    expect(served.body).toMatchObject({ attempt: { status: 'pending' }, served: true })
+    expect(stopped.body).toMatchObject({ attempt: { status: 'pending' }, served: false })
   })
 
   it('answers a report without text or quotes once its retention ran out', async () => {
@@ -114,7 +147,7 @@ describe('POST flywheel/reports/generate', () => {
 
     expect(answer).toEqual({ status: 200, body: { revision: 1 } })
     expect(jobs.jobs).toMatchObject([{ status: 'queued', target: { kind: 'report', agentId: 'alpha', day: DAY, revision: 1 } }])
-    expect(report.body).toEqual({ report: null, attempt: { revision: 1, status: 'pending' }, latestRevision: 1 })
+    expect(report.body).toEqual({ report: null, attempt: { revision: 1, status: 'pending' }, latestRevision: 1, served: true })
     expect(audit().at(-1)).toMatchObject({ actor: 'root', action: 'flywheel.report.generate', agentId: 'alpha', day: DAY, revision: 1 })
   })
 
@@ -130,6 +163,25 @@ describe('POST flywheel/reports/generate', () => {
     expect(never.body.error.message).toContain('no scoring process serves agent alpha')
     expect(stale).toMatchObject({ status: 412, body: { error: { code: 'precondition_failed' } } })
     expect((await ctx.flywheelStoreJobs.list({ kinds: ['report'], limit: 10 })).total).toBe(0)
+  })
+
+  it('is refused as invalid, with nothing queued or audited, for a day after the agent\'s today, and takes today', async () => {
+    const { ctx, post, audit } = await studioFlywheelFixture()
+    await syncFlywheelAgent(ctx)
+    await beat(ctx)
+    const today = shanghaiDay.format(Date.now())
+    // Two days ahead stays a day after today when the test runs across the zone's midnight.
+    const later = shanghaiDay.format(Date.now() + 2 * DAY_MS)
+
+    const refused = await post<{ error: { message: string } }>('flywheel/reports/generate', generate(0, 'alpha', later))
+    const queuedBefore = (await ctx.flywheelStoreJobs.list({ kinds: ['report'], limit: 10 })).total
+    const taken = await post('flywheel/reports/generate', generate(0, 'alpha', today))
+
+    expect(refused).toMatchObject({ status: 400, body: { error: { code: 'invalid_request' } } })
+    expect(refused.body.error.message).toContain(`day ${later} has not begun`)
+    expect(queuedBefore).toBe(0)
+    expect(taken).toEqual({ status: 200, body: { revision: 1 } })
+    expect(audit().filter(line => line['action'] === 'flywheel.report.generate')).toMatchObject([{ day: today }])
   })
 
   it('is refused as a conflict while the attempt before it is pending, and when the expected revision is stale', async () => {

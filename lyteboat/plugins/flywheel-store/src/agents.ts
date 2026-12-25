@@ -73,6 +73,15 @@ export interface FlywheelStoreAgents {
    */
   heartbeat(agentId: string, beat: { workerId: string; now: number; scannedTo?: number }): Promise<void>
   /**
+   * Say a scoring process stopped: every agent whose last heartbeat is that
+   * process's has none from now on, so a reader sees at once that nobody
+   * serves it. An agent another process has served since keeps that
+   * process's heartbeat.
+   * @param workerId - the process that stopped.
+   * @param now - the time (epoch ms).
+   */
+  endHeartbeat(workerId: string, now: number): Promise<void>
+  /**
    * Count a candidate capability under another capability from now on, for
    * the turns already judged as well: the statistics read a merged
    * candidate's turns as its target's. A candidate that has others merged
@@ -177,6 +186,13 @@ export default class FlywheelStoreAgentsService extends Service implements Flywh
         .where('agent_id', '=', agentId)
         .execute()
     })
+  }
+
+  async endHeartbeat(workerId: string, now: number): Promise<void> {
+    await this.database.handle().transaction().execute(trx => trx.updateTable('flywheel_agents')
+      .set({ heartbeat_at: null, worker_id: null, updated_at: now })
+      .where('worker_id', '=', workerId)
+      .execute())
   }
 
   mergeDemand(agentId: string, merge: FlywheelDemandMerge): Promise<FlywheelDemandMergeOutcome> {

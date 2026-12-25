@@ -328,7 +328,7 @@ describe('the flywheel worker', () => {
     expect(debugLines.filter(line => line.includes('upstream quoted'))).toHaveLength(1)
   })
 
-  it('aborts its running model call and stops scanning when it is disposed, leaving the job to its lease', async () => {
+  it('aborts its running model call, stops scanning, and ends its heartbeat when it is disposed, leaving the job to its lease', async () => {
     const fixture = await workerFixture({ agents: [textResponse('It ships on Monday.'), textResponse('Returns take five days.')], judge: ['hang'] })
     const stopWorker = await fixture.startWorker({ model: JUDGE_MODEL })
     await fixture.ask('s-1', 'When does order 17 ship?')
@@ -337,11 +337,13 @@ describe('the flywheel worker', () => {
     await stopWorker()
 
     expect(fixture.judgeModel.requests[0]?.signal?.aborted).toBe(true)
-    const { heartbeatAt } = await fixture.agentState()
+    const stopped = await fixture.agentState()
+    expect(stopped).not.toHaveProperty('heartbeatAt')
+    expect(stopped).not.toHaveProperty('workerId')
     await fixture.ask('s-2', 'How long do returns take?')
     await vi.waitFor(async () => { expect(await fixture.ctx.turnMetricsReader.records(Date.now() - DAY, Date.now(), 'desk')).toHaveLength(2) })
     await new Promise(resolve => setTimeout(resolve, 100))
-    expect((await fixture.agentState()).heartbeatAt).toBe(heartbeatAt)
+    expect(await fixture.agentState()).toEqual(stopped)
     expect(await fixture.jobs()).toEqual([expect.objectContaining({ status: 'running', attempts: 1, target: expect.objectContaining({ sessionId: 's-1' }) })])
     expect(await fixture.ctx.flywheelStore.readEvaluation({ agentId: 'desk', sessionId: 's-1', turn: 1 })).toBeUndefined()
   })
@@ -462,10 +464,29 @@ describe('the flywheel worker', () => {
     expect(afterMoreFailures).toBe(scannedTo)
   })
 
+  it('purges by the clock of the time zone the store cuts days in', async () => {
+    useMovableClock(Date.parse('2026-03-01T10:00:00+08:00'))
+    const fixture = await workerFixture({ agents: [textResponse('It ships on Monday.')], judge: [judgeAnswer('order-status')] }, ['desk'], 'America/New_York')
+    await fixture.startWorker({ model: JUDGE_MODEL, retentionDays: 1, purgeAfter: '23:30' })
+    const hasText = async (): Promise<boolean> => (await fixture.ctx.flywheelStore.readEvaluation({ agentId: 'desk', sessionId: 's-1', turn: 1 }))?.evidence !== undefined
+    await fixture.ask('s-1', 'When does order 17 ship?')
+    await vi.waitFor(async () => { expect(await hasText()).toBe(true) })
+
+    // 23:40 on 3 March in Shanghai is 10:40 in New York: the purge time has not come there.
+    const shanghaiNight = Date.parse('2026-03-03T23:40:00+08:00')
+    vi.setSystemTime(shanghaiNight)
+    await fixture.scanCompletedAfter(shanghaiNight)
+    const afterShanghaiNight = await hasText()
+    vi.setSystemTime(Date.parse('2026-03-03T23:30:00-05:00'))
+
+    await vi.waitFor(async () => { expect(await hasText()).toBe(false) })
+    expect(afterShanghaiNight).toBe(true)
+  })
+
   it('purges once a day, the first scan after the purge time', async () => {
     useMovableClock(Date.parse('2026-03-01T10:00:00+08:00'))
     const fixture = await workerFixture({ agents: [textResponse('It ships on Monday.'), textResponse('Returns take five days.')], judge: [judgeAnswer('order-status'), judgeAnswer('returns-help')] })
-    await fixture.startWorker({ model: JUDGE_MODEL, retentionDays: 1, purgeAfter: '23:30', timeZone: 'Asia/Shanghai' })
+    await fixture.startWorker({ model: JUDGE_MODEL, retentionDays: 1, purgeAfter: '23:30' })
     const hasText = async (sessionId: string): Promise<boolean> => (await fixture.ctx.flywheelStore.readEvaluation({ agentId: 'desk', sessionId, turn: 1 }))?.evidence !== undefined
     const scannedAt = async (time: string): Promise<void> => {
       vi.setSystemTime(Date.parse(time))
@@ -488,7 +509,6 @@ describe('the flywheel worker', () => {
   })
 
   it.each([
-    ['a time zone the runtime does not know', { timeZone: 'Mars/Olympus' }, 'not an IANA time zone'],
     ['a purge time that is not a time of day', { purgeAfter: '24:00' }, 'purgeAfter'],
     ['no job slot', { concurrency: 0 }, 'concurrency'],
     ['half a model', { model: { provider: 'judge' } }, 'model'],
