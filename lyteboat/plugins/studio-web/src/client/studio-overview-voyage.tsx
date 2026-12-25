@@ -17,11 +17,13 @@ import {
   STUDIO_VOYAGE_HEIGHT,
   studioBoatKeyframes,
   studioVoyagePath,
-  studioVoyagePoint,
+  studioVoyagePortPlace,
   studioVoyageRiver,
-  studioVoyageShare,
+  studioVoyageStretches,
   studioVoyageX,
+  type StudioVoyagePortId,
   type StudioVoyageRiver,
+  type StudioVoyageStretch,
 } from './studio-overview-voyage-geometry.ts'
 import { studioVoyageHills } from './studio-overview-voyage-hills.ts'
 
@@ -39,17 +41,12 @@ const FLOW = { gap: 130, speed: 70, length: 14 }
 /** The title's seal lines up with the page margin, whatever the width. */
 const TITLE_X = 32
 
-type StudioPortId = 'evals' | 'agents'
-
-/** Places on the river, as shares of its length in the 1440 drawing: evaluated before release, then on to the agents. */
-const PORT_SHARES: Readonly<Record<StudioPortId, number>> = { evals: 0.116, agents: 0.536 }
-
 type StudioVoyageStyle = CSSProperties & { '--overview-lap': string }
 const SCENE_STYLE: StudioVoyageStyle = { '--overview-lap': `${String(LAP_S)}s` }
 
 /** A port as the page describes it. */
 export interface StudioOverviewPort {
-  id: StudioPortId
+  id: StudioVoyagePortId
   label: string
   to: string
   /** Empty while loading. */
@@ -102,13 +99,7 @@ function VoyageTitle({ x }: { x: number }) {
   )
 }
 
-/** A stretch of the river between two places, as shares of its length. */
-interface VoyageStretch {
-  from: number
-  to: number
-}
-
-function StretchFlow({ river, stretch: { from, to } }: { river: StudioVoyageRiver; stretch: VoyageStretch }) {
+function StretchFlow({ river, stretch: { from, to } }: { river: StudioVoyageRiver; stretch: StudioVoyageStretch }) {
   const length = (to - from) * river.length
   return (
     <StudioFlowStreaks
@@ -168,12 +159,8 @@ function VoyageBoat({ river }: { river: StudioVoyageRiver }) {
 export function StudioOverviewVoyage({ width, ports, flowing }: { width: number; ports: readonly StudioOverviewPort[]; flowing: boolean }) {
   const id = useId()
   const river = useMemo(() => studioVoyageRiver(width), [width])
-  const placed = ports.map((port) => {
-    const share = studioVoyageShare(river, PORT_SHARES[port.id])
-    return { port, share, ...studioVoyagePoint(river, share) }
-  })
-  const shares = placed.map(({ share }) => share)
-  const stretches = [...shares, 1].map((to, index): VoyageStretch => ({ from: shares[index - 1] ?? 0, to }))
+  const placed = ports.map(port => ({ port, ...studioVoyagePortPlace(river, port.id) }))
+  const stretches = studioVoyageStretches(placed.map(({ share }) => share))
   const drawing = { height: STUDIO_VOYAGE_HEIGHT, width }
 
   return (

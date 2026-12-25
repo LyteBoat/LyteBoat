@@ -745,7 +745,7 @@ export type FlywheelInsightAlignment = FlywheelDayRange & {
     contextLossTurns: number
     verificationFailedTurns: number
   }
-  /** Every capability that is not merged away, used or not. */
+  /** Every built capability, used or not, and each candidate with a turn in the span; a merged one counts under what it was merged into. */
   capabilities: FlywheelInsightCapability[]
   idleBuiltCount: number
   bottleneckCount: number

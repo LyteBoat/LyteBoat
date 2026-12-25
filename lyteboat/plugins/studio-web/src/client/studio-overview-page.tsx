@@ -1,7 +1,9 @@
 /**
  * The overview at `/`, also behind the system drawer at `/users` and
  * `/system`: the river from port to port through 山海图, and where the
- * conversations of the chosen days went. The days are in the URL.
+ * conversations of the chosen days went. The days are in the URL. While the
+ * Studio shows the flywheel, 业务洞察 is a port too and the river goes on to
+ * how the turns scored.
  * @module @lyteboat/studio-web/client/studio-overview-page
  */
 
@@ -11,6 +13,8 @@ import { StudioDateRange } from './studio-date-range.tsx'
 import { studioDayRangeText, studioToday, studioWithDayRange } from './studio-days.ts'
 import { studioDrawingCount } from './studio-drawing-text.ts'
 import { useStudioElementWidth } from './studio-element-width.ts'
+import { studioFlywheelInsightStop, type StudioFlywheelInsightStop } from './studio-flywheel-score-overview.ts'
+import { STUDIO_INSIGHT_PATH } from './studio-insight-workspace.ts'
 import { studioOverviewDaysIn } from './studio-overview-days.ts'
 import type { StudioOverviewFigure } from './studio-overview-evals-summary.ts'
 import { studioRiverModel, type StudioRiverModel } from './studio-overview-river-model.ts'
@@ -32,6 +36,13 @@ function evalsPort(evals: StudioOverviewSummary['evals']): StudioOverviewPort {
   }
 }
 
+/** @param insight - what the port says once the scores are read; null before, and when they could not be. */
+function insightPort(scores: StudioOverviewSummary['scores'], insight: StudioFlywheelInsightStop | null): StudioOverviewPort {
+  const port = { id: 'insight', label: '业务洞察', to: STUDIO_INSIGHT_PATH } as const
+  if (insight !== null) return { ...port, to: insight.port.to, figures: [insight.port] }
+  return { ...port, figures: scores?.state === 'failed' ? [{ value: null, text: '载入失败' }] : [] }
+}
+
 /** The lower half until there is something to draw. */
 function StudioOverviewNotice({ fleet }: { fleet: StudioOverviewSummary['fleet'] }) {
   if (fleet.state === 'failed') return <div className="overview-empty">载入失败</div>
@@ -48,34 +59,47 @@ function StudioOverviewNotice({ fleet }: { fleet: StudioOverviewSummary['fleet']
   )
 }
 
-function StudioOverviewLower({ summary, model, width }: { summary: StudioOverviewSummary; model: StudioRiverModel | null; width: number }) {
+function StudioOverviewLower({ summary, model, insight, width }: {
+  summary: StudioOverviewSummary
+  model: StudioRiverModel | null
+  insight: StudioFlywheelInsightStop | null
+  width: number
+}) {
   if (!isStudioOverviewComplete(summary)) return <div className="overview-empty">载入中…</div>
   if (model === null || model.turnCount === 0) return <StudioOverviewNotice fleet={summary.fleet} />
-  return <StudioOverviewRiver evals={summary.evals} model={model} width={width} />
+  return <StudioOverviewRiver evals={summary.evals} insight={insight} model={model} width={width} />
 }
 
 /** The page at `/`. */
 export function StudioOverviewPage() {
-  const { agents, agentsError, agentsLoading } = useStudioShell()
+  const { agents, agentsError, agentsLoading, flywheel } = useStudioShell()
+  const flywheelShown = flywheel?.available === true
   const timeZone = useStudioTimeZone()
   const [searchParams, setSearchParams] = useSearchParams()
   const [today] = useState(() => studioToday(new Date(), timeZone))
   const range = studioOverviewDaysIn(searchParams, today)
   const daySearch = `?${studioWithDayRange(new URLSearchParams(), range).toString()}`
-  const summary = useStudioOverviewSummary({ agents, ready: !agentsLoading, range })
+  const summary = useStudioOverviewSummary({ agents, ready: !agentsLoading, scored: flywheelShown, range })
   const [pageRef, pageWidth] = useStudioElementWidth<HTMLDivElement>()
   const { fleet, evals } = summary
+  // Scores that are on their way or could not be read leave the river as it is without them.
+  const scores = flywheelShown && summary.scores?.state === 'ready' ? summary.scores.data : null
   const model = useMemo(
-    () => fleet.state === 'ready' ? studioRiverModel(fleet.data.agents, studioAgentNamesOf(agents), daySearch) : null,
-    [agents, daySearch, fleet],
+    () => fleet.state === 'ready' ? studioRiverModel(fleet.data.agents, studioAgentNamesOf(agents), daySearch, scores) : null,
+    [agents, daySearch, fleet, scores],
   )
+  const insight = useMemo(() => scores === null ? null : studioFlywheelInsightStop(scores, daySearch), [daySearch, scores])
 
   const agentFigures: StudioOverviewFigure[] = []
   if (agentsError !== null) agentFigures.push({ value: null, text: '智能体载入失败' })
   else if (!agentsLoading) agentFigures.push({ value: studioDrawingCount(agents.length), text: '个智能体' })
   if (fleet.state === 'failed') agentFigures.push({ value: null, text: '对话载入失败' })
   else if (model !== null) agentFigures.push({ value: studioDrawingCount(model.turnCount), text: '轮对话' })
-  const ports: StudioOverviewPort[] = [evalsPort(evals), { id: 'agents', label: '轻舟', to: `/agents${daySearch}`, figures: agentFigures }]
+  const ports: StudioOverviewPort[] = [
+    evalsPort(evals),
+    { id: 'agents', label: '轻舟', to: `/agents${daySearch}`, figures: agentFigures },
+    ...flywheelShown ? [insightPort(summary.scores, insight)] : [],
+  ]
   const width = pageWidth === null || pageWidth === 0 ? null : Math.max(pageWidth, DRAWING_MIN_WIDTH)
 
   return (
@@ -97,7 +121,7 @@ export function StudioOverviewPage() {
             </div>
           </div>
           <section aria-label={`${studioDayRangeText(range)} 的对话`} style={{ width }}>
-            <StudioOverviewLower model={model} summary={summary} width={width} />
+            <StudioOverviewLower insight={insight} model={model} summary={summary} width={width} />
           </section>
         </>
       )}

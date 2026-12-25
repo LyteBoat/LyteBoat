@@ -6,7 +6,7 @@
  */
 
 import type { Kysely } from 'kysely'
-import type { FlywheelTables } from './flywheel-tables.ts'
+import type { FlywheelCapabilitiesTable, FlywheelTables } from './flywheel-tables.ts'
 
 /** Which candidate to merge away, and into what. */
 export interface FlywheelDemandMerge {
@@ -34,6 +34,19 @@ export type FlywheelDemandMergeOutcome =
  * @param merge - the candidate, its target, and the time.
  * @returns whether it was merged, or why not; nothing is written when not.
  */
-export async function mergeFlywheelDemand(_trx: Kysely<FlywheelTables>, _agentId: string, _merge: FlywheelDemandMerge): Promise<FlywheelDemandMergeOutcome> {
-  throw new Error('not implemented')
+export async function mergeFlywheelDemand(trx: Kysely<FlywheelTables>, agentId: string, merge: FlywheelDemandMerge): Promise<FlywheelDemandMergeOutcome> {
+  const { sourceCapabilityId, targetCapabilityId, now } = merge
+  const capabilityRow = (capabilityId: string): Promise<Pick<FlywheelCapabilitiesTable, 'kind' | 'enabled' | 'merged_into'> | undefined> =>
+    trx.selectFrom('flywheel_capabilities').select(['kind', 'enabled', 'merged_into']).where('agent_id', '=', agentId).where('capability_id', '=', capabilityId).executeTakeFirst()
+  const source = await capabilityRow(sourceCapabilityId)
+  if (source === undefined || source.kind !== 'candidate' || source.merged_into !== null) return { ok: false, reason: 'source_not_found' }
+  if (targetCapabilityId === sourceCapabilityId) return { ok: false, reason: 'invalid_target' }
+  const target = await capabilityRow(targetCapabilityId)
+  if (target === undefined || target.merged_into !== null || (target.kind === 'built' && target.enabled !== 1)) return { ok: false, reason: 'invalid_target' }
+  await trx.updateTable('flywheel_capabilities')
+    .set({ merged_into: targetCapabilityId, updated_at: now })
+    .where('agent_id', '=', agentId)
+    .where(({ eb, or }) => or([eb('capability_id', '=', sourceCapabilityId), eb('merged_into', '=', sourceCapabilityId)]))
+    .execute()
+  return { ok: true }
 }

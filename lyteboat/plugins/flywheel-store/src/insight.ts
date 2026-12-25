@@ -20,7 +20,21 @@ import type {
   FlywheelInsightPaths,
   FlywheelInsightTrendPoint,
 } from '@lyteboat/contracts/flywheel'
+import { flywheelCapabilityOf } from './capability-rows.ts'
 import type { FlywheelDatabase } from './flywheel-database.ts'
+import { flywheelDayOf } from './flywheel-day.ts'
+import { flywheelInsightAnomaliesOf } from './insight-anomalies.ts'
+import { countFlywheelBuiltCapabilities, flywheelInsightCapabilitiesOf } from './insight-capabilities.ts'
+import { readFlywheelInsightCapabilityIndex } from './insight-capability-index.ts'
+import { readFlywheelInsightCalendar, readFlywheelInsightTrends, readFlywheelLatestDay } from './insight-daily.ts'
+import { flywheelInsightDemandsOf } from './insight-demands.ts'
+import { readFlywheelInsightFleet } from './insight-fleet.ts'
+import { flywheelInsightFunnelOf, flywheelInsightTotalsOf } from './insight-funnel.ts'
+import { flywheelInsightPathsOf, flywheelInsightSessionDepthOf } from './insight-paths.ts'
+import { readFlywheelInsightPreviousPeriod } from './insight-previous-period.ts'
+import { flywheelInsightHandoffsOf, readFlywheelInsightRejections } from './insight-rejections.ts'
+import { flywheelInsightTransitionsOf } from './insight-transitions.ts'
+import { readFlywheelInsightTurns } from './insight-turn-rows.ts'
 import { sharedFlywheelDatabase } from './shared-flywheel-database.ts'
 
 /** One agent's span of days, and the time it is asked at. */
@@ -80,38 +94,82 @@ declare module '@deepseek-ai/cordis' {
 /** Host service: the statistics over the judged turns. */
 export default class FlywheelStoreInsightService extends Service implements FlywheelStoreInsight {
   static inject = ['flywheelStore']
-  protected readonly database: FlywheelDatabase
+  private readonly database: FlywheelDatabase
 
   constructor(ctx: Context) {
     super(ctx, 'flywheelStoreInsight')
     this.database = sharedFlywheelDatabase(ctx)
   }
 
-  alignment(_query: FlywheelInsightQuery): Promise<FlywheelInsightAlignment> {
-    throw new Error('not implemented')
+  async alignment(query: FlywheelInsightQuery): Promise<FlywheelInsightAlignment> {
+    const db = this.database.handle()
+    const capabilities = await readFlywheelInsightCapabilityIndex(db, query.agentId)
+    const turns = await readFlywheelInsightTurns(db, query, capabilities)
+    const listed = flywheelInsightCapabilitiesOf(turns, capabilities)
+    return {
+      agentId: query.agentId,
+      fromDay: query.fromDay,
+      toDay: query.toDay,
+      totals: flywheelInsightTotalsOf(turns),
+      capabilities: listed,
+      idleBuiltCount: countFlywheelBuiltCapabilities(listed, 'idle_built'),
+      bottleneckCount: countFlywheelBuiltCapabilities(listed, 'bottleneck'),
+      coreValueCount: countFlywheelBuiltCapabilities(listed, 'core_value'),
+      funnel: flywheelInsightFunnelOf(turns, capabilities),
+      sessionDepth: flywheelInsightSessionDepthOf(turns),
+      rejections: await readFlywheelInsightRejections(db, turns),
+      handoffs: flywheelInsightHandoffsOf(turns),
+      anomalies: flywheelInsightAnomaliesOf(turns),
+      transitions: flywheelInsightTransitionsOf(turns, capabilities),
+      newDemands: flywheelInsightDemandsOf(turns, capabilities),
+      previousPeriod: await readFlywheelInsightPreviousPeriod(db, query, flywheelDayOf(query.now, this.database.timeZone), capabilities),
+    }
   }
 
-  paths(_query: FlywheelInsightQuery): Promise<FlywheelInsightPaths> {
-    throw new Error('not implemented')
+  async paths(query: FlywheelInsightQuery): Promise<FlywheelInsightPaths> {
+    const db = this.database.handle()
+    const capabilities = await readFlywheelInsightCapabilityIndex(db, query.agentId)
+    const turns = await readFlywheelInsightTurns(db, query, capabilities)
+    return {
+      agentId: query.agentId,
+      fromDay: query.fromDay,
+      toDay: query.toDay,
+      ...flywheelInsightPathsOf(turns, capabilities),
+      transitions: flywheelInsightTransitionsOf(turns, capabilities),
+      sessionDepth: flywheelInsightSessionDepthOf(turns),
+    }
   }
 
-  demands(_query: FlywheelInsightQuery): Promise<FlywheelInsightDemands> {
-    throw new Error('not implemented')
+  async demands(query: FlywheelInsightQuery): Promise<FlywheelInsightDemands> {
+    const db = this.database.handle()
+    const capabilities = await readFlywheelInsightCapabilityIndex(db, query.agentId)
+    const turns = await readFlywheelInsightTurns(db, query, capabilities, 'new_demands')
+    const candidates = capabilities.unmerged.filter(row => row.kind !== 'built')
+    const enabledBuilt = capabilities.unmerged.filter(row => row.kind === 'built' && row.enabled === 1)
+    return {
+      agentId: query.agentId,
+      fromDay: query.fromDay,
+      toDay: query.toDay,
+      totalNewDemandTurns: turns.length,
+      demands: flywheelInsightDemandsOf(turns, capabilities),
+      candidates: candidates.map(flywheelCapabilityOf),
+      mergeTargets: [...candidates, ...enabledBuilt].map(flywheelCapabilityOf),
+    }
   }
 
-  trends(_agentId: string, _days: FlywheelDayRange): Promise<FlywheelInsightTrendPoint[]> {
-    throw new Error('not implemented')
+  async trends(agentId: string, days: FlywheelDayRange): Promise<FlywheelInsightTrendPoint[]> {
+    return readFlywheelInsightTrends(this.database.handle(), agentId, days)
   }
 
-  calendar(_agentId: string, _month: string): Promise<FlywheelInsightCalendarDay[]> {
-    throw new Error('not implemented')
+  async calendar(agentId: string, month: string): Promise<FlywheelInsightCalendarDay[]> {
+    return readFlywheelInsightCalendar(this.database.handle(), agentId, month)
   }
 
-  fleetSummary(_days: FlywheelDayRange): Promise<FlywheelInsightFleet> {
-    throw new Error('not implemented')
+  async fleetSummary(days: FlywheelDayRange): Promise<FlywheelInsightFleet> {
+    return readFlywheelInsightFleet(this.database.handle(), days)
   }
 
-  latestDay(_agentId: string): Promise<string | undefined> {
-    throw new Error('not implemented')
+  async latestDay(agentId: string): Promise<string | undefined> {
+    return readFlywheelLatestDay(this.database.handle(), agentId)
   }
 }

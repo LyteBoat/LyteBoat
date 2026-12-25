@@ -1,8 +1,8 @@
 /**
  * What an opened row of a session's timeline shows, as a property table: a
- * human message, a model answer, a tool call (with the model step that made
- * it), a skill activation, or a side model call. Every row has its number, its
- * turn, and a way into its stored record.
+ * human message (with its turn's automatic score), a model answer, a tool
+ * call (with the model step that made it), a skill activation, or a side
+ * model call. Every row has its number, its turn, and a way into its stored record.
  * @module @lyteboat/studio-web/client/studio-session-item-detail
  */
 
@@ -11,7 +11,9 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { JsonValue } from '@lyteboat/contracts'
 import type { StudioTimelineItem } from '@lyteboat/contracts/studio'
+import type { StudioFlywheelTurnScore } from '@lyteboat/contracts/studio-flywheel'
 import { StudioCopyButton } from './studio-code-body.tsx'
+import { StudioFlywheelScoreLines } from './studio-flywheel-score-badge.tsx'
 import { ExternalLinkIcon } from './studio-icons.tsx'
 import { StudioJsonTree } from './studio-json-tree.tsx'
 import {
@@ -71,7 +73,12 @@ function studioSessionTraceFacts(traceId: string | undefined, template: string |
   }]
 }
 
-function StudioSessionUserDetail({ item, frame, traceTemplate }: { item: StudioSessionUserItem; frame: StudioSessionDetailFrame; traceTemplate: string | undefined }) {
+function StudioSessionUserDetail({ item, frame, score, traceTemplate }: {
+  item: StudioSessionUserItem
+  frame: StudioSessionDetailFrame
+  score: StudioFlywheelTurnScore | undefined
+  traceTemplate: string | undefined
+}) {
   const { agent, intake } = item.request ?? {}
   const facts: StudioSessionDetailFact[] = [
     ...frame.lead,
@@ -97,6 +104,7 @@ function StudioSessionUserDetail({ item, frame, traceTemplate }: { item: StudioS
           <StudioSessionLongText mono><StudioJsonTree value={item.request.context} /></StudioSessionLongText>
         </StudioSessionDetailBlock>
       )}
+      {score !== undefined && <StudioFlywheelScoreLines score={score} />}
       {frame.raw}
     </StudioSessionDetailTable>
   )
@@ -235,17 +243,24 @@ function StudioSessionAuxDetail({ item, frame }: { item: StudioSessionAuxItem; f
 /**
  * The detail of an opened row; a marker has none.
  * @param index - the row's place in the timeline.
+ * @param score - the automatic score the row carries, shown in full under the turn's question.
  * @param traceTemplate - the configured trace link, when there is one.
  * @param onOpenRecord - opens the row's stored record.
  */
-export function StudioSessionRowDetail({ row: { item, step }, index, traceTemplate, onOpenRecord }: { row: StudioSessionRow; index: number; traceTemplate: string | undefined; onOpenRecord(): void }) {
+export function StudioSessionRowDetail({ row: { item, step }, index, score, traceTemplate, onOpenRecord }: {
+  row: StudioSessionRow
+  index: number
+  score: StudioFlywheelTurnScore | undefined
+  traceTemplate: string | undefined
+  onOpenRecord(): void
+}) {
   const frame: StudioSessionDetailFrame = {
     lead: [{ label: '序号', value: studioSessionRowNumber(index), mono: true }, { label: '轮次', value: `第 ${String(item.turn)} 轮` }],
     time: { label: '时间', value: studioSessionTimestampText(item.time), mono: true, narrowOnly: true },
     raw: <StudioSessionDetailLine label="原始记录"><StudioSessionDetailAction count="JSON" onClick={onOpenRecord}>打开</StudioSessionDetailAction></StudioSessionDetailLine>,
   }
   switch (item.kind) {
-    case 'user': return <StudioSessionUserDetail frame={frame} item={item} traceTemplate={traceTemplate} />
+    case 'user': return <StudioSessionUserDetail frame={frame} item={item} score={score} traceTemplate={traceTemplate} />
     case 'assistant': return <StudioSessionAssistantDetail frame={frame} item={item} />
     case 'tool': return <StudioSessionToolDetail frame={frame} item={item} step={step} />
     case 'skill': return <StudioSessionDetailTable facts={[...frame.lead, { label: '技能', value: item.skill, mono: true, title: item.skill }, frame.time]}>{frame.raw}</StudioSessionDetailTable>

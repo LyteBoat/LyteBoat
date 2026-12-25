@@ -146,6 +146,8 @@ describe('the flywheel worker', () => {
 
     await vi.waitFor(async () => { expect((await fixture.jobs()).filter(secondTurn)).toEqual([expect.objectContaining({ status: 'done', attempts: 1 })]) })
     expect(await fixture.ctx.flywheelStore.readEvaluation({ agentId: 'desk', sessionId: 's-late', turn: 2 })).toMatchObject({ firstTurn: false })
+    // The first turn's job can have waited for its own turn as well, and then ends after the second's.
+    await vi.waitFor(async () => { expect((await fixture.jobs()).map(job => job.status)).toEqual(['done', 'done']) })
     expect(fixture.judgeModel.requests).toHaveLength(2)
   })
 
@@ -386,7 +388,7 @@ describe('the flywheel worker', () => {
     useMovableClock(Date.parse('2026-03-01T10:00:00+08:00'))
     const fixture = await workerFixture({ agents: [textResponse('It ships on Monday.'), textResponse('Returns take five days.')], judge: [judgeAnswer('order-status'), judgeAnswer('returns-help')] })
     // One judging uses more than 200 tokens, so after the first no reservation of 100 fits under 300.
-    await fixture.startWorker({ model: JUDGE_MODEL, reserveTokensPerJob: 100, dailyTokenLimit: 300 })
+    await fixture.startWorker({ model: JUDGE_MODEL, reserveTokensPerJob: 100, reserveTokensPerReport: 100, dailyTokenLimit: 300 })
     await fixture.ask('s-1', 'When does order 17 ship?')
     await vi.waitFor(async () => { expect((await fixture.jobs()).map(job => job.status)).toEqual(['done']) })
 
@@ -494,6 +496,9 @@ describe('the flywheel worker', () => {
     ['a reservation over the daily token budget', { reserveTokensPerJob: 500, dailyTokenLimit: 499 }, 'dailyTokenLimit'],
     ['a reservation over the per-minute token budget of the highest rate tier', { reserveTokensPerJob: 401, minuteTokenLimit: 100 }, 'minuteTokenLimit'],
     ['a retention shorter than the lookback', { retentionDays: 1, lookbackMs: DAY + 1 }, 'retentionDays'],
+    ['a report reservation over the daily token budget', { reserveTokensPerReport: 500, dailyTokenLimit: 499, reserveTokensPerJob: 100 }, 'reserveTokensPerReport'],
+    ['a report time that is not a time of day', { reportAfter: '0:05' }, 'reportAfter'],
+    ['a report deadline before the time the report is first asked for', { reportAfter: '02:00', reportDeadline: '01:59' }, 'reportDeadline'],
   ])('refuses %s when it loads', async (_what, config, problem) => {
     const fixture = await workerFixture({})
 
@@ -503,7 +508,7 @@ describe('the flywheel worker', () => {
   it('loads with a reservation only the highest rate tier has room for, and a retention as long as the lookback', async () => {
     const fixture = await workerFixture({})
 
-    await fixture.mountWorker({ reserveTokensPerJob: 400, minuteTokenLimit: 100, retentionDays: 1, lookbackMs: DAY })
+    await fixture.mountWorker({ reserveTokensPerJob: 400, reserveTokensPerReport: 400, minuteTokenLimit: 100, retentionDays: 1, lookbackMs: DAY })
 
     expect(fixture.ctx.flywheelWorker.served().map(agent => agent.agentId)).toEqual(['depot', 'desk'])
   })

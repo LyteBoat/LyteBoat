@@ -1,6 +1,7 @@
 /**
  * The system drawer, opened from the top bar's gear and by `/system` and
- * `/users`: where the Studio runs, the environment variables (their secrets
+ * `/users`: where the Studio runs (with why the flywheel is not shown, when
+ * its database cannot be used), the environment variables (their secrets
  * masked by the server, filterable by name), and, for admins behind a sign-in,
  * the role grants.
  * @module @lyteboat/studio-web/client/studio-system-drawer
@@ -10,6 +11,7 @@ import { useMemo, useState } from 'react'
 import type { StudioSystemAnswer } from '@lyteboat/contracts/studio'
 import { studioApi } from './studio-api-client.ts'
 import { useStudioReading } from './studio-call-state.ts'
+import { studioFlywheelGateNotice } from './studio-flywheel-score-gate.ts'
 import { SearchIcon } from './studio-icons.tsx'
 import { StudioSideDrawer, StudioSideDrawerTabs } from './studio-side-drawer.tsx'
 import { studioTextMatches } from './studio-text-filter.ts'
@@ -55,7 +57,8 @@ function mebibytes(value: StudioSystemValue): string | undefined {
   return typeof value === 'number' ? `${(value / 1024 / 1024).toLocaleString(undefined, { maximumFractionDigits: 0 })} MiB` : undefined
 }
 
-function StudioRuntimePanel({ system: { os, runtime, lyteboat, properties } }: { system: StudioSystemAnswer }) {
+/** @param flywheelNotice - why the flywheel is not shown, when an operator can do something about it. */
+function StudioRuntimePanel({ system: { os, runtime, lyteboat, properties }, flywheelNotice }: { system: StudioSystemAnswer; flywheelNotice: string | null }) {
   const uptime = runtime['uptimeSeconds']
   return (
     <div className="system-drawer-groups">
@@ -99,6 +102,7 @@ function StudioRuntimePanel({ system: { os, runtime, lyteboat, properties } }: {
           ['内核扩展', lyteboat.extensions],
           ['数据目录', lyteboat.home],
           ['智能体目录', lyteboat.agentRoots],
+          ...flywheelNotice === null ? [] : [['飞轮不可用', flywheelNotice] as const],
         ]}
         title="Lyteboat"
       />
@@ -132,6 +136,8 @@ function StudioEnvironmentPanel({ env }: { env: StudioSystemAnswer['env'] }) {
 /** @param showUsers - whether the user may manage the grants; without it `/users` opens the runtime tab. */
 export function StudioSystemDrawer({ initialTab, showUsers, onClose }: { initialTab: StudioSystemDrawerTab; showUsers: boolean; onClose(): void }) {
   const { answer: system, error, loading, reload } = useStudioReading(studioApi.system)
+  // The drawer stands outside the pages' shell context, so it asks for the gate itself; a reload asks again.
+  const { answer: flywheelGate, reload: reloadFlywheelGate } = useStudioReading(studioApi.flywheelGate)
   const [tab, setTab] = useState<StudioSystemDrawerTab>(initialTab === 'users' && !showUsers ? 'runtime' : initialTab)
   const [usersTotal, setUsersTotal] = useState<number | undefined>(undefined)
   const [usersReloadKey, setUsersReloadKey] = useState(0)
@@ -140,7 +146,7 @@ export function StudioSystemDrawer({ initialTab, showUsers, onClose }: { initial
   return (
     <StudioSideDrawer
       headerActions={(
-        <button className="action-button" disabled={!onUsers && loading} onClick={() => { if (onUsers) setUsersReloadKey(key => key + 1); else void reload() }} type="button">刷新</button>
+        <button className="action-button" disabled={!onUsers && loading} onClick={() => { if (onUsers) setUsersReloadKey(key => key + 1); else void Promise.all([reload(), reloadFlywheelGate()]) }} type="button">刷新</button>
       )}
       onClose={onClose}
       tabs={(
@@ -162,7 +168,7 @@ export function StudioSystemDrawer({ initialTab, showUsers, onClose }: { initial
         {showUsers && <div hidden={!onUsers}><StudioUsersPanel onTotalChange={setUsersTotal} reloadKey={usersReloadKey} /></div>}
         {!onUsers && loading && system === null && <div className="empty-surface">载入中…</div>}
         {!onUsers && !loading && error !== null && <div className="empty-surface">载入失败：{error}</div>}
-        {tab === 'runtime' && system !== null && <StudioRuntimePanel system={system} />}
+        {tab === 'runtime' && system !== null && <StudioRuntimePanel flywheelNotice={studioFlywheelGateNotice(flywheelGate)} system={system} />}
         {tab === 'env' && system !== null && <StudioEnvironmentPanel env={system.env} />}
       </div>
     </StudioSideDrawer>

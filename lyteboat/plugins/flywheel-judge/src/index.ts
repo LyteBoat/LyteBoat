@@ -36,6 +36,9 @@ import {
   FLYWHEEL_JUDGE_NO_DETAIL_REQUEST, FLYWHEEL_JUDGE_PROMPT_VERSION, FLYWHEEL_JUDGE_TURN_REPAIR_SYSTEM, FLYWHEEL_JUDGE_VERIFICATION_REPAIR_SYSTEM,
   FLYWHEEL_JUDGE_VERIFICATION_SYSTEM, flywheelCapabilityDirectory, flywheelProfileSection, flywheelTurnSystemPrompt,
 } from './judge-prompt.ts'
+import { readFlywheelReportCitations } from './report-citations.ts'
+import { layOutFlywheelDailyReport } from './report-layout.ts'
+import { FLYWHEEL_REPORT_PROMPT_VERSION, FLYWHEEL_REPORT_SYSTEM, flywheelReportWithoutTurns } from './report-prompt.ts'
 import { flywheelItemExcerpt, flywheelVerifiableToolsOf, layOutFlywheelTurn, layOutFlywheelVerification } from './turn-layout.ts'
 import type { FlywheelTurnLayout } from './turn-layout.ts'
 import { flywheelDimensionScoresOf, flywheelTotalScoreOf, flywheelVerdictOf } from './turn-scoring.ts'
@@ -196,8 +199,33 @@ export default class FlywheelJudgeService extends Service implements FlywheelJud
     }
   }
 
-  writeDailyReport(_request: FlywheelJudgeReportRequest, _signal: AbortSignal): Promise<FlywheelJudgeReportOutcome> {
-    throw new Error('not implemented')
+  async writeDailyReport(request: FlywheelJudgeReportRequest, signal: AbortSignal): Promise<FlywheelJudgeReportOutcome> {
+    const { material, model } = request
+    if (material.alignment.totals.evaluatedTurns === 0) {
+      return { ok: true, report: { markdown: flywheelReportWithoutTurns(material.day, material.coverage), citedRefs: [], modelCalls: 0, usedTokens: 0 } }
+    }
+    const layout = layOutFlywheelDailyReport(material, this.judgeConfig.reportMaterialMaxChars)
+    const answer = await callFlywheelJudgeModel(this.ctx.llm, {
+      model,
+      system: FLYWHEEL_REPORT_SYSTEM,
+      prompt: layout.text,
+      maxTokens: this.judgeConfig.reportMaxOutputTokens,
+      temperature: this.judgeConfig.temperature,
+      ...this.judgeConfig.reasoningEffort === undefined ? {} : { reasoningEffort: this.judgeConfig.reasoningEffort },
+      timeoutMs: this.judgeConfig.reportCallTimeoutMs,
+      signal,
+    })
+    const cost = { modelCalls: 1, usedTokens: answer.usedTokens }
+    if (answer.kind === 'failed') {
+      return { ok: false, failure: { code: answer.code, message: answer.message.slice(0, FAILURE_MESSAGE_MAX_CHARS), retryable: answer.retryable, ...cost, rawOutputs: [] } }
+    }
+    if (answer.text.trim() === '') {
+      return { ok: false, failure: { code: 'invalid_output', message: 'the model wrote an empty report', retryable: false, ...cost, rawOutputs: [answer.text] } }
+    }
+    if (answer.cutOff) this.ctx.logger.warn(`lyteboat flywheel judge: the report of agent ${material.agentId} for ${material.day} stopped at the limit of ${this.judgeConfig.reportMaxOutputTokens} output tokens`)
+    const { markdown, citedRefs } = readFlywheelReportCitations(answer.text.trim(), new Set(layout.shownRefs))
+    this.ctx.logger.debug(`lyteboat flywheel judge: wrote the report of agent ${material.agentId} for ${material.day} with report prompt ${FLYWHEEL_REPORT_PROMPT_VERSION}: ${layout.shownRefs.length} sample(s) shown, ${layout.droppedSamples} left out, ${citedRefs.length} cited`)
+    return { ok: true, report: { markdown, citedRefs, ...cost } }
   }
 
   /**

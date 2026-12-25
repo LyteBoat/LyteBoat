@@ -2,8 +2,8 @@
  * The flywheel worker on the unit host, with everything it reads and writes
  * mounted, not stubbed: the agent catalog and inspector over the fixture
  * agents, a JSONL session store with the session index, the turn-metrics
- * recorder and reader, and the SQL datasource with the flywheel store and
- * judge over a scratch database. Two scripted models stand at the boundary:
+ * recorder and reader, and the SQL datasource with the flywheel store's five
+ * services and the judge over a scratch database. Two scripted models stand at the boundary:
  * one answers the agents' own turns (provider `mock`), one answers the judge
  * (provider `judge`). A turn is run by the real agent loop: the session store
  * keeps its log and the recorder writes its metric, as in the service that
@@ -32,7 +32,9 @@ import LyteboatDistroService from '@lyteboat/distro'
 import FlywheelJudgeService from '@lyteboat/flywheel-judge'
 import FlywheelStoreService from '@lyteboat/flywheel-store'
 import FlywheelStoreAgentsService from '@lyteboat/flywheel-store/agents'
+import FlywheelStoreInsightService from '@lyteboat/flywheel-store/insight'
 import FlywheelStoreJobsService from '@lyteboat/flywheel-store/jobs'
+import FlywheelStoreReportsService, { type FlywheelDailyReportReading } from '@lyteboat/flywheel-store/reports'
 import FlywheelWorkerService, { type FlywheelWorkerConfig } from '@lyteboat/flywheel-worker'
 import ModelSideCallService from '@lyteboat/model-side-call'
 import SessionIndexService from '@lyteboat/session-index'
@@ -110,6 +112,8 @@ interface WorkerFixture {
   recordMetric(sessionId: string, turn: number): void
   /** An agent's jobs, by session and turn. */
   jobs(agentId?: string): Promise<FlywheelJob[]>
+  /** What one day's reports of an agent read as. */
+  reportOf(day: string, agentId?: string): Promise<FlywheelDailyReportReading>
   /** An agent's scoring state; it must be known. */
   agentState(agentId?: string): Promise<FlywheelAgentState>
   /** Wait until `count` turn metrics of the agent's last day are on disk and a scan that started afterwards has finished. */
@@ -163,6 +167,8 @@ export async function workerFixture(script: { agents?: ModelScript; judge?: Mode
   await ctx.plugin(FlywheelStoreService, { migrate: true, timeZone: 'Asia/Shanghai', probeIntervalMs: 5_000 })
   await ctx.plugin(FlywheelStoreAgentsService)
   await ctx.plugin(FlywheelStoreJobsService)
+  await ctx.plugin(FlywheelStoreInsightService)
+  await ctx.plugin(FlywheelStoreReportsService)
   await ctx.plugin(FlywheelJudgeService)
   await ctx.agentCatalog.whenReady()
 
@@ -200,6 +206,7 @@ export async function workerFixture(script: { agents?: ModelScript; judge?: Mode
     addedAgentsDir,
     jobs,
     agentState,
+    reportOf: (day, agentId = 'desk') => ctx.flywheelStoreReports.read(agentId, day),
     mountWorker: async (config = {}) => {
       await ctx.plugin(FlywheelWorkerService, { ...FAST, ...config })
     },

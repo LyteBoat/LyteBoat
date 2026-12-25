@@ -10,7 +10,13 @@
 
 import { Context, Service } from '@deepseek-ai/cordis'
 import type { FlywheelDailyReport, FlywheelDailyReportCoverage, FlywheelDailyReportReference, FlywheelDailyReportSample, FlywheelJobClaim } from '@lyteboat/contracts/flywheel'
+import type { Kysely } from 'kysely'
+import { flywheelDailyReportOf, type FlywheelDailyReportGivenUp } from './daily-report-rows.ts'
+import { readFlywheelDailyReportSamples } from './daily-report-samples.ts'
+import { FLYWHEEL_COLUMN_LENGTHS, assertFlywheelTextFits } from './flywheel-column-lengths.ts'
 import type { FlywheelDatabase } from './flywheel-database.ts'
+import type { FlywheelDailyReportsTable, FlywheelTables } from './flywheel-tables.ts'
+import { chargeFlywheelJobAttempt, endFlywheelJobAttempt, flywheelJobRow, isFlywheelJobClaimCurrent } from './job-rows.ts'
 import { sharedFlywheelDatabase } from './shared-flywheel-database.ts'
 
 /** What one day's reports read as. */
@@ -91,29 +97,100 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
+/** The job statuses under which an attempt's job may still write its report. */
+const UNENDED_JOB_STATUSES: ReadonlySet<string> = new Set(['queued', 'running'])
+
+function newestAttemptRow(db: Kysely<FlywheelTables>, agentId: string, day: string): Promise<FlywheelDailyReportsTable | undefined> {
+  return db.selectFrom('flywheel_daily_reports').selectAll().where('agent_id', '=', agentId).where('day', '=', day).orderBy('revision', 'desc').limit(1).executeTakeFirst()
+}
+
+/** @returns undefined while the pending attempt's job is queued or running; otherwise how the job ended, or that its row is gone. */
+async function givenUpOf(db: Kysely<FlywheelTables>, attempt: FlywheelDailyReportsTable): Promise<FlywheelDailyReportGivenUp | undefined> {
+  const job = await db.selectFrom('flywheel_jobs').select(['status', 'ended_at', 'error_code'])
+    .where('agent_id', '=', attempt.agent_id).where('kind', '=', 'report').where('day', '=', attempt.day).where('report_revision', '=', attempt.revision)
+    .executeTakeFirst()
+  if (job === undefined) return {}
+  if (UNENDED_JOB_STATUSES.has(job.status)) return undefined
+  return { ...(job.ended_at === null ? {} : { endedAt: job.ended_at }), ...(job.error_code === null ? {} : { errorCode: job.error_code }) }
+}
+
 /** Host service: the daily reports. */
 export default class FlywheelStoreReportsService extends Service implements FlywheelStoreReports {
   static inject = ['flywheelStore']
-  protected readonly database: FlywheelDatabase
+  private readonly database: FlywheelDatabase
 
   constructor(ctx: Context) {
     super(ctx, 'flywheelStoreReports')
     this.database = sharedFlywheelDatabase(ctx)
   }
 
-  read(_agentId: string, _day: string): Promise<FlywheelDailyReportReading> {
-    throw new Error('not implemented')
+  async read(agentId: string, day: string): Promise<FlywheelDailyReportReading> {
+    const db = this.database.handle()
+    const newest = await newestAttemptRow(db, agentId, day)
+    if (newest === undefined) return { outdated: false, latestRevision: 0 }
+    const completed = newest.status === 'completed'
+      ? newest
+      : await db.selectFrom('flywheel_daily_reports').selectAll().where('agent_id', '=', agentId).where('day', '=', day).where('status', '=', 'completed').orderBy('revision', 'desc').limit(1).executeTakeFirst()
+    const report = completed === undefined ? undefined : flywheelDailyReportOf(completed)
+    const attempt = newest === completed ? undefined : flywheelDailyReportOf(newest, newest.status === 'pending' ? await givenUpOf(db, newest) : undefined)
+    return {
+      ...(report === undefined ? {} : { report }),
+      outdated: report !== undefined && await this.isOutdated(report),
+      ...(attempt === undefined ? {} : { attempt }),
+      latestRevision: newest.revision,
+    }
   }
 
-  begin(_request: FlywheelDailyReportRequest): Promise<FlywheelDailyReportStart> {
-    throw new Error('not implemented')
+  begin(request: FlywheelDailyReportRequest): Promise<FlywheelDailyReportStart> {
+    const { agentId, day, now } = request
+    const { datasource } = this.database
+    return this.database.handle().transaction().execute(async (trx): Promise<FlywheelDailyReportStart> => {
+      const newest = await newestAttemptRow(trx, agentId, day)
+      const latestRevision = newest?.revision ?? 0
+      if (request.expectedRevision !== latestRevision) return { ok: false, reason: 'stale_revision', latestRevision }
+      if (newest?.status === 'pending' && await givenUpOf(trx, newest) === undefined) return { ok: false, reason: 'pending', latestRevision }
+      const revision = latestRevision + 1
+      const row: FlywheelDailyReportsTable = { agent_id: agentId, day, revision, status: 'pending', error: null, markdown: null, quotes: null, coverage: null, created_at: now, generated_at: null }
+      const job = flywheelJobRow({ kind: 'report', agentId, day, revision }, now, 0)
+      assertFlywheelTextFits('flywheel_daily_reports', row)
+      assertFlywheelTextFits('flywheel_jobs', job)
+      // A dialect that lets two transactions read the same newest revision has the primary key refuse the second insert.
+      if (!await datasource.upsert(trx, { table: 'flywheel_daily_reports', row, key: ['agent_id', 'day', 'revision'], update: [] })) return { ok: false, reason: 'pending', latestRevision: revision }
+      await datasource.upsert(trx, { table: 'flywheel_jobs', row: job, key: ['dedupe_key'], update: [] })
+      return { ok: true, revision }
+    })
   }
 
-  finish(_claim: FlywheelJobClaim, _end: FlywheelDailyReportEnd): Promise<boolean> {
-    throw new Error('not implemented')
+  async finish(claim: FlywheelJobClaim, end: FlywheelDailyReportEnd): Promise<boolean> {
+    const { target } = claim.job
+    if (target.kind !== 'report') throw new Error(`lyteboat flywheel store: job ${claim.job.id} is a ${target.kind} job; only a report job ends a daily report`)
+    const { now, usedTokens, durationMs } = end
+    const ended = end.status === 'completed'
+      ? { status: end.status, markdown: end.markdown, quotes: JSON.stringify(end.references), coverage: JSON.stringify(end.coverage), generated_at: now }
+      // By code point: a cut inside a surrogate pair would store half a character.
+      : { status: end.status, error: Array.from(end.error).slice(0, FLYWHEEL_COLUMN_LENGTHS.flywheel_daily_reports.error).join(''), generated_at: now }
+    return this.database.handle().transaction().execute(async (trx) => {
+      if (!await isFlywheelJobClaimCurrent(trx, claim)) {
+        await chargeFlywheelJobAttempt(trx, claim, usedTokens, now)
+        return false
+      }
+      assertFlywheelTextFits('flywheel_daily_reports', ended)
+      await trx.updateTable('flywheel_daily_reports').set(ended).where('agent_id', '=', target.agentId).where('day', '=', target.day).where('revision', '=', target.revision).execute()
+      return endFlywheelJobAttempt(trx, claim, end.status === 'completed' ? { status: 'done', now, usedTokens, durationMs } : { status: 'failed', now, usedTokens, durationMs, errorCode: end.errorCode })
+    })
   }
 
-  samples(_agentId: string, _day: string, _limit: number): Promise<FlywheelDailyReportSample[]> {
-    throw new Error('not implemented')
+  samples(agentId: string, day: string, limit: number): Promise<FlywheelDailyReportSample[]> {
+    return readFlywheelDailyReportSamples(this.database.handle(), agentId, day, limit)
+  }
+
+  /** Whether a turn the report quotes has another judging now than the one the report read. */
+  private async isOutdated(report: FlywheelDailyReport): Promise<boolean> {
+    if (report.references.length === 0) return false
+    const judged = await this.database.handle().selectFrom('flywheel_turn_evaluations').select(['id', 'revision'])
+      .where('agent_id', '=', report.agentId).where('id', 'in', report.references.map(reference => reference.evaluationId))
+      .execute()
+    const revisions = new Map(judged.map(row => [row.id, row.revision]))
+    return report.references.some(reference => revisions.get(reference.evaluationId) !== reference.evaluationRevision)
   }
 }

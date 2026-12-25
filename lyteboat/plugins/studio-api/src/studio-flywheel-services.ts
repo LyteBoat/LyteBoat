@@ -29,4 +29,6 @@ export interface StudioFlywheelServices {
   audit: StudioAudit
   /** A scoring process serves an agent while its last heartbeat is younger than this. */
   workerStaleMs: number
+  /** Where a degraded answer is reported: figures the turn metrics could not supply. */
+  warn: (message: string) => void
 }

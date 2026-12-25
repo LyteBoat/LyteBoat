@@ -18,8 +18,10 @@
  * Studio's time zone, and its errored turn leads to the session the status
  * filter lists. An admin starts an agent's eval cases from the Studio as a
  * `lyteboat eval` process of the built launcher, replays that run, compares
- * the two, and stops a run. A Studio without accounts refuses to start and
- * names the command that makes one.
+ * the two, and stops a run. The flywheel stays out of a Studio on a home no
+ * scoring process made a database in, and a Studio on a home with the
+ * database a scoring process made lists the flywheel's agents. A Studio
+ * without accounts refuses to start and names the command that makes one.
  */
 import { createHash } from 'node:crypto'
 import { cpSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -27,7 +29,11 @@ import { request as httpRequest } from 'node:http'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
 import type { StudioAgentRunOverview } from '@lyteboat/contracts/studio'
+import DatasourceSqlService from '@lyteboat/datasource-sql'
+import FlywheelStoreService from '@lyteboat/flywheel-store'
+import FlywheelStoreAgentsService from '@lyteboat/flywheel-store/agents'
 import { setStudioAccount, setStudioGrant } from '@lyteboat/studio-auth/accounts'
 import { postChat, streamChat, streamStudioChat } from '@lyteboat/testkit/chat-client'
 import { LYTEBOAT_SERVE_BUNDLES, LYTEBOAT_STUDIO_BUNDLES, bootComposition, startComposition, type RunningComposition } from '@lyteboat/testkit/composition'
@@ -223,6 +229,16 @@ describe('lyteboat studio (in process)', () => {
     expect(module.headers.get('cache-control')).toBe('no-cache')
     expect(await module.text()).toBe(file.toString('utf8'))
     expect([none.status, unknown.status]).toEqual([404, 404])
+  })
+
+  it('says the flywheel is missing and answers none of its endpoints on a home without the flywheel\'s database', async () => {
+    const viewer = await login('vera', 'pw-vera')
+
+    const gate = await call('GET', 'config/flywheel', viewer)
+    const agents = await call('GET', 'flywheel/agents', viewer)
+
+    expect(gate).toMatchObject({ status: 200, body: { available: false, reason: 'missing' } })
+    expect(agents).toMatchObject({ status: 404, body: { error: { code: 'not_found' } } })
   })
 
   it('serves neither /chat nor dsh\'s own /api, which the chat dock does not use', async () => {
@@ -570,6 +586,53 @@ describe('eval runs started from lyteboat studio (in process, built launcher, sc
 
     expect(stop.status).toBe(200)
     expect((await settled(run.runId, 'stopped')).cases).toEqual([])
+  })
+})
+
+describe('the flywheel\'s database a scoring process made, read by lyteboat studio (in process)', () => {
+  const scratch = createLyteboatScratch('studio-flywheel')
+  let studio: RunningComposition
+  let origin: string
+
+  /** Make the home's database and one agent's scoring state, as a scoring process's store does, and let go of the file. */
+  async function seedFlywheelDatabase(home: string): Promise<void> {
+    const scoring = new Context()
+    await scoring.plugin(DatasourceSqlService, { file: join(home, 'db', 'lyteboat.sqlite') })
+    await scoring.plugin(FlywheelStoreService, { migrate: true })
+    await scoring.plugin(FlywheelStoreAgentsService)
+    await scoring.flywheelStoreAgents.sync({ agentId: 'helper', skills: [], now: Date.now() })
+    await scoring.flywheelStoreAgents.sync({ agentId: 'retired', skills: [], blockedReason: 'the agent declares no model', now: Date.now() })
+    await scoring.fiber.dispose()
+  }
+
+  beforeAll(async () => {
+    const run = scratch.run('studio')
+    addStudioAccounts(run.home)
+    await seedFlywheelDatabase(run.home)
+    ;({ studio, origin } = await startStudio(AGENTS, run))
+  })
+
+  afterAll(async () => {
+    await studio.stop()
+    scratch.remove()
+  })
+
+  it('says the flywheel is available and lists its agents with the catalog\'s names', async () => {
+    const viewer = await studioLogin(origin, 'vera', 'pw-vera')
+
+    const gate = await studioCall(origin, 'GET', 'config/flywheel', { token: viewer })
+    const agents = await studioCall(origin, 'GET', 'flywheel/agents', { token: viewer })
+
+    expect(gate).toEqual({ status: 200, body: { available: true } })
+    expect(agents).toEqual({
+      status: 200,
+      body: {
+        agents: [
+          { agentId: 'helper', name: 'Helper', evaluationEnabled: true, ready: true, monitoringPaused: false },
+          { agentId: 'retired', name: 'retired', evaluationEnabled: true, ready: false, notReadyReason: 'the agent declares no model', monitoringPaused: false },
+        ],
+      },
+    })
   })
 })
 

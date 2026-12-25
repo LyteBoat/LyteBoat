@@ -2,15 +2,18 @@
  * @lyteboat/flywheel-worker — the standing work of the scoring process: it
  * finds ended turns in the turn metrics and queues a scoring job for each,
  * leases jobs within each agent's token budget and has the judge score them,
- * and purges what outlived its retention. It writes no SQL of its own: every
+ * asks for each agent's report of yesterday and has the judge write it, and
+ * purges what outlived its retention. It writes no SQL of its own: every
  * read and write goes through the flywheel store's services.
  *
  * Once started, the work begins when the agent catalog has declared its
  * agents, and repeats every `scanIntervalMs`: the store is told of each agent whose build
  * is new to it (its built capabilities, and why it cannot be judged when no
  * model resolves), the turn metrics are scanned, the jobs that waited longer
- * than `jobMaxAgeMs` are given up, and the daily purge runs when it is due.
- * The job slots run beside the scans. A scan or a job
+ * than `jobMaxAgeMs` are given up, yesterday's reports are asked for once
+ * they are due, and the daily purge runs when it is due. The job slots run
+ * beside the scans: they score turns and write the reports asked for, by the
+ * scans or by anyone else. A scan or a job
  * that fails is logged and the work goes on. Disposing the plugin stops the
  * scans, aborts the running model calls, and writes nothing more, so the
  * leases of the jobs it held lapse. `ctx.flywheelWorker` answers which agents
@@ -29,14 +32,19 @@ import type { FlywheelCapability, FlywheelJudgeModel, FlywheelTurnJudging, Flywh
 import type {} from '@lyteboat/flywheel-judge'
 import type {} from '@lyteboat/flywheel-store'
 import type {} from '@lyteboat/flywheel-store/agents'
+import type {} from '@lyteboat/flywheel-store/insight'
+import type {} from '@lyteboat/flywheel-store/reports'
 import type {} from '@lyteboat/session-index'
 import { abortableDelay } from './abortable-delay.ts'
 import { flywheelEvaluationRecordOf } from './evaluation-record.ts'
 import { assertFlywheelWorkerConfigCoherent, flywheelWorkerConfigSchema, type FlywheelWorkerConfig } from './flywheel-worker-config.ts'
 import { FlywheelJobRunner } from './job-runner.ts'
+import { FlywheelReportJob } from './report-job.ts'
+import { FlywheelReportSchedule } from './report-schedule.ts'
 import { FlywheelRetentionPurge } from './retention-purge.ts'
 import { FlywheelServedAgents, type FlywheelServedAgent, type FlywheelWorkerServedAgent } from './served-agents.ts'
 import { FlywheelTurnDiscovery } from './turn-discovery.ts'
+import { FlywheelWorkerClock } from './worker-clock.ts'
 
 export type { FlywheelWorkerConfig } from './flywheel-worker-config.ts'
 export type { FlywheelWorkerServedAgent } from './served-agents.ts'
@@ -64,13 +72,14 @@ declare module '@deepseek-ai/cordis' {
 
 /** Host service: the scoring process's standing work, and the agents it serves. */
 export class FlywheelWorkerService extends Service {
-  static inject = ['agentCatalog', 'agentInspector', 'sessionIndex', 'turnMetricsReader', 'flywheelStore', 'flywheelStoreAgents', 'flywheelStoreJobs', 'flywheelJudge']
+  static inject = ['agentCatalog', 'agentInspector', 'sessionIndex', 'turnMetricsReader', 'flywheelStore', 'flywheelStoreAgents', 'flywheelStoreJobs', 'flywheelStoreInsight', 'flywheelStoreReports', 'flywheelJudge']
   // The loader applies a class plugin's static Config, not the module's.
   static Config = flywheelWorkerConfigSchema
 
   private readonly agents: FlywheelServedAgents
   private readonly discovery: FlywheelTurnDiscovery
   private readonly jobs: FlywheelJobRunner
+  private readonly reportSchedule: FlywheelReportSchedule
   private readonly purge: FlywheelRetentionPurge
   /** The catalog failure last logged, so a standing one is logged once. */
   private catalogFailure: string | undefined
@@ -81,7 +90,7 @@ export class FlywheelWorkerService extends Service {
   private givenModel: FlywheelJudgeModel | undefined
 
   /**
-   * @param ctx - the host context: the catalog, the session index, the turn metrics, the store, and the judge.
+   * @param ctx - the host context: the catalog, the session index, the turn metrics, the store's services, and the judge.
    * @param flywheelWorkerConfig - the validated config.
    * @throws when the config's time zone is not one the runtime knows, or its settings contradict each other.
    */
@@ -93,8 +102,10 @@ export class FlywheelWorkerService extends Service {
     const workerId = `${hostname()}-${String(process.pid)}-${randomBytes(3).toString('hex')}`
     this.agents = new FlywheelServedAgents(ctx, () => this.givenModel ?? flywheelWorkerConfig.model)
     this.discovery = new FlywheelTurnDiscovery(ctx, flywheelWorkerConfig, workerId)
-    this.jobs = new FlywheelJobRunner(ctx, flywheelWorkerConfig, this.agents, workerId)
-    this.purge = new FlywheelRetentionPurge(ctx, flywheelWorkerConfig)
+    const clock = new FlywheelWorkerClock(flywheelWorkerConfig.timeZone)
+    this.jobs = new FlywheelJobRunner(ctx, flywheelWorkerConfig, this.agents, new FlywheelReportJob(ctx, flywheelWorkerConfig, clock), workerId)
+    this.reportSchedule = new FlywheelReportSchedule(ctx, flywheelWorkerConfig, clock)
+    this.purge = new FlywheelRetentionPurge(ctx, flywheelWorkerConfig, clock)
   }
 
   /**
@@ -187,6 +198,7 @@ export class FlywheelWorkerService extends Service {
     await this.step('syncing the agents', () => this.agents.sync(now))
     await this.step('scanning the turn metrics', () => this.discovery.scan(this.agents.known(), now))
     await this.step('giving up the jobs that waited too long', () => this.jobs.abandonOverdue(now))
+    await this.step('asking for the daily reports', () => this.reportSchedule.beginDueReports(this.agents.known(), now))
     await this.step('the daily purge', () => this.purge.purgeIfDue(now))
   }
 

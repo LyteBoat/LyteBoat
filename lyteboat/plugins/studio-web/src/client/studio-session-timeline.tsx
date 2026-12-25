@@ -3,10 +3,14 @@
  * when), a rule where a new turn begins, and the row's detail under it once
  * opened. Skill activations, side model calls, compaction markers, and the end
  * of a turn that left nothing else are rows only lyteboat has. A linked turn is scrolled to and marked.
+ * A judged turn's rows show its automatic score where they have nothing else to say.
  * @module @lyteboat/studio-web/client/studio-session-timeline
  */
 
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import type { StudioFlywheelTurnScore } from '@lyteboat/contracts/studio-flywheel'
+import { StudioFlywheelScoreBadge } from './studio-flywheel-score-badge.tsx'
+import { studioFlywheelScoreOfRow, type StudioFlywheelScoresByTurn } from './studio-flywheel-score-session.ts'
 import { ChevronRightIcon } from './studio-icons.tsx'
 import { summarizeStudioSessionText } from './studio-session-format.ts'
 import { StudioSessionRowDetail } from './studio-session-item-detail.tsx'
@@ -80,7 +84,8 @@ function StudioSessionNote({ note: { text, ms, tone, lyteboatOnly } }: { note: S
   )
 }
 
-function StudioSessionRowLine({ row, notes }: { row: StudioSessionRow; notes: readonly StudioSessionRowNote[] }) {
+/** @param score - the turn's automatic score; its badge gives way to the row's own notes. */
+function StudioSessionRowLine({ row, notes, score }: { row: StudioSessionRow; notes: readonly StudioSessionRowNote[]; score: StudioFlywheelTurnScore | undefined }) {
   const { item } = row
   const { line, full } = studioSessionRowSummary(row)
   const mono = item.kind === 'tool' || item.kind === 'skill' || item.kind === 'aux'
@@ -92,17 +97,20 @@ function StudioSessionRowLine({ row, notes }: { row: StudioSessionRow; notes: re
         {(item.kind === 'user' || item.kind === 'assistant') && item.imported && <span className="sd-tag" title="来自外部历史，不是本会话里说的">外部历史</span>}
         {line}
       </span>
-      <span className="sd-status">{notes.map(note => <StudioSessionNote key={note.text} note={note} />)}</span>
+      <span className="sd-status">
+        {notes.length === 0 && score !== undefined ? <StudioFlywheelScoreBadge score={score} /> : notes.map(note => <StudioSessionNote key={note.text} note={note} />)}
+      </span>
       <span className="sd-time mono" title={new Date(item.time).toISOString()}>{studioSessionTimestampText(item.time)}</span>
     </>
   )
 }
 
-function StudioSessionTimelineRow({ row, index, open, linked, traceTemplate, onToggle, onOpenRecord }: {
+function StudioSessionTimelineRow({ row, index, open, linked, score, traceTemplate, onToggle, onOpenRecord }: {
   row: StudioSessionRow
   index: number
   open: boolean
   linked: boolean
+  score: StudioFlywheelTurnScore | undefined
   traceTemplate: string | undefined
   onToggle(): void
   onOpenRecord(): void
@@ -117,7 +125,7 @@ function StudioSessionTimelineRow({ row, index, open, linked, traceTemplate, onT
   if (!studioSessionRowOpens(row)) {
     return (
       <li className={itemClass} data-timeline-index={index}>
-        <div className={`${rowClass} studio-session-still-row`}><StudioSessionRowLine notes={notes} row={row} /></div>
+        <div className={`${rowClass} studio-session-still-row`}><StudioSessionRowLine notes={notes} row={row} score={score} /></div>
       </li>
     )
   }
@@ -129,10 +137,10 @@ function StudioSessionTimelineRow({ row, index, open, linked, traceTemplate, onT
   return (
     <li className={itemClass} data-timeline-index={index}>
       <div aria-expanded={open} className={rowClass} onClick={onToggle} onKeyDown={toggleOnKey} role="button" tabIndex={0}>
-        <StudioSessionRowLine notes={notes} row={row} />
+        <StudioSessionRowLine notes={notes} row={row} score={score} />
         <ChevronRightIcon className={`sd-chev${open ? ' open' : ''}`} />
       </div>
-      {open && <div className="sd-detail"><StudioSessionRowDetail index={index} onOpenRecord={onOpenRecord} row={row} traceTemplate={traceTemplate} /></div>}
+      {open && <div className="sd-detail"><StudioSessionRowDetail index={index} onOpenRecord={onOpenRecord} row={row} score={score} traceTemplate={traceTemplate} /></div>}
     </li>
   )
 }
@@ -141,11 +149,13 @@ function StudioSessionTimelineRow({ row, index, open, linked, traceTemplate, onT
  * The timeline, mounted once its session's rows are here.
  * @param rows - the session's rows.
  * @param expanded - the indexes of the opened rows.
+ * @param scores - the session's judged turns; empty when there are none to show.
  * @param linkedTurn - the turn a link asked for; read as the timeline mounts.
  */
-export function StudioSessionTimeline({ rows, expanded, linkedTurn, traceTemplate, onToggle, onOpenRecord }: {
+export function StudioSessionTimeline({ rows, expanded, scores, linkedTurn, traceTemplate, onToggle, onOpenRecord }: {
   rows: readonly StudioSessionRow[]
   expanded: ReadonlySet<number>
+  scores: StudioFlywheelScoresByTurn
   linkedTurn: number | undefined
   traceTemplate: string | undefined
   onToggle(index: number): void
@@ -174,6 +184,7 @@ export function StudioSessionTimeline({ rows, expanded, linkedTurn, traceTemplat
             onToggle={() => onToggle(index)}
             open={expanded.has(index)}
             row={row}
+            score={studioFlywheelScoreOfRow(scores, row.item)}
             traceTemplate={traceTemplate}
           />
         </Fragment>

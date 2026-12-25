@@ -182,6 +182,7 @@ export default class StudioApiRoutes {
         calendar,
         audit,
         workerStaleMs: studioApiConfig.flywheelWorkerStaleMs ?? STUDIO_DEFAULT_FLYWHEEL_WORKER_STALE_MS,
+        warn: message => ctx.logger.warn(message),
       }
       flywheelCtx.effect(() => {
         flywheelStore = services.store

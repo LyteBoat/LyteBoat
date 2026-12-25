@@ -1,12 +1,16 @@
 /**
  * The lower half of the overview: agents, their skills, and the evals that
- * come out of them, as bands whose height is the number of turns.
+ * come out of them, as bands whose height is the number of turns. With the
+ * flywheel's scores the bands go on from the skills to how the turns scored,
+ * and the good ones into 业务洞察.
  * @module @lyteboat/studio-web/client/studio-overview-river
  */
 
 import { Link } from 'react-router-dom'
 import { StudioFlowStreaks } from './studio-drawing-flow-streaks.tsx'
 import { studioDrawingCount, studioDrawingFitText, studioDrawingTextWidth } from './studio-drawing-text.ts'
+import type { StudioFlywheelInsightStop } from './studio-flywheel-score-overview.ts'
+import { STUDIO_FLYWHEEL_LOW_TURN_BELOW } from './studio-flywheel-scoring.ts'
 import type { StudioLoad } from './studio-load-state.ts'
 import type { StudioOverviewEvals } from './studio-overview-evals-summary.ts'
 import {
@@ -17,9 +21,12 @@ import {
   studioRiverLayout,
   type StudioPlacedAgent,
   type StudioPlacedSkill,
+  type StudioRiverBand,
   type StudioRiverLayout,
+  type StudioRiverScoreColumn,
+  type StudioRiverScoreTone,
 } from './studio-overview-river-layout.ts'
-import type { StudioRiverModel, StudioRiverSkillRow } from './studio-overview-river-model.ts'
+import type { StudioRiverModel, StudioRiverScores, StudioRiverSkillRow } from './studio-overview-river-model.ts'
 
 const MARGIN_X = 24
 /** Room a failing tool keeps when a long skill name competes for it. */
@@ -30,6 +37,28 @@ const STREAK_SECONDS = 9
 /** Far enough along that the tail of a streak does not show left of the agent's bar. */
 const STREAK_START = 0.1
 const STREAK_PHASE_STEP = 0.19
+const LOW_STREAK_SECONDS = 8
+const LOW_STREAK_PHASE = 0.3
+/** The streak into 业务洞察 runs near the band's upper edge, clear of the score's name. */
+const INSIGHT_STREAK = { share: 0.2, phase: 0.11 }
+const SCORE_LABEL_WIDTH = 100
+const COURSE_START_MIN = 0.2
+const COURSE_START_MAX = 0.8
+const LOAD_FAILED = '载入失败'
+const GOOD_LABEL = `${String(STUDIO_FLYWHEEL_LOW_TURN_BELOW)} 分及以上`
+const LOW_LABEL = `低于 ${String(STUDIO_FLYWHEEL_LOW_TURN_BELOW)} 分`
+
+/** What an output box says. */
+type RiverOutputFigure = StudioOverviewEvals['output']
+
+/** The earliest place on a band, as a share of its curve, that lies past `x`. */
+function courseStartAfter({ from, to }: StudioRiverBand, x: number): number {
+  const wanted = (x - from.x) / (to.x - from.x)
+  for (let share = COURSE_START_MIN; share < COURSE_START_MAX; share += 0.02) {
+    if (1.5 * share * (1 - share) + share ** 3 >= wanted) return share
+  }
+  return COURSE_START_MAX
+}
 
 /** What is written beside a skill's bar, cut to the room before the next column. */
 function skillCaption({ label: skill, toolErrors }: StudioRiverSkillRow, room: number) {
@@ -41,7 +70,7 @@ function skillCaption({ label: skill, toolErrors }: StudioRiverSkillRow, room: n
   const toolRoom = room - labelWidth - errorWidth - 8
   const toolName = toolErrors !== null && toolRoom > TOOL_NAME_MIN ? studioDrawingFitText(toolErrors.toolName, 11, toolRoom) : ''
   const toolWidth = toolName === '' ? 0 : studioDrawingTextWidth(toolName, 11) + 8
-  return { label, labelWidth, toolName, toolWidth, errorText }
+  return { label, labelWidth, toolName, toolWidth, errorText, width: labelWidth + toolWidth + errorWidth }
 }
 
 function RiverAgentLabel({ agent: { row, y, height }, barX }: { agent: StudioPlacedAgent; barX: number }) {
@@ -56,14 +85,16 @@ function RiverAgentLabel({ agent: { row, y, height }, barX }: { agent: StudioPla
   )
 }
 
-function RiverSkillLabel({ skill: { row, y, height }, barX, room }: { skill: StudioPlacedSkill; barX: number; room: number }) {
+/** @param scored - whether the river shows scores; the bar then marks the skill's low turns. */
+function RiverSkillLabel({ skill: { row, y, height, lowHeight }, barX, room, scored }: { skill: StudioPlacedSkill; barX: number; room: number; scored: boolean }) {
   const caption = skillCaption(row, room)
   const textX = barX + 16
   const baseline = y + height / 2 + 5
   return (
-    <Link aria-label={`${row.label}：${String(row.turnCount)} 轮`} className="overview-link" to={row.to}>
+    <Link aria-label={`${row.label}：${String(row.turnCount)} 轮${scored ? `，${LOW_LABEL} ${String(row.lowCount)} 轮` : ''}`} className="overview-link" to={row.to}>
       <title>{row.label}</title>
       <rect className="overview-bar" height={height} width={STUDIO_RIVER_SKILL_BAR} x={barX} y={y} />
+      {scored && <rect className="overview-bar-low" height={lowHeight} width={STUDIO_RIVER_SKILL_BAR} x={barX} y={y} />}
       <text className="overview-skill" x={textX} y={baseline}>{caption.label}</text>
       {caption.toolName !== '' && (
         <text className="overview-tool" x={textX + caption.labelWidth + 8} y={baseline}>{caption.toolName}</text>
@@ -75,15 +106,58 @@ function RiverSkillLabel({ skill: { row, y, height }, barX, room }: { skill: Stu
   )
 }
 
-function RiverEvalsBox({ evals, x, span: { y, height, width } }: { evals: StudioLoad<StudioOverviewEvals>; x: number; span: StudioRiverLayout['output'] }) {
-  const { value, text, note, to } = evals.state === 'ready' ? evals.data.output : { value: null, text: '载入失败', note: null, to: '/evals' }
+/** One score's bar with its name and turns; a link when the score has a page. */
+function RiverScoreLabel({ span: { y, height }, x, tone, label, count, to }: {
+  span: { y: number; height: number }
+  x: number
+  tone: StudioRiverScoreTone
+  label: string
+  count: number
+  to: string | null
+}) {
+  const middle = y + height / 2
+  const content = (
+    <>
+      <rect className={`overview-score-bar overview-band-${tone}`} height={height} width={STUDIO_RIVER_SKILL_BAR} x={x} y={y} />
+      <rect className="overview-hit" height="40" width="110" x={x} y={middle - 20} />
+      <text className="overview-skill" x={x + 16} y={middle - 2}>{label}</text>
+      <text className="overview-unit" x={x + 16} y={middle + 16}>{studioDrawingCount(count)} 轮</text>
+    </>
+  )
+  return to === null
+    ? <g>{content}</g>
+    : <Link aria-label={`${label}：${String(count)} 轮`} className="overview-link" to={to}>{content}</Link>
+}
+
+function RiverScoreLabels({ column, scores }: { column: StudioRiverScoreColumn; scores: StudioRiverScores }) {
+  return (
+    <>
+      {scores.goodCount + scores.lowCount > 0 && (
+        <>
+          <RiverScoreLabel count={scores.goodCount} label={GOOD_LABEL} span={column.good} to={scores.goodTo} tone="flow" x={column.x} />
+          <RiverScoreLabel count={scores.lowCount} label={LOW_LABEL} span={column.low} to={null} tone="low" x={column.x} />
+        </>
+      )}
+      <RiverScoreLabel count={scores.unscoredCount} label="没评分" span={column.unscored} to={null} tone="unscored" x={column.x} />
+    </>
+  )
+}
+
+function RiverOutputBox({ caption, name, figure: { value, text, note, to }, x, width, span: { y, height } }: {
+  caption: string
+  name: string
+  figure: RiverOutputFigure
+  x: number
+  width: number
+  span: { y: number; height: number }
+}) {
   const textX = x + 16
   return (
     <>
-      <text className="overview-caption" x={x} y={y - 10}>智能体优化</text>
-      <Link aria-label={`评测：${value ?? ''} ${text}`} className="overview-link" to={to}>
+      <text className="overview-caption" x={x} y={y - 10}>{caption}</text>
+      <Link aria-label={`${name}：${value ?? ''} ${text}`} className="overview-link" to={to}>
         <rect className="overview-output" height={height} rx="6" width={width} x={x} y={y} />
-        <text className="overview-name" x={textX} y={y + 24}>评测</text>
+        <text className="overview-name" x={textX} y={y + 24}>{name}</text>
         <text className="overview-chevron" textAnchor="end" x={x + width - 16} y={y + 24}>›</text>
         <text x={textX} y={y + 49}>
           {value !== null && <tspan className="overview-value">{value}</tspan>}
@@ -95,47 +169,98 @@ function RiverEvalsBox({ evals, x, span: { y, height, width } }: { evals: Studio
   )
 }
 
-/** A streak from each agent to its busiest skill. */
-function RiverStreaks({ layout }: { layout: StudioRiverLayout }) {
+/** The few bands a streak runs along: each agent's busiest skill, a skill with a failing tool on its way to the low scores, and the good turns into 业务洞察. */
+function RiverStreaks({ layout, room }: { layout: StudioRiverLayout; room: number }) {
   const busiest = layout.agents.flatMap((agent) => {
     const turnCount = Math.max(...agent.skills.map(skill => skill.row.turnCount))
     const key = turnCount > 0 ? agent.skills.find(skill => skill.row.turnCount === turnCount)?.key : undefined
     return layout.bands.filter(band => band.key === key)
   })
-  return busiest.map((band, index) => (
-    <StudioFlowStreaks
-      className="overview-streak-calm"
-      duration={STREAK_SECONDS}
-      key={band.key}
-      length={STREAK_LENGTH}
-      path={studioRiverBandCourse(band, STREAK_START)}
-      phase={index * STREAK_PHASE_STEP}
-    />
-  ))
+  const failing = layout.agents.flatMap(agent => agent.skills).flatMap((skill) => {
+    const band = skill.row.toolErrors === null ? undefined : layout.scores?.bands.find(scoreBand => scoreBand.key === `${skill.key}/low`)
+    return band === undefined ? [] : [{ band, start: courseStartAfter(band, band.from.x + 16 + skillCaption(skill.row, room).width) }]
+  })
+  const insightBand = layout.scores?.insightBand ?? null
+  return (
+    <>
+      {busiest.map((band, index) => (
+        <StudioFlowStreaks
+          className="overview-streak-calm"
+          duration={STREAK_SECONDS}
+          key={band.key}
+          length={STREAK_LENGTH}
+          path={studioRiverBandCourse(band, STREAK_START)}
+          phase={index * STREAK_PHASE_STEP}
+        />
+      ))}
+      {failing.map(({ band, start }, index) => (
+        <StudioFlowStreaks
+          className="overview-streak-calm overview-tone-low"
+          duration={LOW_STREAK_SECONDS}
+          key={band.key}
+          length={STREAK_LENGTH}
+          path={studioRiverBandCourse(band, start)}
+          phase={LOW_STREAK_PHASE + index * STREAK_PHASE_STEP}
+        />
+      ))}
+      {insightBand !== null && (
+        <StudioFlowStreaks
+          className="overview-streak-calm overview-tone-flow"
+          duration={STREAK_SECONDS}
+          length={STREAK_LENGTH}
+          path={studioRiverBandCourse(insightBand, courseStartAfter(insightBand, insightBand.from.x + SCORE_LABEL_WIDTH), INSIGHT_STREAK.share)}
+          phase={INSIGHT_STREAK.phase}
+        />
+      )}
+    </>
+  )
 }
 
-/** The drawing at `width`; `evals` has settled. */
-export function StudioOverviewRiver({ width, model, evals }: { width: number; model: StudioRiverModel; evals: StudioLoad<StudioOverviewEvals> }) {
+/**
+ * The drawing at `width`; `evals` has settled.
+ * @param insight - what the 业务洞察 box says; null when `model` carries no scores.
+ */
+export function StudioOverviewRiver({ width, model, evals, insight }: {
+  width: number
+  model: StudioRiverModel
+  evals: StudioLoad<StudioOverviewEvals>
+  insight: StudioFlywheelInsightStop | null
+}) {
   const layout = studioRiverLayout(model, width)
-  const { columns, height } = layout
-  const headings: readonly (readonly [x: number, text: string])[] = [[MARGIN_X, '智能体'], [columns.skill, '技能'], [columns.output, '产出']]
+  const { columns, height, scores: scoreColumn } = layout
+  const skillRoom = (scoreColumn?.x ?? columns.output) - columns.skill - 40
+  const headings: readonly (readonly [x: number, text: string])[] = [
+    [MARGIN_X, '智能体'],
+    [columns.skill, '技能'],
+    ...scoreColumn === null ? [] : [[scoreColumn.x, '自动评分'] as const],
+    [columns.output, '产出'],
+  ]
+  const evalsFigure: RiverOutputFigure = evals.state === 'ready' ? evals.data.output : { value: null, text: LOAD_FAILED, note: null, to: '/evals' }
 
   return (
     <div className="overview-layers" style={{ height }}>
       <svg aria-hidden="true" className="overview-drawing" height={height} width={width}>
         {layout.bands.map(band => <path className="overview-band overview-band-flow" d={studioRiverBandPath(band)} key={band.key} />)}
+        {scoreColumn?.bands.map(band => <path className={`overview-band overview-band-${band.tone}`} d={studioRiverBandPath(band)} key={band.key} />)}
+        {scoreColumn !== null && scoreColumn.insightBand !== null && insight !== null && (
+          <path className="overview-band overview-band-out overview-band-flow" d={studioRiverBandPath(scoreColumn.insightBand)} />
+        )}
       </svg>
       <svg aria-hidden="true" className="overview-drawing overview-drawing-moving" height={height} width={width}>
-        <RiverStreaks layout={layout} />
+        <RiverStreaks layout={layout} room={skillRoom} />
       </svg>
       <svg className="overview-drawing overview-drawing-labels" height={height} width={width}>
         {headings.map(([x, text]) => <text className="overview-caption" key={x} x={x} y="28">{text}</text>)}
         <line className="overview-rule" x1={MARGIN_X} x2={width - MARGIN_X} y1="38.5" y2="38.5" />
         {layout.agents.map(agent => <RiverAgentLabel agent={agent} barX={columns.agent} key={agent.row.key} />)}
         {layout.agents.flatMap(agent => agent.skills).map(skill => (
-          <RiverSkillLabel barX={columns.skill} key={skill.key} room={columns.output - columns.skill - 40} skill={skill} />
+          <RiverSkillLabel barX={columns.skill} key={skill.key} room={skillRoom} scored={scoreColumn !== null} skill={skill} />
         ))}
-        <RiverEvalsBox evals={evals} span={layout.output} x={columns.output} />
+        {scoreColumn !== null && model.scores !== null && <RiverScoreLabels column={scoreColumn} scores={model.scores} />}
+        {scoreColumn !== null && insight !== null && (
+          <RiverOutputBox caption="业务价值" figure={insight.output} name="业务洞察" span={scoreColumn.insight} width={layout.output.width} x={columns.output} />
+        )}
+        <RiverOutputBox caption="智能体优化" figure={evalsFigure} name="评测" span={layout.output} width={layout.output.width} x={columns.output} />
       </svg>
     </div>
   )
