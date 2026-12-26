@@ -27,6 +27,7 @@ import type {} from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-projection/types'
+import type { OntologyPendingConfirmation } from './ontology.ts'
 
 /** Lossless JSON, the only shape session logs and projections may carry. */
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue }
@@ -174,18 +175,28 @@ export const lyteboatStateDeltaSchema: z.ZodType<LyteboatStateDelta> = lyteboatJ
 
 /**
  * What a tool result's presentation meta carries under `lyteboat`
- * (`tool/result.meta.lyteboat`): the cards the call rendered, and the state
- * delta it derived.
+ * (`tool/result.meta.lyteboat`): the cards the call rendered, the state
+ * delta it derived, and the ontology execution it left waiting for its user.
  */
 export type LyteboatResultMeta = {
   cards?: LyteboatResultCard[]
   stateDelta?: LyteboatStateDelta
+  /** Present when `ontology_execute` submitted an action that its user confirms on a page. */
+  pendingConfirmation?: OntologyPendingConfirmation
 }
 
 /** The schema of {@link LyteboatResultMeta}. */
 export const lyteboatResultMetaSchema: z.ZodType<LyteboatResultMeta> = z.object({
   cards: z.array(lyteboatResultCardSchema).exactOptional(),
   stateDelta: lyteboatStateDeltaSchema.exactOptional(),
+  pendingConfirmation: z.object({
+    executionId: z.string(),
+    action: z.string(),
+    actionLabel: z.string(),
+    subjectId: z.string(),
+    params: lyteboatJsonObjectSchema,
+    notices: z.array(z.string()),
+  }).exactOptional(),
 })
 
 /** The `lyteboatState` projection value: tool state accumulated by dot-path deep merge of `tool/result.meta.lyteboat.stateDelta`. */
