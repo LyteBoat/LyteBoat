@@ -6,7 +6,7 @@
  * definition and that `agentId` names its directory, then hands each
  * declaration to the host service that owns it, in a fixed order: persona,
  * skill routing, tool policy, skills, model request overrides, admission,
- * tools, the render tool, event listeners. Every registration is an effect of
+ * tools, the ontology domains, the render tool, event listeners. Every registration is an effect of
  * the row, withdrawn when the agent unloads, and reaches only the sessions of
  * this agent. The agent loop, compaction, history, and the other runtime rows
  * stay where the host and the bundles put them.
@@ -21,6 +21,7 @@ import type { A2uiService, RenderToolOptions } from '@lyteboat/a2ui'
 import type { LyteboatAgentDefIdentity, LyteboatInheritedToolVisibility, LyteboatToolMeta } from '@lyteboat/contracts'
 import type { LyteboatAdmission } from '@lyteboat/request-admission'
 import type { ModelSideCallService } from '@lyteboat/model-side-call'
+import type { OntologyAgentDeclaration } from '@lyteboat/ontology'
 import type { RequestContextService } from '@lyteboat/request-context'
 import type { SkillRouterSettings } from '@lyteboat/skill-router'
 import type { LyteboatToolPolicy, ToolPolicyService } from '@lyteboat/tool-policy'
@@ -32,6 +33,9 @@ export interface LyteboatAgentToolPolicy {
   inherited?: LyteboatInheritedToolVisibility
   tools?: Record<string, LyteboatToolPolicy>
 }
+
+/** The ontology domains an agent declares, by the names of their directories under the host's ontology root. */
+export type LyteboatAgentOntology = Pick<OntologyAgentDeclaration, 'domains'>
 
 /** The generic `render_a2ui` tool, over a templates directory relative to the agent directory. */
 export type LyteboatAgentA2uiRenderTool = Omit<RenderToolOptions, 'templates'> & { templatesDir: string }
@@ -92,6 +96,8 @@ export interface LyteboatAgentDef {
   tools?: (host: LyteboatAgentHost) => readonly LyteboatAgentTool[]
   /** The admission that may answer a request at its turn's first step, without a model request. */
   admission?: (host: LyteboatAgentHost) => LyteboatAdmission
+  /** The ontology domains the agent works on: their catalog joins its system prompt, and it gets the three ontology tools, which see these domains only. */
+  ontology?: LyteboatAgentOntology
   a2uiRenderTool?: LyteboatAgentA2uiRenderTool
   eventListeners?: (host: LyteboatAgentHost) => LyteboatAgentEventListeners
 }
@@ -117,6 +123,7 @@ function injectedServicesOf(agentDef: LyteboatAgentDef): string[] {
   if (agentDef.skillRouting !== undefined) services.add('skillRouter')
   if (agentDef.toolPolicy !== undefined || hasHostHook) services.add('toolPolicy')
   if (agentDef.admission !== undefined) services.add('requestAdmission')
+  if (agentDef.ontology !== undefined) services.add('ontology')
   if (agentDef.a2uiRenderTool !== undefined || hasHostHook) services.add('a2ui')
   if (hasHostHook) {
     services.add('modelSideCall')

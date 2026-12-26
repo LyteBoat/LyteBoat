@@ -17,6 +17,7 @@ import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@lyteboat/a2ui'
 import type {} from '@lyteboat/request-admission'
 import type {} from '@lyteboat/model-side-call'
+import type {} from '@lyteboat/ontology'
 import type {} from '@lyteboat/request-context'
 import type {} from '@lyteboat/skill-router'
 import type {} from '@lyteboat/tool-policy'
@@ -84,7 +85,7 @@ export async function mountLyteboatAgent(ctx: Context, agentDef: LyteboatAgentDe
     }
   }
   const agentPath = (relativePath: string): string => resolve(agentDir, relativePath)
-  const { persona, skillRouting, toolPolicy, admission, tools, a2uiRenderTool, eventListeners } = agentDef
+  const { persona, skillRouting, toolPolicy, admission, tools, ontology, a2uiRenderTool, eventListeners } = agentDef
   if (persona !== undefined) await step('persona', () => ctx.plugin(dshPersona, persona))
   if (skillRouting !== undefined) await step('skillRouting', () => ctx.skillRouter.declare(skillRouting))
   if (toolPolicy !== undefined) {
@@ -113,6 +114,7 @@ export async function mountLyteboatAgent(ctx: Context, agentDef: LyteboatAgentDe
       for (const { definition, ...toolMeta } of checkedLyteboatAgentTools(tools(hostOfAgent()))) ctx.toolPolicy.register(definition, toolMeta)
     })
   }
+  if (ontology !== undefined) await step('ontology', () => ctx.ontology.declare({ agentId: agentDef.agentId, domains: ontology.domains }))
   if (a2uiRenderTool !== undefined) {
     const { templatesDir, ...renderToolOptions } = a2uiRenderTool
     await step('a2uiRenderTool', () => ctx.a2ui.registerRenderTool({ ...renderToolOptions, templates: agentPath(templatesDir) }))
