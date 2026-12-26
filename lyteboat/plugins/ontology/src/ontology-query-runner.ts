@@ -33,17 +33,17 @@ import { ontologyDecisionStepOutcome, OntologyRunTrace } from './ontology-run-tr
 
 const ACTOR_UNKNOWN_REASON = '不知道当前用户是谁'
 /** How many candidates a search by name returns unless configured: more than the model can pick from, and the user should narrow the name. */
-export const ONTOLOGY_FIND_CANDIDATE_LIMIT = 10
+const ONTOLOGY_FIND_CANDIDATE_LIMIT = 10
 // The facts the graph draws as "reads".
 const READ_FACT_KINDS: readonly OntologyFactSourceKind[] = ['subject', 'link', 'calculation', 'business_dictionary']
 
 /** Where the runner writes a handled failure of a provider, a rule, or a calculation. */
-export interface OntologyQueryLogger {
+interface OntologyQueryLogger {
   warn(message: string): void
 }
 
 /** What a deployment sets on the runner. */
-export interface OntologyQueryRunnerSettings {
+interface OntologyQueryRunnerSettings {
   /** How many candidates a search by name returns at most. */
   findLimit?: number
   logger?: OntologyQueryLogger
@@ -168,7 +168,7 @@ export class OntologyReferencedObject {
  * provider said there is no such object. `unknown`: it was not fetched. With
  * any of the three, `given` is as the caller gave it and must not be used.
  */
-export class OntologyResolvedReferences {
+class OntologyResolvedReferences {
   readonly given: unknown
   readonly objects: readonly OntologyReferencedObject[]
   readonly errors: readonly OntologyParamError[]
