@@ -94,6 +94,11 @@ export class RequestContextService extends Service {
     return this.requestHandle.stateOf(agent.session).owner
   }
 
+  /** How many requests the session has taken: the latest request's number in its session, 0 before any. */
+  requestCountOf(agent: Agent): number {
+    return this.requestHandle.stateOf(agent.session).requests
+  }
+
   /** The session's request context: the latest a request carried, empty before any. */
   contextOf(agent: Agent): { [key: string]: JsonValue } {
     return this.requestHandle.stateOf(agent.session).context ?? {}

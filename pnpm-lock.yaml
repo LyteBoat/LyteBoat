@@ -2663,6 +2663,15 @@ importers:
       '@lyteboat/contracts':
         specifier: workspace:*
         version: link:../../core/contracts
+      '@lyteboat/ontology-store':
+        specifier: workspace:*
+        version: link:../ontology-store
+      '@lyteboat/request-context':
+        specifier: workspace:*
+        version: link:../request-context
+      '@lyteboat/tool-policy':
+        specifier: workspace:*
+        version: link:../tool-policy
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
@@ -2676,12 +2685,21 @@ importers:
       '@deepseek-ai/dsh-agent':
         specifier: workspace:*
         version: link:../../../dsh/core/agent
+      '@deepseek-ai/dsh-session':
+        specifier: workspace:*
+        version: link:../../../dsh/core/session
       '@deepseek-ai/dsh-system-prompt':
         specifier: workspace:*
         version: link:../../../dsh/core/system-prompt
       '@deepseek-ai/dsh-tools':
         specifier: workspace:*
         version: link:../../../dsh/core/tools
+      '@lyteboat/datasource-sql':
+        specifier: workspace:*
+        version: link:../datasource-sql
+      '@lyteboat/distro':
+        specifier: workspace:*
+        version: link:../distro
       '@lyteboat/testkit':
         specifier: workspace:*
         version: link:../../test-support/testkit

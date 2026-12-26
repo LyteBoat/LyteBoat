@@ -16,11 +16,18 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import z from '@deepseek-ai/schemastery'
 import { LYTEBOAT_ONTOLOGY_SECTION_ORDER } from '@lyteboat/contracts/ontology'
-import type { OntologyExecutionResult, OntologyIssue } from '@lyteboat/contracts/ontology'
+import type { OntologyExecutionResult, OntologyIssue, OntologyRunStore } from '@lyteboat/contracts/ontology'
+import type {} from '@lyteboat/ontology-store'
+import type {} from '@lyteboat/ontology-store/runs'
+import type {} from '@lyteboat/request-context'
+import type {} from '@lyteboat/tool-policy'
+import { assembleOntologyAgent, loadOntologyEngine } from './ontology-agent-assembly.ts'
+import type { OntologyAgentAssembly, OntologyEngine } from './ontology-agent-assembly.ts'
 import { renderOntologyAgentGuide } from './ontology-agent-guide.ts'
 import { compileOntology, OntologyLoadRefused } from './ontology-compiler.ts'
 import type { OntologyCompilation } from './ontology-compiler.ts'
 import type { OntologyGraph } from './ontology-graph.ts'
+import type { OntologyResultPresenter } from './ontology-result-presenter.ts'
 import { DEFAULT_ONTOLOGY_IMPACT_DEPTH, DEFAULT_ONTOLOGY_SEARCH_LIMIT, ontologyImpact, searchOntologyNodes } from './ontology-graph-search.ts'
 import type { OntologyImpact, OntologySearchHit, OntologySearchOptions } from './ontology-graph-search.ts'
 
@@ -87,6 +94,7 @@ export type { OntologyGraphContent } from './ontology-graph.ts'
 export { ONTOLOGY_SEARCH_MATCH } from './ontology-graph-search.ts'
 export type { OntologyImpact, OntologyImpactRoute, OntologySearchHit, OntologySearchMatch, OntologySearchOptions } from './ontology-graph-search.ts'
 export { OntologyRegistry } from './ontology-registry.ts'
+export type { OntologyResultPresentation, OntologyResultPresenter, OntologyToolOutcome } from './ontology-result-presenter.ts'
 export type { OntologyAsset, OntologyDuplicateAsset } from './ontology-registry.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -119,10 +127,12 @@ const Config: z<Config> = z.object({
   runRetentionDays: z.natural().default(DEFAULT_RUN_RETENTION_DAYS),
 })
 
-/** What an agent declares: the domains it works on. Its tools see these domains only. */
+/** What an agent declares: the domains it works on, and its presenter if it has one. Its tools see these domains only. */
 export interface OntologyAgentDeclaration {
   agentId: string
   domains: readonly string[]
+  /** Adds cards, the model's digest, and session state on top of a tool's result; the facts it cannot change. */
+  presenter?: OntologyResultPresenter
 }
 
 /** One agent's executions, as the confirm, cancel, and status routes reach them. */
@@ -138,27 +148,44 @@ export interface OntologyAgentExecutions {
   status(executionId: string, userId: string): Promise<OntologyExecutionResult>
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000
+/** How many expired runs one delete takes, so a long-unattended log is cleaned without one long write. */
+const RUN_CLEANUP_BATCH_ROWS = 500
+
 /** Host service: the compiled ontology and what runs on it. */
 export default class OntologyService extends Service {
-  static inject = ['systemPrompt']
+  static inject = ['systemPrompt', 'toolPolicy', 'requestContext']
   // The loader applies a class plugin's static Config, not the module's.
   static Config = Config
 
   private compilation: OntologyCompilation | undefined
-  private readonly declarations = new Map<string, OntologyAgentDeclaration>()
+  private engine: OntologyEngine | undefined
+  private readonly assemblies = new Map<string, { declaration: OntologyAgentDeclaration; assembly: OntologyAgentAssembly }>()
 
   constructor(ctx: Context, private readonly ontologyConfig: Config = {}) {
     super(ctx, 'ontology')
   }
 
   async [Service.init](): Promise<void> {
-    const { root, onError } = this.ontologyConfig
+    const { root, onError, findLimit } = this.ontologyConfig
     if (root === undefined) return
     const compilation = await compileOntology(root)
     if (onError !== 'report') compilation.requireLoadable()
     this.compilation = compilation
+    if (compilation.errors.length === 0) this.engine = loadOntologyEngine(compilation, { ...findLimit === undefined ? {} : { findLimit }, logger: this.ctx.logger })
     const { graph } = compilation
-    this.ctx.logger.info(`lyteboat ontology: loaded version=${graph.versionId} domains=${graph.domains.map(domain => domain.name).join(',')} nodes=${graph.nodes.length} warnings=${compilation.warnings.length}`)
+    this.ctx.logger.info(`lyteboat ontology: loaded version=${graph.versionId} domains=${graph.domains.map(domain => domain.name).join(',')} nodes=${graph.nodes.length} errors=${compilation.errors.length} warnings=${compilation.warnings.length}`)
+    this.ctx.inject(['ontologyStoreRuns'], (runsCtx) => {
+      const runStore = runsCtx.ontologyStoreRuns.runs()
+      const clean = (): void => { void this.deleteExpiredRuns(runStore) }
+      runsCtx.effect(() => {
+        clean()
+        const timer = setInterval(clean, DAY_MS)
+        // The cleanup must not keep a command that has finished from exiting.
+        timer.unref()
+        return () => { clearInterval(timer) }
+      }, 'ontology: run log cleanup')
+    })
   }
 
   /** Whether an ontology root is configured and compiled. */
@@ -198,27 +225,46 @@ export default class OntologyService extends Service {
 
   /** @returns what each mounted agent declared, by agent id. */
   agents(): readonly OntologyAgentDeclaration[] {
-    return [...this.declarations.values()]
+    return [...this.assemblies.values()].map(mounted => mounted.declaration)
   }
 
   /**
    * Give an agent its domains, in the calling scope: the domains' catalog
    * and the tools' usage in the system prompt, and the three ontology tools.
-   * @param declaration - the agent and its domains.
-   * @returns the exact disposer that withdraws both.
+   * The execution ledger and the run log are the `ontologyStore` and
+   * `ontologyStoreRuns` services when the composition has them; without the
+   * ledger the agent can validate and a submit answers `disabled`.
+   * @param declaration - the agent, its domains, and its presenter.
+   * @returns the exact disposer that withdraws all of it.
    * @throws when no ontology is loaded, the ontology has errors, or a domain is not one of its domains.
    */
   declare(declaration: OntologyAgentDeclaration): () => void {
     const compilation = this.compilation
     if (compilation === undefined) throw new Error(`agent ${declaration.agentId} declares ontology domains (${declaration.domains.join(', ')}) but no ontology is loaded: give the host an ontology root (--ontology <dir>)`)
-    if (compilation.errors.length > 0) throw new OntologyLoadRefused(compilation.errors)
+    if (this.engine === undefined) throw new OntologyLoadRefused(compilation.errors)
     if (declaration.domains.length === 0) throw new Error(`agent ${declaration.agentId} declares an empty list of ontology domains: name at least one, or leave the field out`)
-    const guide = renderOntologyAgentGuide(compilation.graph, declaration.domains)
-    const disposeSection = this.ctx.systemPrompt.section({ name: 'lyteboat:ontology', order: LYTEBOAT_ONTOLOGY_SECTION_ORDER, text: guide })
-    this.declarations.set(declaration.agentId, declaration)
+    const { agentId, domains, presenter } = declaration
+    const guide = renderOntologyAgentGuide(compilation.graph, domains)
+    const assembly = assembleOntologyAgent(this.engine, {
+      agentId,
+      domains,
+      requestContext: this.ctx.requestContext,
+      presenter,
+      executionStore: this.ctx.get('ontologyStore')?.executionsOf(agentId),
+      runStore: this.ctx.get('ontologyStoreRuns')?.runs(),
+      logger: this.ctx.logger,
+    })
+    const disposers = [this.ctx.systemPrompt.section({ name: 'lyteboat:ontology', order: LYTEBOAT_ONTOLOGY_SECTION_ORDER, text: guide })]
+    try {
+      for (const tool of assembly.tools) disposers.push(this.ctx.toolPolicy.register(tool))
+    } catch (error: unknown) {
+      for (const dispose of disposers.reverse()) dispose()
+      throw error
+    }
+    this.assemblies.set(agentId, { declaration, assembly })
     return () => {
-      this.declarations.delete(declaration.agentId)
-      disposeSection()
+      this.assemblies.delete(agentId)
+      for (const dispose of disposers.reverse()) dispose()
     }
   }
 
@@ -228,8 +274,23 @@ export default class OntologyService extends Service {
    * @returns its executions, or `undefined` when the agent names no domain.
    */
   executionsOf(agentId: string): OntologyAgentExecutions | undefined {
-    if (!this.declarations.has(agentId)) return undefined
-    throw new Error(`@lyteboat/ontology: executionsOf is not implemented (${agentId})`)
+    return this.assemblies.get(agentId)?.assembly.executeRunner
+  }
+
+  /** Wait for the run-log rows still being written; a command calls it before it exits. */
+  async settled(): Promise<void> {
+    await Promise.all([...this.assemblies.values()].map(mounted => mounted.assembly.recorder.drain()))
+  }
+
+  private async deleteExpiredRuns(runStore: OntologyRunStore): Promise<void> {
+    const cutoff = Date.now() - (this.ontologyConfig.runRetentionDays ?? DEFAULT_RUN_RETENTION_DAYS) * DAY_MS
+    try {
+      let deleted = 0
+      for (let batch = await runStore.deleteRunsBefore(cutoff, RUN_CLEANUP_BATCH_ROWS); batch > 0; batch = await runStore.deleteRunsBefore(cutoff, RUN_CLEANUP_BATCH_ROWS)) deleted += batch
+      if (deleted > 0) this.ctx.logger.info(`lyteboat ontology: deleted ${deleted} expired runs`)
+    } catch (error: unknown) {
+      this.ctx.logger.warn(`lyteboat ontology: run log cleanup failed: ${error instanceof Error ? error.name : typeof error}`)
+    }
   }
 
   private loaded(): OntologyCompilation {

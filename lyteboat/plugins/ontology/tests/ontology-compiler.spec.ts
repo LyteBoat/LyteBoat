@@ -9,7 +9,7 @@ function rootOf(name: string): string {
   return join(ROOTS, name)
 }
 
-test('compileOntology registers a domain in source order when its files are plain JavaScript', async () => {
+test('compileOntology registers a domain in source order when its files are plain JavaScript modules', async () => {
   const compilation = await compileOntology(rootOf('library'))
 
   expect(compilation.errors).toEqual([])
@@ -25,7 +25,7 @@ test('compileOntology registers a domain in source order when its files are plai
     'library.RenewLoan',
     'library.LoanSource',
   ])
-  expect(compilation.graph.node('library.loan_not_overdue')).toMatchObject({ filePath: 'library/src/loans.js', startLine: 42 })
+  expect(compilation.graph.node('library.loan_not_overdue')).toMatchObject({ filePath: 'library/src/loans.mjs', startLine: 42 })
   expect(() => compilation.requireLoadable()).not.toThrow()
 })
 
@@ -33,7 +33,7 @@ test('compileOntology warns about the rule no test calls and not about the one a
   const compilation = await compileOntology(rootOf('library'))
 
   expect(compilation.warnings.map(issue => [issue.code, issue.nodeId, issue.filePath, issue.line])).toEqual([
-    ['W101', 'library.loan_owned_by_actor', 'library/src/loans.js', 25],
+    ['W101', 'library.loan_owned_by_actor', 'library/src/loans.mjs', 25],
   ])
 })
 
@@ -54,7 +54,7 @@ test('compileOntology reports a directory with sources and no src/index as E000'
 test('compileOntology reports the file and line where an import fails as E000', async () => {
   const compilation = await compileOntology(rootOf('broken'))
 
-  expect(compilation.errors).toEqual([expect.objectContaining({ code: 'E000', filePath: 'shop/src/prices.js', line: 3 })])
+  expect(compilation.errors).toEqual([expect.objectContaining({ code: 'E000', filePath: 'shop/src/prices.mjs', line: 3 })])
   expect(compilation.errors[0]?.message).toContain('导入失败：TypeError')
   expect(() => compilation.requireLoadable()).toThrow(OntologyLoadRefused)
 })
@@ -82,7 +82,7 @@ test('compileOntology finds a rule that reaches the network, one that uses a gat
     'desk.ticket_is_fresh 的代码用到了网络库 node:http',
     'desk.ticket_is_closable 的代码用到了业务接口 desk.TicketDesk',
   ])
-  expect(compilation.issues.at(-1)).toMatchObject({ message: '领域 desk 没有中文名和说明', filePath: 'desk/src/index.js' })
+  expect(compilation.issues.at(-1)).toMatchObject({ message: '领域 desk 没有中文名和说明', filePath: 'desk/src/index.mjs' })
 })
 
 test('compileOntology throws when the root is missing or holds no domain', async () => {

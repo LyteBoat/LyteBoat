@@ -25,7 +25,7 @@ import { ONTOLOGY_TOOL_OUTPUT, presentedOntologyToolValue } from './ontology-too
 import type { OntologyToolLogger, OntologyToolValue } from './ontology-tool-result.ts'
 
 /** Who calls the tool, read from the calling agent's session. */
-interface OntologyExecuteToolCaller {
+export interface OntologyExecuteToolCaller {
   /** The current user; absent when the session names none. */
   readonly actor: OntologyActor | undefined
   readonly sessionId: string

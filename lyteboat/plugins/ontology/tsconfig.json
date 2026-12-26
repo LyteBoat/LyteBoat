@@ -19,6 +19,15 @@
     },
     {
       "path": "../../core/contracts"
+    },
+    {
+      "path": "../ontology-store"
+    },
+    {
+      "path": "../request-context"
+    },
+    {
+      "path": "../tool-policy"
     }
   ]
 }

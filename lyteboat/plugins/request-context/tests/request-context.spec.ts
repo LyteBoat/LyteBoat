@@ -65,6 +65,7 @@ describe('the request on a human message', () => {
     await send(agent, ctx.requestContext.message('第一句', { context: { customer: 'c-1', channel: 'app' }, intake: verdict }))
     await send(agent, ctx.requestContext.message('第二句', { intake: verdict }))
     expect(ctx.requestContext.contextOf(agent)).toEqual({ customer: 'c-1', channel: 'app' })
+    expect(ctx.requestContext.requestCountOf(agent)).toBe(2)
 
     await send(agent, ctx.requestContext.message('第三句', { context: { customer: 'c-2' } }))
     expect(ctx.sessionProjections.snapshot(agent.session, ['lyteboatRequest']).values['lyteboatRequest']).toEqual({ requests: 3, context: { customer: 'c-2' }, intake: null, owner: null })

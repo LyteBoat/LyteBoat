@@ -24,7 +24,7 @@ const SEARCH_MATCH_NAMES: Readonly<Record<OntologySearchMatch, string>> = {
 }
 
 /** A node in short. `label` is the business name; a link has none and shows its name in the code. */
-interface OntologyDiscoverNodeSummary {
+type OntologyDiscoverNodeSummary = {
   node_id: string
   kind: string
   label: string
@@ -32,9 +32,9 @@ interface OntologyDiscoverNodeSummary {
 }
 
 /** A node that matched: `match` is how, `matched_text` is which text. */
-interface OntologyDiscoverSearchHit {
+type OntologyDiscoverSearchHit = {
   node: OntologyDiscoverNodeSummary
-  aliases: readonly string[]
+  aliases: string[]
   match: string
   matched_text: string
 }
@@ -43,12 +43,13 @@ interface OntologyDiscoverSearchHit {
  * One search, as the model reads it; the hits are ordered as the graph search
  * orders them. With a bad argument (an unknown kind, a `limit` under 1)
  * nothing is searched and `reason` says what is wrong. A search without a hit
- * says in `next` how to go on. `knowledge_sources` is always empty.
+ * says in `next` how to go on. `knowledge_sources` is always empty. A type,
+ * so it is JSON and a tool returns it as it is.
  */
-interface OntologyDiscoverSearchResult {
+type OntologyDiscoverSearchResult = {
   query: string
-  hits: readonly OntologyDiscoverSearchHit[]
-  knowledge_sources: readonly string[]
+  hits: OntologyDiscoverSearchHit[]
+  knowledge_sources: string[]
   reason: string
   next: string
 }
@@ -103,7 +104,7 @@ export class OntologyDiscoverRunner {
     })
     return {
       query,
-      hits: hits.map(hit => ({ node: nodeSummary(hit.node), aliases: hit.node.aliases, match: SEARCH_MATCH_NAMES[hit.match], matched_text: hit.matchedText })),
+      hits: hits.map(hit => ({ node: nodeSummary(hit.node), aliases: [...hit.node.aliases], match: SEARCH_MATCH_NAMES[hit.match], matched_text: hit.matchedText })),
       knowledge_sources: [],
       reason: '',
       next: hits.length > 0 ? '' : SEARCH_NEXT_WITHOUT_HITS,
