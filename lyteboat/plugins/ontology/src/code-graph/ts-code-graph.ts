@@ -32,7 +32,7 @@ export interface TsCodeNode {
   docstring: string
   signature: string
   isAsync: boolean
-  /** A `test(...)` or `it(...)` call's callback, or a function of a test file. */
+  /** A `test(...)` or `it(...)` call's callback: `name` is the title, behind the enclosing `describe` titles joined with ` > `. */
   isTest: boolean
   /** For a variable assigned a call's result (`export const x = ontologyRule({…})`): the callee as written. */
   assignedCallName: string
