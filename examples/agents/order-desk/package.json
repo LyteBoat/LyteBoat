@@ -1,0 +1,24 @@
+{
+  "name": "@lyteboat/agent-order-desk",
+  "version": "0.0.1",
+  "private": true,
+  "license": "MIT",
+  "description": "lyteboat's order desk agent, the example of an agent on the ontology: the customer service of a made-up online shop that lists a buyer's orders, reads one order's status and logistics, and cancels orders and parcels that have not shipped. It declares the order domain and one skill and has no tool of its own",
+  "type": "module",
+  "exports": {
+    "./agent": {
+      "@lyteboat/source": "./src/agent.ts",
+      "types": "./lib/agent.d.ts",
+      "default": "./lib/agent.js"
+    }
+  },
+  "files": [
+    "lib",
+    "agent.yml",
+    "diagnosis.yml",
+    "assets"
+  ],
+  "dependencies": {
+    "@lyteboat/agent-definition": "workspace:*"
+  }
+}
