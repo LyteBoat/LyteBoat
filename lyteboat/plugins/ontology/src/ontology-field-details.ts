@@ -19,7 +19,7 @@ import type { OntologyObjectType } from './ontology-declarations.ts'
 import type { OntologyRegistry } from './ontology-registry.ts'
 
 /** How many levels of nested objects a field list expands. */
-export const ONTOLOGY_FIELD_NESTING_DEPTH = 2
+const ONTOLOGY_FIELD_NESTING_DEPTH = 2
 
 /**
  * One field. `choices`: the field takes only these values, and `type` is the
@@ -102,15 +102,6 @@ function shapeOfZodObject(schema: ZodSchema): ZodObjectShape | undefined {
   if (referencedObjectTypeOf(inner) !== undefined) return undefined
   const def = zodDefOf(inner)
   return def.type === 'object' ? def.shape : undefined
-}
-
-/**
- * Whether a schema lists fields.
- * @param schema - a zod schema.
- * @returns true for a zod object, wrapped or not.
- */
-export function isOntologyFieldsModel(schema: ZodSchema): boolean {
-  return shapeOfZodObject(schema) !== undefined
 }
 
 function requiredShapeOf(schema: ZodSchema): ZodObjectShape {

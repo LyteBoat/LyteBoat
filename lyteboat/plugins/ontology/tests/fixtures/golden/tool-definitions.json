@@ -1,0 +1,105 @@
+[
+  {
+    "name": "ontology_discover",
+    "description": "按业务词搜动作、计算、规则、对象和业务字典。系统提示词的目录里没有合适的入口时才搜。",
+    "parameters": {
+      "type": "function",
+      "function": {
+        "name": "ontology_discover",
+        "description": "按业务词搜动作、计算、规则、对象和业务字典。系统提示词的目录里没有合适的入口时才搜。",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string",
+              "description": "业务词，用空格隔开，不写整句，比如「逾期 天数」"
+            }
+          },
+          "required": [
+            "query"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "ontology_query",
+    "description": "按业务目录查数，只读。target 是对象时读出这个对象，是关系时读出另一头的对象，是计算时算出结果，是规则时判通过、拒绝还是未知，是业务字典时读出它的值。填了 find 就按名称找对象，交回候选。unknown 是数没取到，不代表没有；next 写着下一步怎么做。",
+    "parameters": {
+      "type": "function",
+      "function": {
+        "name": "ontology_query",
+        "description": "按业务目录查数，只读。target 是对象时读出这个对象，是关系时读出另一头的对象，是计算时算出结果，是规则时判通过、拒绝还是未知，是业务字典时读出它的值。填了 find 就按名称找对象，交回候选。unknown 是数没取到，不代表没有；next 写着下一步怎么做。",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "target": {
+              "type": "string",
+              "description": "对象、计算、规则或业务字典的 ID，取自系统提示词的目录或 ontology_discover 的结果。读关系时写成「对象 ID.关系名」"
+            },
+            "subject_id": {
+              "type": "string",
+              "description": "查的是哪一个对象：它在业务里的编号，不是目录里的 ID。计算、规则和关系填它们所属对象的编号，编号叫什么见目录里对象那一行。读业务字典和用 find 时不填"
+            },
+            "params": {
+              "type": "object",
+              "description": "计算或规则的输入，键是输入的名字，照目录里这条入口的「输入」填。入口没有「输入」，或者读的是对象和关系，就不填"
+            },
+            "find": {
+              "type": "string",
+              "description": "用户说的名称。只知道名称、不知道编号时填它，target 填对象的 ID；只有目录里标了 find 的对象能这样找"
+            }
+          },
+          "required": [
+            "target"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "ontology_execute",
+    "description": "办业务目录里的一个动作。validate 只核对，不会真办；submit 提交，它自己也先核对，没过不会办；status 看一笔办理到哪一步了；cancel 取消一笔还在等用户确认的办理，用户说不办了才用。next 写着下一步怎么做。",
+    "parameters": {
+      "type": "function",
+      "function": {
+        "name": "ontology_execute",
+        "description": "办业务目录里的一个动作。validate 只核对，不会真办；submit 提交，它自己也先核对，没过不会办；status 看一笔办理到哪一步了；cancel 取消一笔还在等用户确认的办理，用户说不办了才用。next 写着下一步怎么做。",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "type": "string",
+              "description": "validate 核对；submit 提交；status 看办理状态；cancel 取消还在等确认的办理",
+              "enum": [
+                "validate",
+                "submit",
+                "status",
+                "cancel"
+              ]
+            },
+            "action": {
+              "type": "string",
+              "description": "validate 和 submit 时必填。动作的 ID，取自系统提示词的目录或 ontology_discover 的结果"
+            },
+            "subject_id": {
+              "type": "string",
+              "description": "validate 和 submit 时必填。办的是哪一个对象：它在业务里的编号，不是目录里的 ID"
+            },
+            "params": {
+              "type": "object",
+              "description": "动作的输入，键是输入的名字，照目录里这个动作的「输入」填"
+            },
+            "execution_id": {
+              "type": "string",
+              "description": "status 和 cancel 时必填。submit 交回的 execution_id"
+            }
+          },
+          "required": [
+            "mode"
+          ]
+        }
+      }
+    }
+  }
+]

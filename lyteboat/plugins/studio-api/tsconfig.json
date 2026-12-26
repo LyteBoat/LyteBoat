@@ -11,6 +11,8 @@
     { "path": "../agent-inspector" },
     { "path": "../chat-api" },
     { "path": "../eval-runner" },
+    { "path": "../ontology" },
+    { "path": "../ontology-store" },
     { "path": "../session-index" },
     { "path": "../studio-auth" },
     { "path": "../turn-metrics" }

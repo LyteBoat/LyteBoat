@@ -1,0 +1,253 @@
+[
+  {
+    "name": "submit",
+    "tool": "ontology_execute",
+    "arguments": {
+      "mode": "submit",
+      "action": "order.CancelParcels",
+      "subject_id": "SO-1005",
+      "params": {
+        "parcels": [
+          "PK-5005",
+          "PK-5006"
+        ],
+        "reason": "拍多了"
+      }
+    },
+    "user_id": "U001",
+    "content": {
+      "action": "order.CancelParcels",
+      "subject_id": "SO-1005",
+      "params": {
+        "parcels": [
+          "PK-5005",
+          "PK-5006"
+        ],
+        "reason": "拍多了"
+      },
+      "mode": "submit",
+      "status": "pending_confirmation",
+      "reason": "",
+      "next": "等用户在页面上确认。不替用户确认，不重复提交。用户说确认过了，用 status 带 execution_id 查。用户说不办了，用 cancel 带 execution_id 取消。",
+      "notices": [],
+      "param_errors": [],
+      "rules": [
+        {
+          "rule_id": "order.parcel_not_shipped",
+          "subject_id": "PK-5005",
+          "status": "accept",
+          "reason": "",
+          "missing": []
+        },
+        {
+          "rule_id": "order.parcel_not_shipped",
+          "subject_id": "PK-5006",
+          "status": "accept",
+          "reason": "",
+          "missing": []
+        }
+      ],
+      "missing": [],
+      "evidence": [
+        {
+          "fact": "order",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "b257022fcdfa4fa6"
+        },
+        {
+          "fact": "parcel",
+          "source": "order.DemoParcelSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "1b92dddf0203f247"
+        }
+      ],
+      "needs_confirmation": true,
+      "execution_id": "<execution:submit>",
+      "receipt": null
+    },
+    "for_model": "{\"action\": \"order.CancelParcels\", \"subject_id\": \"SO-1005\", \"params\": {\"parcels\": [\"PK-5005\", \"PK-5006\"], \"reason\": \"拍多了\"}, \"mode\": \"submit\", \"status\": \"pending_confirmation\", \"reason\": \"\", \"next\": \"等用户在页面上确认。不替用户确认，不重复提交。用户说确认过了，用 status 带 execution_id 查。用户说不办了，用 cancel 带 execution_id 取消。\", \"notices\": [], \"param_errors\": [], \"rules\": [{\"rule_id\": \"order.parcel_not_shipped\", \"subject_id\": \"PK-5005\", \"status\": \"accept\", \"reason\": \"\", \"missing\": []}, {\"rule_id\": \"order.parcel_not_shipped\", \"subject_id\": \"PK-5006\", \"status\": \"accept\", \"reason\": \"\", \"missing\": []}], \"missing\": [], \"evidence\": [{\"fact\": \"order\", \"source\": \"order.DemoOrderSource\", \"found\": true, \"reason\": \"\"}, {\"fact\": \"parcel\", \"source\": \"order.DemoParcelSource\", \"found\": true, \"reason\": \"\"}], \"needs_confirmation\": true, \"execution_id\": \"<execution:submit>\", \"receipt\": null}",
+    "events": [
+      {
+        "custom_type": "ontology_confirmation",
+        "payload": {
+          "execution_id": "<execution:submit>",
+          "action": "order.CancelParcels",
+          "action_label": "取消包裹",
+          "subject_id": "SO-1005",
+          "params": {
+            "parcels": [
+              "PK-5005",
+              "PK-5006"
+            ],
+            "reason": "拍多了"
+          },
+          "notices": []
+        }
+      }
+    ]
+  },
+  {
+    "name": "cancel-by-another-user",
+    "tool": "ontology_execute",
+    "arguments": {
+      "mode": "cancel",
+      "execution_id": "<execution:submit>"
+    },
+    "user_id": "U002",
+    "content": {
+      "action": "",
+      "subject_id": "",
+      "params": {},
+      "mode": "cancel",
+      "status": "invalid",
+      "reason": "没有这笔办理",
+      "next": "没有这个动作、这个对象或这笔办理，或者调用的写法不对。照 reason 改；编号是用户给的，请用户核对。",
+      "notices": [],
+      "param_errors": [],
+      "rules": [],
+      "missing": [],
+      "evidence": [],
+      "needs_confirmation": false,
+      "execution_id": "",
+      "receipt": null
+    },
+    "for_model": "{\"action\": \"\", \"subject_id\": \"\", \"params\": {}, \"mode\": \"cancel\", \"status\": \"invalid\", \"reason\": \"没有这笔办理\", \"next\": \"没有这个动作、这个对象或这笔办理，或者调用的写法不对。照 reason 改；编号是用户给的，请用户核对。\", \"notices\": [], \"param_errors\": [], \"rules\": [], \"missing\": [], \"evidence\": [], \"needs_confirmation\": false, \"execution_id\": \"\", \"receipt\": null}",
+    "events": []
+  },
+  {
+    "name": "cancel",
+    "tool": "ontology_execute",
+    "arguments": {
+      "mode": "cancel",
+      "execution_id": "<execution:submit>"
+    },
+    "user_id": "U001",
+    "content": {
+      "action": "order.CancelParcels",
+      "subject_id": "SO-1005",
+      "params": {
+        "parcels": [
+          "PK-5005",
+          "PK-5006"
+        ],
+        "reason": "拍多了"
+      },
+      "mode": "cancel",
+      "status": "cancelled",
+      "reason": "",
+      "next": "这一笔已取消，不会再办，告诉用户。还要办就重新 validate。",
+      "notices": [],
+      "param_errors": [],
+      "rules": [],
+      "missing": [],
+      "evidence": [],
+      "needs_confirmation": false,
+      "execution_id": "<execution:submit>",
+      "receipt": null
+    },
+    "for_model": "{\"action\": \"order.CancelParcels\", \"subject_id\": \"SO-1005\", \"params\": {\"parcels\": [\"PK-5005\", \"PK-5006\"], \"reason\": \"拍多了\"}, \"mode\": \"cancel\", \"status\": \"cancelled\", \"reason\": \"\", \"next\": \"这一笔已取消，不会再办，告诉用户。还要办就重新 validate。\", \"notices\": [], \"param_errors\": [], \"rules\": [], \"missing\": [], \"evidence\": [], \"needs_confirmation\": false, \"execution_id\": \"<execution:submit>\", \"receipt\": null}",
+    "events": []
+  },
+  {
+    "name": "cancel-again",
+    "tool": "ontology_execute",
+    "arguments": {
+      "mode": "cancel",
+      "execution_id": "<execution:submit>"
+    },
+    "user_id": "U001",
+    "content": {
+      "action": "order.CancelParcels",
+      "subject_id": "SO-1005",
+      "params": {
+        "parcels": [
+          "PK-5005",
+          "PK-5006"
+        ],
+        "reason": "拍多了"
+      },
+      "mode": "cancel",
+      "status": "cancelled",
+      "reason": "",
+      "next": "这一笔已取消，不会再办，告诉用户。还要办就重新 validate。",
+      "notices": [],
+      "param_errors": [],
+      "rules": [],
+      "missing": [],
+      "evidence": [],
+      "needs_confirmation": false,
+      "execution_id": "<execution:submit>",
+      "receipt": null
+    },
+    "for_model": "{\"action\": \"order.CancelParcels\", \"subject_id\": \"SO-1005\", \"params\": {\"parcels\": [\"PK-5005\", \"PK-5006\"], \"reason\": \"拍多了\"}, \"mode\": \"cancel\", \"status\": \"cancelled\", \"reason\": \"\", \"next\": \"这一笔已取消，不会再办，告诉用户。还要办就重新 validate。\", \"notices\": [], \"param_errors\": [], \"rules\": [], \"missing\": [], \"evidence\": [], \"needs_confirmation\": false, \"execution_id\": \"<execution:submit>\", \"receipt\": null}",
+    "events": []
+  },
+  {
+    "name": "confirm-after-cancel",
+    "interface": "confirm",
+    "execution_id": "<execution:submit>",
+    "user_id": "U001",
+    "content": {
+      "action": "order.CancelParcels",
+      "subject_id": "SO-1005",
+      "params": {
+        "parcels": [
+          "PK-5005",
+          "PK-5006"
+        ],
+        "reason": "拍多了"
+      },
+      "mode": "submit",
+      "status": "cancelled",
+      "reason": "",
+      "next": "这一笔已取消。还要办就重新 validate。",
+      "notices": [],
+      "param_errors": [],
+      "rules": [],
+      "missing": [],
+      "evidence": [],
+      "needs_confirmation": false,
+      "execution_id": "<execution:submit>",
+      "receipt": null
+    }
+  },
+  {
+    "name": "status-after-cancel",
+    "tool": "ontology_execute",
+    "arguments": {
+      "mode": "status",
+      "execution_id": "<execution:submit>"
+    },
+    "user_id": "U001",
+    "content": {
+      "action": "order.CancelParcels",
+      "subject_id": "SO-1005",
+      "params": {
+        "parcels": [
+          "PK-5005",
+          "PK-5006"
+        ],
+        "reason": "拍多了"
+      },
+      "mode": "submit",
+      "status": "cancelled",
+      "reason": "",
+      "next": "这一笔已取消。还要办就重新 validate。",
+      "notices": [],
+      "param_errors": [],
+      "rules": [],
+      "missing": [],
+      "evidence": [],
+      "needs_confirmation": false,
+      "execution_id": "<execution:submit>",
+      "receipt": null
+    },
+    "for_model": "{\"action\": \"order.CancelParcels\", \"subject_id\": \"SO-1005\", \"params\": {\"parcels\": [\"PK-5005\", \"PK-5006\"], \"reason\": \"拍多了\"}, \"mode\": \"submit\", \"status\": \"cancelled\", \"reason\": \"\", \"next\": \"这一笔已取消。还要办就重新 validate。\", \"notices\": [], \"param_errors\": [], \"rules\": [], \"missing\": [], \"evidence\": [], \"needs_confirmation\": false, \"execution_id\": \"<execution:submit>\", \"receipt\": null}",
+    "events": []
+  }
+]

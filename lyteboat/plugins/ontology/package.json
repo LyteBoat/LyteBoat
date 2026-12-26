@@ -27,18 +27,28 @@
   ],
   "dependencies": {
     "@lyteboat/contracts": "workspace:*",
+    "@lyteboat/ontology-store": "workspace:*",
+    "@lyteboat/request-context": "workspace:*",
+    "@lyteboat/tool-policy": "workspace:*",
     "@deepseek-ai/schemastery": "catalog:",
     "typescript": "^6.0.3",
     "zod": "catalog:"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "catalog:cordis",
-    "@deepseek-ai/dsh-system-prompt": "workspace:*"
+    "@deepseek-ai/dsh-agent": "workspace:*",
+    "@deepseek-ai/dsh-system-prompt": "workspace:*",
+    "@deepseek-ai/dsh-tools": "workspace:*"
   },
   "devDependencies": {
+    "@lyteboat/datasource-sql": "workspace:*",
+    "@lyteboat/distro": "workspace:*",
     "@lyteboat/testkit": "workspace:*",
     "@deepseek-ai/cordis": "catalog:cordis",
-    "@deepseek-ai/dsh-system-prompt": "workspace:*"
+    "@deepseek-ai/dsh-agent": "workspace:*",
+    "@deepseek-ai/dsh-session": "workspace:*",
+    "@deepseek-ai/dsh-system-prompt": "workspace:*",
+    "@deepseek-ai/dsh-tools": "workspace:*"
   },
   "publishConfig": {
     "access": "public"

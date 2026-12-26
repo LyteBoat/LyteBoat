@@ -112,19 +112,19 @@ export type OntologyExecutionStatus = typeof ONTOLOGY_EXECUTION_STATUSES[number]
 /** Which call a result came from. */
 export type OntologyExecutionMode = 'validate' | 'submit' | 'cancel'
 
-/** One input that is missing or wrong, by its path (`lines.0.sku`). */
+/** One input that is missing or wrong; `name` is its path (`lines.0.sku`). */
 export interface OntologyParamError {
-  path: string
+  name: string
   message: string
 }
 
-/** One rule's conclusion in an execution's result, with the object it judged. */
+/** One rule's conclusion in an execution's result, with the object it judged and the facts it lacked. */
 export interface OntologyRuleResult {
-  rule: string
-  label: string
+  rule_id: string
   subject_id: string
-  outcome: 'accept' | 'reject' | 'unknown'
+  status: 'accept' | 'reject' | 'unknown'
   reason: string
+  missing: readonly string[]
 }
 
 /** The receipt of an action that went through. */
@@ -143,7 +143,8 @@ export interface OntologyExecutionResult {
   subject_id: string
   /** Ids where a field references an object, never the object's content. */
   params: { [key: string]: JsonValue }
-  mode: OntologyExecutionMode
+  /** An {@link OntologyExecutionMode}; a mode the caller wrote that is none of them is kept as written. */
+  mode: string
   status: OntologyExecutionStatus
   reason: string
   next: string
@@ -157,15 +158,15 @@ export interface OntologyExecutionResult {
   receipt: OntologyReceiptData | null
 }
 
-/** An execution that waits for its user, as a page shows it before the user confirms. */
-export interface OntologyPendingConfirmation {
+/** An execution that waits for its user, as a page shows it before the user confirms. A type, so it is JSON and rides a tool result's meta. */
+export type OntologyPendingConfirmation = {
   executionId: string
   action: string
   actionLabel: string
   subjectId: string
   /** What a confirmation submits. */
   params: { [key: string]: JsonValue }
-  notices: readonly string[]
+  notices: string[]
 }
 
 /** The ontology's part of a tool result's `meta.lyteboat`: read by pages, never by the model. */

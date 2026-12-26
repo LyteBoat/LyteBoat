@@ -156,6 +156,9 @@
       "path": "./examples/agents/finance"
     },
     {
+      "path": "./examples/ontology-agents/order-desk"
+    },
+    {
       "path": "./examples/ontology/order"
     },
     {

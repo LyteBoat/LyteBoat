@@ -21,6 +21,22 @@ const request = (id: string, extra: Partial<LyteboatRequest> = {}): LyteboatRequ
 const CARD = { surfaceId: 's-1', area: 'overview', emission: 'immediate', payload: { title: 'x' } }
 
 describe('foldSession', () => {
+  it('carries the ontology execution a tool result left waiting for its user, and none from a meta that is not one', () => {
+    const pendingConfirmation = { executionId: 'e-1', action: 'order.cancel_order', actionLabel: '取消订单', subjectId: 'o-1', params: { reason: '买错了' }, notices: ['取消后不能恢复'] }
+    const log = new SessionLogBuilder(1_000)
+      .turnStart().stepStart().user('取消订单', request('r1'))
+      .stepStart().toolCall('c1', 'ontology_execute', '{}')
+      .toolResult('c1', 'pending', { meta: { lyteboat: { pendingConfirmation } } })
+      .stepStart().toolCall('c2', 'ontology_execute', '{}')
+      .toolResult('c2', 'pending', { meta: { lyteboat: { pendingConfirmation: { executionId: '' } } } })
+      .turnEnd()
+
+    const tools = foldSession(log.header('s1', '/w/desk'), 0, log.events).items.filter(item => item.kind === 'tool')
+
+    expect(tools[0]).toMatchObject({ pendingConfirmation })
+    expect(tools[1]).not.toHaveProperty('pendingConfirmation')
+  })
+
   it('folds a routed turn into its request, side call, skill, tool call with cards and state delta, answer, and outcome', () => {
     // The router decides on the queued message before the step records it; the timeline shows the message first.
     const log = new SessionLogBuilder(1_000)

@@ -272,6 +272,8 @@ lyteboat/             轻舟自己的 32 个包，每层一个目录
   core/               声明
   test-support/       测试支撑（testkit）
 examples/agents/      业务 agent 示例，建在发行版之上
+examples/ontology/    本体领域示例，一个子目录一个领域
+examples/ontology-agents/  用本体的 agent 示例，要和本体根一起起
 dsh-compat/           兼容性承诺与证明：契约快照、扩展登记、G2/G4/G5/G6 测试
 scripts/              分层检查、版本钉检查、敏感词检查；dist/ 是发行版工具
 docs/                 文档
@@ -307,7 +309,7 @@ dsh.upstream.json     所跟踪的 dsh 版本
 | `lyteboat/plugins/chat-api` | `@lyteboat/chat-api` | `/chat`：业务调用方的入口。消息经 dsh 的 session-controller 进会话，请求（owner、trace id、上下文）记在人类消息上，请求带的外部历史先排进会话；回答是一个 JSON 或 enterprise 事件流，卡片放在正文标记处；共享密钥鉴权、会话归属、重复 `message_id` 检查、断连取消；agent 行可以登记帧装饰器给帧加字段；`routes: false` 时不开路由，只给 Studio 的对话栏答题；旁边还有本体办理的三条路由 `/ontology/executions/:id`（查状态）、`…/confirm`、`…/cancel`，页面替用户确认或取消一笔待确认的办理，不经过模型 |
 | `lyteboat/plugins/eval-runner` | `@lyteboat/eval-runner` | 评测：读用例（YAML，严格校验），每个用例一个新会话、逐轮经 session-controller 提交，从会话日志读出每轮的表现并检查；real 模式录下会话，replay 模式不调模型、按录音回放；写出运行结果与报告，比较两次运行；`./records` 给 Studio 读磁盘上的运行与用例文件 |
 | `lyteboat/plugins/studio-auth` | `@lyteboat/studio-auth` | Studio 的登录：运维用命令建的账户（scrypt 口令）、admin/editor/viewer 角色授予（不能改自己的角色，至少留一个 admin）、签名令牌、网关模式（共享密钥头加用户 id 头）、登录限流（同一用户名与来源连续 5 次失败，锁 30 秒）；`./accounts` 给账户命令用 |
-| `lyteboat/plugins/studio-web` | `@lyteboat/studio-web` | Studio 的页面：按 lyteboat-nano 的界面重做的 React 单页应用（`src/client`，数据从 `/api/studio` 取），顶栏有「概览」「轻舟」「评测」「山海图」四项。「概览」画出全部 agent 在所选日子里的轮次和技能，「轻舟」下每个 agent 有概览、技能、工具、会话，「评测」有数据集、用例、运行和对比，「山海图」还是占位页；系统信息和用户角色在右侧抽屉里；深色和浅色两套主题，默认深色，规则见 [Studio 界面规范](docs/05-studio-design.md)。agent 各页的右边是对话栏：流式显示思考、工具调用、正文和 A2UI 卡片，默认 16 种以外的组件由 agent 的 `web/card-components.js` 画（没有就是灰色占位框，这个文件在 `/studio/agents/<id>/card-components.js` 免登录提供），每条回答下有技能、结局、用时和「看过程」，点开就是会话页里的那一轮；`pnpm run build` 用 Vite 构建到 `lib/web`，在 `/studio` 下以严格的 CSP 提供 |
+| `lyteboat/plugins/studio-web` | `@lyteboat/studio-web` | Studio 的页面：按 lyteboat-nano 的界面重做的 React 单页应用（`src/client`，数据从 `/api/studio` 取），顶栏有「概览」「轻舟」「评测」「山海图」四项。「概览」画出全部 agent 在所选日子里的轮次和技能，「轻舟」下每个 agent 有概览、技能、工具、会话，「评测」有数据集、用例、运行和对比，「山海图」画出本体的定义和它们的关系，「运行」页签在连线上标出办理和查询的次数；系统信息和用户角色在右侧抽屉里；深色和浅色两套主题，默认深色，规则见 [Studio 界面规范](docs/05-studio-design.md)。agent 各页的右边是对话栏：流式显示思考、工具调用、正文和 A2UI 卡片，默认 16 种以外的组件由 agent 的 `web/card-components.js` 画（没有就是灰色占位框，这个文件在 `/studio/agents/<id>/card-components.js` 免登录提供），每条回答下有技能、结局、用时和「看过程」，点开就是会话页里的那一轮，回答留下等确认的本体办理时，下面出确认条；`pnpm run build` 用 Vite 构建到 `lib/web`，在 `/studio` 下以严格的 CSP 提供 |
 | `lyteboat/plugins/studio-api` | `@lyteboat/studio-api` | Studio 的 HTTP API，挂在宿主 web server 的 `/api/studio`：Host 允许名单、按角色检查、请求体按 contracts 的 schema 严格校验；供登录、用户与角色、系统信息、agent 列表（带卡片组件模块的内容哈希）与工作台、会话、概览和评测（运行是 `lyteboat eval` 子进程）使用；概览的天按 `timeZone` 配置的时区算，默认 `Asia/Shanghai`，admin 能热修已有技能的 SKILL.md；editor 经 `POST agents/:id/chat` 在对话栏里发消息，回答是 `/chat` 的 enterprise 事件流；每次改动和每条测试消息写进审计日志 |
 | `lyteboat/plugins/datasource-sql` | `@lyteboat/datasource-sql` | SQL 数据源：打开部署的数据库，在一把锁下跑各表拥有者的迁移，把方言差异收在 `datasourceSql` 服务后面，自己不认识任何表。现在只有 SQLite（`node:sqlite` 加 Kysely），文件默认在 `$LYTEBOAT_HOME/db/lyteboat.sqlite`，WAL 模式，本机多个进程可以同时读写 |
 | `lyteboat/plugins/flywheel-store` | `@lyteboat/flywheel-store` | 飞轮的表、迁移和表上的全部查询，分三个服务：评分记录（`flywheelStore`）、agent 的打分状态和 token 预算（`./agents`）、任务队列（`./jobs`）；只有常驻的打分进程和 `score --save` 建表、迁移 |
@@ -317,6 +319,8 @@ dsh.upstream.json     所跟踪的 dsh 版本
 | `lyteboat/plugins/ontology-store` | `@lyteboat/ontology-store` | 本体的表、迁移和表上的全部查询，存在 `@lyteboat/datasource-sql` 的库里：办理台账（`ontologyStore`，每次提交一行，请求键唯一，状态只能从指定的旧状态改走）和运行记录（`./runs`，每次引擎调用一行，读的时候并成一笔笔办理来计数和列最近几笔） |
 | `lyteboat/core/contracts` | `@lyteboat/contracts` | 轻舟在 dsh 接缝上的声明：工具与技能元数据、内核的 `lyteboat/*` 事件（再导出）、日志节点、投影键、提示词顺序、`LyteboatDistro`，以及所声明 JSON 类型的 zod schema；`./studio` 是 Studio API 的请求与回答类型，`./cli` 是 `lyteboat inspect --result json` 输出的类型与 schema、`lyteboat flywheel status --result json` 输出的类型、`lyteboat ontology … --result json` 输出的类型，以及模式 runner 的 id 表，`./flywheel` 是飞轮的评分标准常量和各包共用的类型与 schema |
 | `examples/agents/finance` | `@lyteboat/agent-finance` | 金融智能体：刻意做到最小的示例业务 agent，只用公开理财常识。资产总览、按「100 减年龄」的配置诊断（两张卡）、三个概念的投资者教育，三个路由技能；每轮第一步先准入（未授权出门槛卡、范围外拒识、投教与寒暄放行），客户由请求上下文指明 |
+| `examples/ontology/order` | `@lyteboat/ontology-domain-order` | 订单领域：虚构网店的示例本体领域。买家、订单、包裹三种对象和各自的数据源，判能不能取消的规则，订单金额和运费两个计算，取消订单和取消包裹两个动作，订单系统的写入口，包邮门槛；数据全部虚构。`tests/fixtures/golden` 是 Python 引擎对同一领域的回答，供逐字比对 |
+| `examples/ontology-agents/order-desk` | `@lyteboat/agent-order-desk` | 订单助手（建设中，三个本体工具还没装上）：用本体的示例 agent，只声明订单领域和一个技能，没有自己的工具 |
 | `lyteboat/test-support/testkit` | `@lyteboat/testkit` | 测试支撑：单元宿主（dsh 服务、内核的 agent loop）与 `MockAdapter`、进程内组合启动（评测、inspect 这类跑到退出，serve、Studio 这类边跑边测）、每个测试文件的临时 home 与工作区、会话日志读取与重开检查、JSON Lines 文件读取、脚本化模型、`/chat` 与 Studio 对话栏的测试客户端、启动器进程 |
 
 ## 开发

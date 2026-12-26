@@ -95,7 +95,7 @@ export function StudioChatDock({ agent, visible, width, minWidth, maxWidth, onWi
   const agentId = agent?.id ?? ''
   const title = agent === null ? STUDIO_CHAT_IDLE_TITLE : agent.name ?? agent.id
   const { resizing, startResize } = useStudioDockResize({ width, minWidth, maxWidth, onWidthChange })
-  const { conversation, send, stop, reset, openSession, changeContext } = useStudioChatConversation(agentId)
+  const { conversation, send, stop, reset, openSession, changeContext, decide } = useStudioChatConversation(agentId)
   const offers = useStudioChatOffers(agentId, visible && agent !== null)
   const { profiles, questions } = offers ?? STUDIO_CHAT_NO_OFFERS
   const cardComponents = useStudioAgentCardComponents(agentId, agent?.cardComponents?.version, visible)
@@ -138,7 +138,7 @@ export function StudioChatDock({ agent, visible, width, minWidth, maxWidth, onWi
       </div>
       {notices.length > 0 && <div className="studio-dock-notice" role="alert">{notices.join('；')}</div>}
 
-      <StudioChatMessageList agentId={agentId} cardComponents={cardComponents} exchanges={conversation.exchanges} onSend={submit} questions={questions} />
+      <StudioChatMessageList agentId={agentId} cardComponents={cardComponents} decidedExecutionIds={conversation.decidedExecutionIds} exchanges={conversation.exchanges} onDecide={decide} onSend={submit} questions={questions} />
 
       {agent !== null && (
         <StudioChatRequestContext

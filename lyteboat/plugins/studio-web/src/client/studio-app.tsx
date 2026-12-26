@@ -55,7 +55,7 @@ export function StudioApp() {
           <Route element={overviewElement} index />
           <Route element={overviewElement} path="users" />
           <Route element={overviewElement} path="system" />
-          <Route element={<StudioOntologyPage />} path="ontology" />
+          <Route element={<StudioOntologyPage />} path="ontology/*" />
           <Route element={<StudioAgentsLanding />} path="agents" />
           <Route element={<Navigate replace to="overview" />} path="agents/:agentId" />
           <Route element={<StudioAgentPage />} path="agents/:agentId/:section" />

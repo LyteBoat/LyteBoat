@@ -1,0 +1,200 @@
+/* 山海图：三栏，树 320、图占剩下的、详情 360。种类色只落在节点的图标块上，规则见 docs/design-system.md。 */
+
+:root, :root[data-theme="light"] {
+  --ontology-logic: #00a17f; --ontology-on-logic: #141a1f;
+  --ontology-action: #e0611f; --ontology-on-action: #141a1f;
+  --ontology-business-dictionary: #6a4ce2; --ontology-on-business-dictionary: #ffffff;
+  --ontology-hill: #5f84a6;
+}
+:root[data-theme="dark"] {
+  --ontology-logic: #00a888; --ontology-on-logic: #0f1317;
+  --ontology-action: #e76624; --ontology-on-action: #0f1317;
+  --ontology-business-dictionary: #9887ef; --ontology-on-business-dictionary: #0f1317;
+  --ontology-hill: #8fa9c0;
+}
+
+.ontology-page { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--surface); }
+.ontology-head { flex: none; display: flex; align-items: center; padding: 4px var(--page-pad) 0; border-bottom: 1px solid var(--line); }
+.ontology-tabs { display: flex; align-items: stretch; gap: 24px; height: 36px; }
+.ontology-tab {
+  position: relative; display: flex; align-items: center; gap: 4px;
+  color: var(--ink-muted); font-size: var(--fs-base); line-height: var(--lh-base); white-space: nowrap; text-decoration: none;
+}
+.ontology-tab:hover { color: var(--ink); text-decoration: none; }
+.ontology-tab.active { color: var(--ink); font-weight: 600; }
+.ontology-tab.active::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--accent); }
+.ontology-version { margin-left: auto; font-size: var(--fs-sm); line-height: var(--lh-sm); color: var(--ink-subtle); }
+.ontology-count { font-family: var(--mono); font-size: var(--fs-xs); line-height: var(--lh-xs); font-weight: 400; color: var(--ink-subtle); }
+.ontology-mono { font-family: var(--mono); font-size: var(--fs-sm); line-height: var(--lh-sm); }
+.ontology-sub { color: var(--ink-subtle); }
+.ontology-dim { color: var(--ink-muted); }
+.ontology-kind-name { display: inline-flex; align-items: center; gap: 4px; }
+.ontology-kind-name svg { flex: none; width: 12px; height: 12px; }
+/* 300 毫秒内回来就不露面。 */
+.ontology-loading-line { flex: none; height: 2px; background: var(--accent-soft); animation: ontology-appear 1ms 0.3s both; }
+.ontology-notice {
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+  color: var(--ink-muted); font-size: var(--fs-base); line-height: var(--lh-base);
+}
+.ontology-columns { position: relative; flex: 1; min-height: 0; display: flex; }
+.ontology-columns > .ontology-loading-line { position: absolute; z-index: 1; inset: 0 0 auto; }
+
+/* 树 */
+.ontology-tree { flex: none; width: 320px; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: var(--panel); }
+.ontology-tree-search { flex: none; display: flex; padding: 12px 16px 12px 24px; }
+.ontology-tree-rows { flex: 1; min-height: 0; overflow: auto; padding-bottom: 16px; }
+.ontology-tree-empty { padding: 8px 24px; color: var(--ink-subtle); font-size: var(--fs-base); line-height: var(--lh-base); }
+.ontology-row {
+  position: relative; display: flex; align-items: center; gap: 4px; width: 100%; height: 32px; padding: 0 16px 0 24px;
+  border: 0; background: none; color: var(--ink); font-size: var(--fs-base); line-height: var(--lh-base); text-align: left; white-space: nowrap;
+}
+.ontology-row:hover { background: var(--panel-hover); }
+.ontology-row:focus-visible, .ontology-row-main:focus-visible, .ontology-row-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ontology-row.selected { background: var(--row-selected); }
+.ontology-row.selected::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--accent); }
+.ontology-row.selected .ontology-row-name { font-weight: 600; }
+.ontology-row svg { flex: none; width: 12px; height: 12px; color: var(--ink-subtle); }
+.ontology-row-toggle[aria-expanded="true"] > svg, .ontology-row-kind[aria-expanded="true"] > svg { transform: rotate(90deg); }
+.ontology-row-domain { height: 36px; padding: 0; font-size: var(--fs-md); font-weight: 600; }
+.ontology-row-toggle { flex: none; display: flex; align-items: center; justify-content: flex-end; width: 36px; height: 36px; padding: 0; border: 0; background: none; }
+.ontology-row-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; height: 36px; padding: 0 16px 0 4px; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.ontology-row-kind { font-weight: 600; }
+.ontology-row-kind svg { margin-left: 16px; }
+.ontology-row-node .ontology-row-name { margin-left: 48px; }
+.ontology-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ontology-row-value { min-width: 0; max-width: 50%; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); font-size: var(--fs-sm); line-height: var(--lh-sm); color: var(--ink-subtle); }
+.ontology-branch { position: relative; }
+.ontology-branch::before { content: ""; position: absolute; z-index: 1; top: 0; bottom: 0; width: 1px; background: var(--line); }
+.ontology-branch-domain::before { left: 30px; }
+.ontology-branch-kind::before { left: 46px; }
+
+/* 图 */
+.ontology-stage { position: relative; flex: 1; min-width: 0; background: var(--surface); }
+.ontology-stage .react-flow {
+  --xy-background-color: transparent; --xy-background-pattern-color: var(--line-strong);
+  --xy-attribution-background-color: transparent;
+}
+.ontology-stage .react-flow__background-pattern.dots { opacity: 0.35; }
+.ontology-stage .react-flow__panel { margin: 12px 16px; }
+.ontology-stage .react-flow__attribution { padding: 0; }
+.ontology-stage .react-flow__attribution a { display: block; padding: 4px 0; font-size: var(--fs-xs); line-height: var(--lh-xs); color: var(--ink-subtle); }
+.ontology-stage .panel-icon-button { background: var(--surface); }
+.ontology-stage .panel-icon-button:hover { background: var(--surface-2); }
+.ontology-stage .btn { background: var(--surface); }
+.ontology-zoom { display: flex; gap: 4px; }
+.ontology-legend {
+  display: flex; align-items: center; gap: 12px; height: 28px; padding: 0 8px; border-radius: var(--r-md);
+  background: var(--surface); font-size: var(--fs-xs); line-height: var(--lh-xs); color: var(--ink-subtle);
+}
+.ontology-legend span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.ontology-legend svg { width: 24px; height: 8px; overflow: visible; }
+
+/* 时间和图例浮在图上，只有按钮挡住拖动。 */
+.ontology-stage .react-flow__panel.ontology-run-tools { display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.ontology-run-tools .segmented { pointer-events: all; }
+.ontology-run-tools .ontology-legend { width: fit-content; padding: 0 8px 0 0; }
+.ontology-stage .react-flow__panel.ontology-run-summary { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
+.ontology-run-summary-row { display: flex; align-items: center; gap: 16px; height: 28px; font-size: var(--fs-sm); line-height: var(--lh-sm); color: var(--ink-muted); white-space: nowrap; }
+.ontology-run-summary-row strong { font-weight: 600; color: var(--ink); }
+.ontology-stage .react-flow__panel.ontology-legend.bottom { margin-left: 120px; }
+
+.ontology-stage .react-flow__node { transition: transform 0.3s; animation: ontology-appear 0.3s; }
+
+.ontology-stage .react-flow__node.dragging { transition: none; }
+
+.ontology-hills { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+
+.ontology-box {
+  display: flex; align-items: center; gap: 8px; width: 100%; height: 100%; padding: 0 12px 0 8px;
+  border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); box-shadow: var(--shadow-pop);
+  color: var(--ink); text-align: left; white-space: nowrap; cursor: pointer; pointer-events: all; transition: border-color 0.15s;
+}
+.ontology-box-object { border-color: var(--ink-subtle); }
+.ontology-box-foreign { border-style: dashed; }
+.ontology-hovered .ontology-box { border-color: var(--ink); }
+.ontology-selected .ontology-box { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 0 0 5px var(--accent-soft), var(--shadow-pop); }
+.ontology-box:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ontology-box-text { display: flex; flex-direction: column; min-width: 0; }
+.ontology-box-name { overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-base); line-height: var(--lh-base); font-weight: 500; }
+.ontology-box-object .ontology-box-name { font-size: var(--fs-md); font-weight: 600; }
+.ontology-box-sub { display: flex; gap: 8px; font-size: var(--fs-xs); line-height: var(--lh-xs); color: var(--ink-subtle); }
+.ontology-box-sub > :first-child { flex: none; }
+.ontology-box-sub > :last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ontology-box-value { font-family: var(--mono); color: var(--ink-muted); }
+
+.ontology-chip { flex: none; display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: 1px solid transparent; border-radius: 6px; }
+.ontology-chip svg { width: 16px; height: 16px; }
+.ontology-box-object .ontology-chip { width: 28px; height: 28px; }
+.ontology-family-object { background: var(--ink); color: var(--surface); }
+.ontology-family-logic { background: var(--ontology-logic); color: var(--ontology-on-logic); }
+.ontology-family-action { background: var(--ontology-action); color: var(--ontology-on-action); }
+.ontology-family-business-dictionary { background: var(--ontology-business-dictionary); color: var(--ontology-on-business-dictionary); }
+.ontology-family-io { border: 1px dashed var(--line-strong); color: var(--ink-muted); }
+
+/* 从下往上：线 -1，节点 0，悬停时的罩子 1，加深的线 2，亮着的节点 3。 */
+.ontology-veil { position: absolute; z-index: 1; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; background: var(--surface); opacity: 0; transition: opacity 0.15s; }
+.ontology-dimming .ontology-veil { opacity: 0.72; }
+.ontology-lines { position: absolute; z-index: -1; left: 0; top: 0; overflow: visible; pointer-events: none; animation: ontology-appear 0.2s 0.2s both; }
+.ontology-line-path { fill: none; stroke: var(--line-strong); stroke-width: 1.5; }
+.ontology-line-tip { fill: var(--line-strong); }
+.ontology-line-own .ontology-line-path { stroke-width: 1; }
+.ontology-line-link .ontology-line-path { stroke-width: 2.5; }
+.ontology-line-read .ontology-line-path { stroke-dasharray: 5 4; }
+.ontology-line-io .ontology-line-path { stroke-width: 2; stroke-dasharray: 1 5; stroke-linecap: round; }
+.ontology-lines-hot .ontology-line-path { stroke: var(--ink-muted); }
+.ontology-lines-hot .ontology-line-tip { fill: var(--ink-muted); }
+.ontology-dimming .ontology-lines-hot { z-index: 2; }
+.ontology-line-name {
+  font-size: var(--fs-xs); fill: var(--ink-muted); stroke: var(--surface); stroke-width: 6px; stroke-linejoin: round; paint-order: stroke;
+}
+.ontology-band { cursor: pointer; outline: none; }
+.ontology-band-road { fill: none; stroke: var(--ink-subtle); stroke-linecap: round; opacity: 0.28; transition: opacity 0.15s; }
+.ontology-band-slow .ontology-band-road { stroke: var(--warn); opacity: 0.8; }
+.ontology-band-broken .ontology-band-road { stroke: var(--err); opacity: 0.62; }
+.ontology-band-reach { fill: none; stroke: transparent; pointer-events: stroke; }
+.ontology-band-halo { display: none; fill: none; stroke: var(--accent); stroke-linecap: round; }
+.ontology-band:focus-visible .ontology-band-halo { display: inline; }
+.ontology-band:is(.ontology-band-hovered, :focus-visible, [aria-pressed="true"]) .ontology-band-road { opacity: 1; }
+.ontology-band-label { position: absolute; z-index: 0; white-space: nowrap; cursor: pointer; pointer-events: all; animation: ontology-appear 0.2s 0.2s both; }
+.ontology-band-label.warn { background: linear-gradient(var(--warn-soft), var(--warn-soft)), var(--surface); }
+.ontology-band-label.err { background: linear-gradient(var(--err-soft), var(--err-soft)), var(--surface); }
+.ontology-dimming .ontology-band-label-hot { z-index: 3; }
+.ontology-ring { fill: none; stroke: var(--line-strong); stroke-dasharray: 2 6; opacity: 0.5; }
+@keyframes ontology-appear { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .ontology-stage .react-flow__node, .ontology-box, .ontology-veil, .ontology-band-road { transition: none; }
+  .ontology-stage .react-flow__node, .ontology-lines, .ontology-band-label { animation: none; }
+}
+
+/* 详情 */
+.ontology-detail { flex: none; width: 360px; overflow: auto; padding: 16px 24px max(32px, var(--meta-dock-space)); border-left: 1px solid var(--line); font-size: var(--fs-base); line-height: var(--lh-base); }
+.ontology-detail-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.ontology-detail-head h2 { margin: 0; font-size: var(--fs-lg); line-height: var(--lh-lg); font-weight: 600; overflow-wrap: anywhere; }
+.ontology-detail .ontology-mono { overflow-wrap: anywhere; }
+.ontology-facts { display: grid; grid-template-columns: 80px minmax(0, 1fr); margin: 12px 0 0; border-top: 1px solid var(--line); }
+.ontology-facts dt, .ontology-facts dd { margin: 0; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.ontology-facts dt { color: var(--ink-subtle); }
+.ontology-structure { max-height: 240px; margin: 0; overflow: auto; font-family: var(--mono); font-size: var(--fs-sm); line-height: var(--lh-sm); white-space: pre; }
+.ontology-detail-section { margin-top: 24px; }
+.ontology-detail-section h3 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 4px; font-size: var(--fs-base); line-height: var(--lh-base); font-weight: 600; }
+.ontology-detail-row {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0; border: 0; border-bottom: 1px solid var(--line);
+  background: none; color: var(--ink); font-size: var(--fs-base); line-height: var(--lh-base); text-align: left;
+}
+button.ontology-detail-row:hover { background: var(--row-hover); }
+button.ontology-detail-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ontology-detail-row svg { flex: none; width: 12px; height: 12px; color: var(--ink-subtle); }
+.ontology-run-row { display: flex; align-items: baseline; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.ontology-run-row .badge { flex: none; }
+.ontology-run-failed { display: flex; align-items: center; gap: 12px; }
+.ontology-run-when { flex: none; min-width: 44px; font-size: var(--fs-sm); line-height: var(--lh-sm); color: var(--ink-subtle); }
+.ontology-detail-kind { flex: none; width: 52px; font-size: var(--fs-sm); line-height: var(--lh-sm); color: var(--ink-subtle); }
+.ontology-detail-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; overflow-wrap: anywhere; }
+button.ontology-detail-row .ontology-detail-name { white-space: nowrap; }
+.ontology-detail-tail { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); line-height: var(--lh-sm); color: var(--ink-subtle); }
+
+/* 校验 */
+.ontology-issues { flex: 1; min-height: 0; margin: 0; padding: 0 var(--page-pad) max(32px, var(--meta-dock-space)); overflow: auto; list-style: none; font-size: var(--fs-base); line-height: var(--lh-base); }
+.ontology-issues li { display: flex; align-items: flex-start; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.ontology-issue-text { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.ontology-issue-where { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }

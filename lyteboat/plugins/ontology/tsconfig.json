@@ -9,10 +9,25 @@
   ],
   "references": [
     {
+      "path": "../../../dsh/core/agent"
+    },
+    {
       "path": "../../../dsh/core/system-prompt"
     },
     {
+      "path": "../../../dsh/core/tools"
+    },
+    {
       "path": "../../core/contracts"
+    },
+    {
+      "path": "../ontology-store"
+    },
+    {
+      "path": "../request-context"
+    },
+    {
+      "path": "../tool-policy"
     }
   ]
 }
