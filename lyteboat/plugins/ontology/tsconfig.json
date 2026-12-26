@@ -9,6 +9,9 @@
   ],
   "references": [
     {
+      "path": "../../../dsh/core/system-prompt"
+    },
+    {
       "path": "../../core/contracts"
     }
   ]

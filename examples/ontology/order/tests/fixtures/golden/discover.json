@@ -1,0 +1,494 @@
+[
+  {
+    "name": "cancel",
+    "tool": "ontology_discover",
+    "arguments": {
+      "query": "取消"
+    },
+    "user_id": "U001",
+    "content": {
+      "status": "found",
+      "query": "取消",
+      "hits": [
+        {
+          "node": {
+            "node_id": "order.CancelOrder",
+            "kind": "action",
+            "label": "取消订单",
+            "description": "取消一笔还没有包裹发货的订单。"
+          },
+          "aliases": [
+            "撤单",
+            "退单"
+          ],
+          "match": "query_in_name",
+          "matched_text": "取消订单"
+        },
+        {
+          "node": {
+            "node_id": "order.CancelParcels",
+            "kind": "action",
+            "label": "取消包裹",
+            "description": "取消订单里还没发货的几个包裹，要取消的一次填全；有一个已发货就一个都不取消。"
+          },
+          "aliases": [
+            "退掉包裹"
+          ],
+          "match": "query_in_name",
+          "matched_text": "取消包裹"
+        },
+        {
+          "node": {
+            "node_id": "order.no_parcel_shipped",
+            "kind": "rule",
+            "label": "没有已发货的包裹",
+            "description": "订单只要有一个包裹已经发货，就不能直接取消。"
+          },
+          "aliases": [],
+          "match": "all_words_in_text",
+          "matched_text": "取消"
+        },
+        {
+          "node": {
+            "node_id": "order.order_still_open",
+            "kind": "rule",
+            "label": "订单还没结束",
+            "description": "已经签收或者已经取消的订单不能再取消。"
+          },
+          "aliases": [],
+          "match": "all_words_in_text",
+          "matched_text": "取消"
+        },
+        {
+          "node": {
+            "node_id": "order.parcel_not_shipped",
+            "kind": "rule",
+            "label": "包裹还没发货",
+            "description": "已经发货的包裹不能取消。"
+          },
+          "aliases": [],
+          "match": "all_words_in_text",
+          "matched_text": "取消"
+        }
+      ],
+      "knowledge_sources": [],
+      "reason": "",
+      "next": ""
+    },
+    "for_model": "{\"status\": \"found\", \"query\": \"取消\", \"hits\": [{\"node\": {\"node_id\": \"order.CancelOrder\", \"kind\": \"action\", \"label\": \"取消订单\", \"description\": \"取消一笔还没有包裹发货的订单。\"}, \"aliases\": [\"撤单\", \"退单\"], \"match\": \"query_in_name\", \"matched_text\": \"取消订单\"}, {\"node\": {\"node_id\": \"order.CancelParcels\", \"kind\": \"action\", \"label\": \"取消包裹\", \"description\": \"取消订单里还没发货的几个包裹，要取消的一次填全；有一个已发货就一个都不取消。\"}, \"aliases\": [\"退掉包裹\"], \"match\": \"query_in_name\", \"matched_text\": \"取消包裹\"}, {\"node\": {\"node_id\": \"order.no_parcel_shipped\", \"kind\": \"rule\", \"label\": \"没有已发货的包裹\", \"description\": \"订单只要有一个包裹已经发货，就不能直接取消。\"}, \"aliases\": [], \"match\": \"all_words_in_text\", \"matched_text\": \"取消\"}, {\"node\": {\"node_id\": \"order.order_still_open\", \"kind\": \"rule\", \"label\": \"订单还没结束\", \"description\": \"已经签收或者已经取消的订单不能再取消。\"}, \"aliases\": [], \"match\": \"all_words_in_text\", \"matched_text\": \"取消\"}, {\"node\": {\"node_id\": \"order.parcel_not_shipped\", \"kind\": \"rule\", \"label\": \"包裹还没发货\", \"description\": \"已经发货的包裹不能取消。\"}, \"aliases\": [], \"match\": \"all_words_in_text\", \"matched_text\": \"取消\"}], \"reason\": \"\", \"next\": \"\"}",
+    "events": []
+  },
+  {
+    "name": "order",
+    "tool": "ontology_discover",
+    "arguments": {
+      "query": "订单"
+    },
+    "user_id": "U001",
+    "content": {
+      "status": "found",
+      "query": "订单",
+      "hits": [
+        {
+          "node": {
+            "node_id": "order.Order",
+            "kind": "object",
+            "label": "订单",
+            "description": "网店里的一笔订单。"
+          },
+          "aliases": [
+            "单子"
+          ],
+          "match": "exact_name",
+          "matched_text": "订单"
+        },
+        {
+          "node": {
+            "node_id": "order.CancelOrder",
+            "kind": "action",
+            "label": "取消订单",
+            "description": "取消一笔还没有包裹发货的订单。"
+          },
+          "aliases": [
+            "撤单",
+            "退单"
+          ],
+          "match": "query_in_name",
+          "matched_text": "取消订单"
+        },
+        {
+          "node": {
+            "node_id": "order.order_total",
+            "kind": "calculation",
+            "label": "订单金额",
+            "description": "订单金额等于数量乘单价。"
+          },
+          "aliases": [],
+          "match": "query_in_name",
+          "matched_text": "订单金额"
+        },
+        {
+          "node": {
+            "node_id": "order.order_still_open",
+            "kind": "rule",
+            "label": "订单还没结束",
+            "description": "已经签收或者已经取消的订单不能再取消。"
+          },
+          "aliases": [],
+          "match": "query_in_name",
+          "matched_text": "订单还没结束"
+        },
+        {
+          "node": {
+            "node_id": "order.buyer_is_actor",
+            "kind": "rule",
+            "label": "只能看自己的订单列表",
+            "description": "买家要和登录用户是同一个人。"
+          },
+          "aliases": [],
+          "match": "query_in_name",
+          "matched_text": "只能看自己的订单列表"
+        },
+        {
+          "node": {
+            "node_id": "order.order_owned_by_actor",
+            "kind": "rule",
+            "label": "只能看和办自己的订单",
+            "description": "订单的买家要和登录用户对得上。"
+          },
+          "aliases": [],
+          "match": "query_in_name",
+          "matched_text": "只能看和办自己的订单"
+        },
+        {
+          "node": {
+            "node_id": "order.parcel_order_owned_by_actor",
+            "kind": "rule",
+            "label": "只能看和办自己订单的包裹",
+            "description": "包裹所在订单的买家要和登录用户对得上。"
+          },
+          "aliases": [],
+          "match": "query_in_name",
+          "matched_text": "只能看和办自己订单的包裹"
+        },
+        {
+          "node": {
+            "node_id": "order.Buyer",
+            "kind": "object",
+            "label": "买家",
+            "description": "正在对话的买家，他的全部订单从这里列。"
+          },
+          "aliases": [
+            "我"
+          ],
+          "match": "all_words_in_text",
+          "matched_text": "订单"
+        },
+        {
+          "node": {
+            "node_id": "order.CancelParcels",
+            "kind": "action",
+            "label": "取消包裹",
+            "description": "取消订单里还没发货的几个包裹，要取消的一次填全；有一个已发货就一个都不取消。"
+          },
+          "aliases": [
+            "退掉包裹"
+          ],
+          "match": "all_words_in_text",
+          "matched_text": "订单"
+        },
+        {
+          "node": {
+            "node_id": "order.Parcel",
+            "kind": "object",
+            "label": "包裹",
+            "description": "订单拆出来的一个包裹。"
+          },
+          "aliases": [
+            "快递"
+          ],
+          "match": "all_words_in_text",
+          "matched_text": "订单"
+        }
+      ],
+      "knowledge_sources": [],
+      "reason": "",
+      "next": ""
+    },
+    "for_model": "{\"status\": \"found\", \"query\": \"订单\", \"hits\": [{\"node\": {\"node_id\": \"order.Order\", \"kind\": \"object\", \"label\": \"订单\", \"description\": \"网店里的一笔订单。\"}, \"aliases\": [\"单子\"], \"match\": \"exact_name\", \"matched_text\": \"订单\"}, {\"node\": {\"node_id\": \"order.CancelOrder\", \"kind\": \"action\", \"label\": \"取消订单\", \"description\": \"取消一笔还没有包裹发货的订单。\"}, \"aliases\": [\"撤单\", \"退单\"], \"match\": \"query_in_name\", \"matched_text\": \"取消订单\"}, {\"node\": {\"node_id\": \"order.order_total\", \"kind\": \"calculation\", \"label\": \"订单金额\", \"description\": \"订单金额等于数量乘单价。\"}, \"aliases\": [], \"match\": \"query_in_name\", \"matched_text\": \"订单金额\"}, {\"node\": {\"node_id\": \"order.order_still_open\", \"kind\": \"rule\", \"label\": \"订单还没结束\", \"description\": \"已经签收或者已经取消的订单不能再取消。\"}, \"aliases\": [], \"match\": \"query_in_name\", \"matched_text\": \"订单还没结束\"}, {\"node\": {\"node_id\": \"order.buyer_is_actor\", \"kind\": \"rule\", \"label\": \"只能看自己的订单列表\", \"description\": \"买家要和登录用户是同一个人。\"}, \"aliases\": [], \"match\": \"query_in_name\", \"matched_text\": \"只能看自己的订单列表\"}, {\"node\": {\"node_id\": \"order.order_owned_by_actor\", \"kind\": \"rule\", \"label\": \"只能看和办自己的订单\", \"description\": \"订单的买家要和登录用户对得上。\"}, \"aliases\": [], \"match\": \"query_in_name\", \"matched_text\": \"只能看和办自己的订单\"}, {\"node\": {\"node_id\": \"order.parcel_order_owned_by_actor\", \"kind\": \"rule\", \"label\": \"只能看和办自己订单的包裹\", \"description\": \"包裹所在订单的买家要和登录用户对得上。\"}, \"aliases\": [], \"match\": \"query_in_name\", \"matched_text\": \"只能看和办自己订单的包裹\"}, {\"node\": {\"node_id\": \"order.Buyer\", \"kind\": \"object\", \"label\": \"买家\", \"description\": \"正在对话的买家，他的全部订单从这里列。\"}, \"aliases\": [\"我\"], \"match\": \"all_words_in_text\", \"matched_text\": \"订单\"}, {\"node\": {\"node_id\": \"order.CancelParcels\", \"kind\": \"action\", \"label\": \"取消包裹\", \"description\": \"取消订单里还没发货的几个包裹，要取消的一次填全；有一个已发货就一个都不取消。\"}, \"aliases\": [\"退掉包裹\"], \"match\": \"all_words_in_text\", \"matched_text\": \"订单\"}, {\"node\": {\"node_id\": \"order.Parcel\", \"kind\": \"object\", \"label\": \"包裹\", \"description\": \"订单拆出来的一个包裹。\"}, \"aliases\": [\"快递\"], \"match\": \"all_words_in_text\", \"matched_text\": \"订单\"}], \"reason\": \"\", \"next\": \"\"}",
+    "events": []
+  },
+  {
+    "name": "free-shipping-floor",
+    "tool": "ontology_discover",
+    "arguments": {
+      "query": "包邮 门槛"
+    },
+    "user_id": "U001",
+    "content": {
+      "status": "found",
+      "query": "包邮 门槛",
+      "hits": [
+        {
+          "node": {
+            "node_id": "order.FREE_SHIPPING_FLOOR",
+            "kind": "business_dictionary",
+            "label": "包邮门槛",
+            "description": ""
+          },
+          "aliases": [],
+          "match": "all_words_in_text",
+          "matched_text": "包邮 门槛"
+        },
+        {
+          "node": {
+            "node_id": "order.shipping_fee",
+            "kind": "calculation",
+            "label": "运费",
+            "description": "订单金额达到包邮门槛免运费，否则收 8 元。"
+          },
+          "aliases": [],
+          "match": "all_words_in_text",
+          "matched_text": "包邮 门槛"
+        }
+      ],
+      "knowledge_sources": [],
+      "reason": "",
+      "next": ""
+    },
+    "for_model": "{\"status\": \"found\", \"query\": \"包邮 门槛\", \"hits\": [{\"node\": {\"node_id\": \"order.FREE_SHIPPING_FLOOR\", \"kind\": \"business_dictionary\", \"label\": \"包邮门槛\", \"description\": \"\"}, \"aliases\": [], \"match\": \"all_words_in_text\", \"matched_text\": \"包邮 门槛\"}, {\"node\": {\"node_id\": \"order.shipping_fee\", \"kind\": \"calculation\", \"label\": \"运费\", \"description\": \"订单金额达到包邮门槛免运费，否则收 8 元。\"}, \"aliases\": [], \"match\": \"all_words_in_text\", \"matched_text\": \"包邮 门槛\"}], \"reason\": \"\", \"next\": \"\"}",
+    "events": []
+  },
+  {
+    "name": "shipping-fee",
+    "tool": "ontology_discover",
+    "arguments": {
+      "query": "运费"
+    },
+    "user_id": "U001",
+    "content": {
+      "status": "found",
+      "query": "运费",
+      "hits": [
+        {
+          "node": {
+            "node_id": "order.shipping_fee",
+            "kind": "calculation",
+            "label": "运费",
+            "description": "订单金额达到包邮门槛免运费，否则收 8 元。"
+          },
+          "aliases": [],
+          "match": "exact_name",
+          "matched_text": "运费"
+        }
+      ],
+      "knowledge_sources": [],
+      "reason": "",
+      "next": ""
+    },
+    "for_model": "{\"status\": \"found\", \"query\": \"运费\", \"hits\": [{\"node\": {\"node_id\": \"order.shipping_fee\", \"kind\": \"calculation\", \"label\": \"运费\", \"description\": \"订单金额达到包邮门槛免运费，否则收 8 元。\"}, \"aliases\": [], \"match\": \"exact_name\", \"matched_text\": \"运费\"}], \"reason\": \"\", \"next\": \"\"}",
+    "events": []
+  },
+  {
+    "name": "parcel-shipped",
+    "tool": "ontology_discover",
+    "arguments": {
+      "query": "包裹 发货"
+    },
+    "user_id": "U001",
+    "content": {
+      "status": "found",
+      "query": "包裹 发货",
+      "hits": [
+        {
+          "node": {
+            "node_id": "order.Parcel",
+            "kind": "object",
+            "label": "包裹",
+            "description": "订单拆出来的一个包裹。"
+          },
+          "aliases": [
+            "快递"
+          ],
+          "match": "name_in_query",
+          "matched_text": "包裹"
+        },
+        {
+          "node": {
+            "node_id": "order.CancelOrder",
+            "kind": "action",
+            "label": "取消订单",
+            "description": "取消一笔还没有包裹发货的订单。"
+          },
+          "aliases": [
+            "撤单",
+            "退单"
+          ],
+          "match": "all_words_in_text",
+          "matched_text": "包裹 发货"
+        },
+        {
+          "node": {
+            "node_id": "order.CancelParcels",
+            "kind": "action",
+            "label": "取消包裹",
+            "description": "取消订单里还没发货的几个包裹，要取消的一次填全；有一个已发货就一个都不取消。"
+          },
+          "aliases": [
+            "退掉包裹"
+          ],
+          "match": "all_words_in_text",
+          "matched_text": "包裹 发货"
+        },
+        {
+          "node": {
+            "node_id": "order.no_parcel_shipped",
+            "kind": "rule",
+            "label": "没有已发货的包裹",
+            "description": "订单只要有一个包裹已经发货，就不能直接取消。"
+          },
+          "aliases": [],
+          "match": "all_words_in_text",
+          "matched_text": "包裹 发货"
+        },
+        {
+          "node": {
+            "node_id": "order.parcel_not_shipped",
+            "kind": "rule",
+            "label": "包裹还没发货",
+            "description": "已经发货的包裹不能取消。"
+          },
+          "aliases": [],
+          "match": "all_words_in_text",
+          "matched_text": "包裹 发货"
+        },
+        {
+          "node": {
+            "node_id": "order.parcel_order_owned_by_actor",
+            "kind": "rule",
+            "label": "只能看和办自己订单的包裹",
+            "description": "包裹所在订单的买家要和登录用户对得上。"
+          },
+          "aliases": [],
+          "match": "some_words_in_text",
+          "matched_text": "包裹"
+        }
+      ],
+      "knowledge_sources": [],
+      "reason": "",
+      "next": ""
+    },
+    "for_model": "{\"status\": \"found\", \"query\": \"包裹 发货\", \"hits\": [{\"node\": {\"node_id\": \"order.Parcel\", \"kind\": \"object\", \"label\": \"包裹\", \"description\": \"订单拆出来的一个包裹。\"}, \"aliases\": [\"快递\"], \"match\": \"name_in_query\", \"matched_text\": \"包裹\"}, {\"node\": {\"node_id\": \"order.CancelOrder\", \"kind\": \"action\", \"label\": \"取消订单\", \"description\": \"取消一笔还没有包裹发货的订单。\"}, \"aliases\": [\"撤单\", \"退单\"], \"match\": \"all_words_in_text\", \"matched_text\": \"包裹 发货\"}, {\"node\": {\"node_id\": \"order.CancelParcels\", \"kind\": \"action\", \"label\": \"取消包裹\", \"description\": \"取消订单里还没发货的几个包裹，要取消的一次填全；有一个已发货就一个都不取消。\"}, \"aliases\": [\"退掉包裹\"], \"match\": \"all_words_in_text\", \"matched_text\": \"包裹 发货\"}, {\"node\": {\"node_id\": \"order.no_parcel_shipped\", \"kind\": \"rule\", \"label\": \"没有已发货的包裹\", \"description\": \"订单只要有一个包裹已经发货，就不能直接取消。\"}, \"aliases\": [], \"match\": \"all_words_in_text\", \"matched_text\": \"包裹 发货\"}, {\"node\": {\"node_id\": \"order.parcel_not_shipped\", \"kind\": \"rule\", \"label\": \"包裹还没发货\", \"description\": \"已经发货的包裹不能取消。\"}, \"aliases\": [], \"match\": \"all_words_in_text\", \"matched_text\": \"包裹 发货\"}, {\"node\": {\"node_id\": \"order.parcel_order_owned_by_actor\", \"kind\": \"rule\", \"label\": \"只能看和办自己订单的包裹\", \"description\": \"包裹所在订单的买家要和登录用户对得上。\"}, \"aliases\": [], \"match\": \"some_words_in_text\", \"matched_text\": \"包裹\"}], \"reason\": \"\", \"next\": \"\"}",
+    "events": []
+  },
+  {
+    "name": "alias-withdraw-order",
+    "tool": "ontology_discover",
+    "arguments": {
+      "query": "撤单"
+    },
+    "user_id": "U001",
+    "content": {
+      "status": "found",
+      "query": "撤单",
+      "hits": [
+        {
+          "node": {
+            "node_id": "order.CancelOrder",
+            "kind": "action",
+            "label": "取消订单",
+            "description": "取消一笔还没有包裹发货的订单。"
+          },
+          "aliases": [
+            "撤单",
+            "退单"
+          ],
+          "match": "exact_name",
+          "matched_text": "撤单"
+        }
+      ],
+      "knowledge_sources": [],
+      "reason": "",
+      "next": ""
+    },
+    "for_model": "{\"status\": \"found\", \"query\": \"撤单\", \"hits\": [{\"node\": {\"node_id\": \"order.CancelOrder\", \"kind\": \"action\", \"label\": \"取消订单\", \"description\": \"取消一笔还没有包裹发货的订单。\"}, \"aliases\": [\"撤单\", \"退单\"], \"match\": \"exact_name\", \"matched_text\": \"撤单\"}], \"reason\": \"\", \"next\": \"\"}",
+    "events": []
+  },
+  {
+    "name": "internal-rule-not-listed",
+    "tool": "ontology_discover",
+    "arguments": {
+      "query": "包裹都是这笔订单的"
+    },
+    "user_id": "U001",
+    "content": {
+      "status": "found",
+      "query": "包裹都是这笔订单的",
+      "hits": [
+        {
+          "node": {
+            "node_id": "order.Order",
+            "kind": "object",
+            "label": "订单",
+            "description": "网店里的一笔订单。"
+          },
+          "aliases": [
+            "单子"
+          ],
+          "match": "name_in_query",
+          "matched_text": "订单"
+        },
+        {
+          "node": {
+            "node_id": "order.Parcel",
+            "kind": "object",
+            "label": "包裹",
+            "description": "订单拆出来的一个包裹。"
+          },
+          "aliases": [
+            "快递"
+          ],
+          "match": "name_in_query",
+          "matched_text": "包裹"
+        }
+      ],
+      "knowledge_sources": [],
+      "reason": "",
+      "next": ""
+    },
+    "for_model": "{\"status\": \"found\", \"query\": \"包裹都是这笔订单的\", \"hits\": [{\"node\": {\"node_id\": \"order.Order\", \"kind\": \"object\", \"label\": \"订单\", \"description\": \"网店里的一笔订单。\"}, \"aliases\": [\"单子\"], \"match\": \"name_in_query\", \"matched_text\": \"订单\"}, {\"node\": {\"node_id\": \"order.Parcel\", \"kind\": \"object\", \"label\": \"包裹\", \"description\": \"订单拆出来的一个包裹。\"}, \"aliases\": [\"快递\"], \"match\": \"name_in_query\", \"matched_text\": \"包裹\"}], \"reason\": \"\", \"next\": \"\"}",
+    "events": []
+  },
+  {
+    "name": "no-hit",
+    "tool": "ontology_discover",
+    "arguments": {
+      "query": "发票"
+    },
+    "user_id": "U001",
+    "content": {
+      "status": "not_found",
+      "query": "发票",
+      "hits": [],
+      "knowledge_sources": [],
+      "reason": "",
+      "next": "没有原样命中。从系统提示词的目录里按意思挑。"
+    },
+    "for_model": "{\"status\": \"not_found\", \"query\": \"发票\", \"hits\": [], \"reason\": \"\", \"next\": \"没有原样命中。从系统提示词的目录里按意思挑。\"}",
+    "events": []
+  },
+  {
+    "name": "empty-query",
+    "tool": "ontology_discover",
+    "arguments": {
+      "query": ""
+    },
+    "user_id": "U001",
+    "content": {
+      "status": "invalid",
+      "reason": "要填 query"
+    },
+    "for_model": "{\"status\": \"invalid\", \"reason\": \"要填 query\"}",
+    "events": []
+  }
+]

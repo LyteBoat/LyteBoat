@@ -1,0 +1,1093 @@
+[
+  {
+    "name": "cancel-order-passes",
+    "tool": "ontology_execute",
+    "arguments": {
+      "mode": "validate",
+      "action": "order.CancelOrder",
+      "subject_id": "SO-1002"
+    },
+    "user_id": "U001",
+    "content": {
+      "action": "order.CancelOrder",
+      "subject_id": "SO-1002",
+      "params": {
+        "reason": ""
+      },
+      "mode": "validate",
+      "status": "valid",
+      "reason": "",
+      "next": "可以办。用 submit 提交，参数不变。提交后要用户在页面上确认。notices 里的提醒要告诉用户。",
+      "notices": [
+        "取消以后货款原路退回，一般三个工作日到账"
+      ],
+      "param_errors": [],
+      "rules": [
+        {
+          "rule_id": "order.no_parcel_shipped",
+          "subject_id": "SO-1002",
+          "status": "accept",
+          "reason": "",
+          "missing": []
+        }
+      ],
+      "missing": [],
+      "evidence": [
+        {
+          "fact": "order",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "0ee72b69a28cef9f"
+        },
+        {
+          "fact": "parcels",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "19fcae7ed8d9c6db"
+        }
+      ],
+      "needs_confirmation": true,
+      "execution_id": "",
+      "receipt": null
+    },
+    "for_model": "{\"action\": \"order.CancelOrder\", \"subject_id\": \"SO-1002\", \"params\": {\"reason\": \"\"}, \"mode\": \"validate\", \"status\": \"valid\", \"reason\": \"\", \"next\": \"可以办。用 submit 提交，参数不变。提交后要用户在页面上确认。notices 里的提醒要告诉用户。\", \"notices\": [\"取消以后货款原路退回，一般三个工作日到账\"], \"param_errors\": [], \"rules\": [{\"rule_id\": \"order.no_parcel_shipped\", \"subject_id\": \"SO-1002\", \"status\": \"accept\", \"reason\": \"\", \"missing\": []}], \"missing\": [], \"evidence\": [{\"fact\": \"order\", \"source\": \"order.DemoOrderSource\", \"found\": true, \"reason\": \"\"}, {\"fact\": \"parcels\", \"source\": \"order.DemoOrderSource\", \"found\": true, \"reason\": \"\"}], \"needs_confirmation\": true, \"execution_id\": \"\", \"receipt\": null}",
+    "events": []
+  },
+  {
+    "name": "cancel-order-passes-with-reason",
+    "tool": "ontology_execute",
+    "arguments": {
+      "mode": "validate",
+      "action": "order.CancelOrder",
+      "subject_id": "SO-1002",
+      "params": {
+        "reason": "不想要了"
+      }
+    },
+    "user_id": "U001",
+    "content": {
+      "action": "order.CancelOrder",
+      "subject_id": "SO-1002",
+      "params": {
+        "reason": "不想要了"
+      },
+      "mode": "validate",
+      "status": "valid",
+      "reason": "",
+      "next": "可以办。用 submit 提交，参数不变。提交后要用户在页面上确认。notices 里的提醒要告诉用户。",
+      "notices": [
+        "取消以后货款原路退回，一般三个工作日到账"
+      ],
+      "param_errors": [],
+      "rules": [
+        {
+          "rule_id": "order.no_parcel_shipped",
+          "subject_id": "SO-1002",
+          "status": "accept",
+          "reason": "",
+          "missing": []
+        }
+      ],
+      "missing": [],
+      "evidence": [
+        {
+          "fact": "order",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "0ee72b69a28cef9f"
+        },
+        {
+          "fact": "parcels",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "19fcae7ed8d9c6db"
+        }
+      ],
+      "needs_confirmation": true,
+      "execution_id": "",
+      "receipt": null
+    },
+    "for_model": "{\"action\": \"order.CancelOrder\", \"subject_id\": \"SO-1002\", \"params\": {\"reason\": \"不想要了\"}, \"mode\": \"validate\", \"status\": \"valid\", \"reason\": \"\", \"next\": \"可以办。用 submit 提交，参数不变。提交后要用户在页面上确认。notices 里的提醒要告诉用户。\", \"notices\": [\"取消以后货款原路退回，一般三个工作日到账\"], \"param_errors\": [], \"rules\": [{\"rule_id\": \"order.no_parcel_shipped\", \"subject_id\": \"SO-1002\", \"status\": \"accept\", \"reason\": \"\", \"missing\": []}], \"missing\": [], \"evidence\": [{\"fact\": \"order\", \"source\": \"order.DemoOrderSource\", \"found\": true, \"reason\": \"\"}, {\"fact\": \"parcels\", \"source\": \"order.DemoOrderSource\", \"found\": true, \"reason\": \"\"}], \"needs_confirmation\": true, \"execution_id\": \"\", \"receipt\": null}",
+    "events": []
+  },
+  {
+    "name": "cancel-order-shipped",
+    "tool": "ontology_execute",
+    "arguments": {
+      "mode": "validate",
+      "action": "order.CancelOrder",
+      "subject_id": "SO-1001"
+    },
+    "user_id": "U001",
+    "content": {
+      "action": "order.CancelOrder",
+      "subject_id": "SO-1001",
+      "params": {},
+      "mode": "validate",
+      "status": "rejected",
+      "reason": "包裹 PK-5001 已发货",
+      "next": "不能办。把 reason 告诉用户，不提交。",
+      "notices": [],
+      "param_errors": [],
+      "rules": [
+        {
+          "rule_id": "order.no_parcel_shipped",
+          "subject_id": "SO-1001",
+          "status": "reject",
+          "reason": "包裹 PK-5001 已发货",
+          "missing": []
+        }
+      ],
+      "missing": [],
+      "evidence": [
+        {
+          "fact": "order",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "db59a3044c4cbd93"
+        },
+        {
+          "fact": "parcels",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "1449ce1039772fbe"
+        }
+      ],
+      "needs_confirmation": false,
+      "execution_id": "",
+      "receipt": null
+    },
+    "for_model": "{\"action\": \"order.CancelOrder\", \"subject_id\": \"SO-1001\", \"params\": {}, \"mode\": \"validate\", \"status\": \"rejected\", \"reason\": \"包裹 PK-5001 已发货\", \"next\": \"不能办。把 reason 告诉用户，不提交。\", \"notices\": [], \"param_errors\": [], \"rules\": [{\"rule_id\": \"order.no_parcel_shipped\", \"subject_id\": \"SO-1001\", \"status\": \"reject\", \"reason\": \"包裹 PK-5001 已发货\", \"missing\": []}], \"missing\": [], \"evidence\": [{\"fact\": \"order\", \"source\": \"order.DemoOrderSource\", \"found\": true, \"reason\": \"\"}, {\"fact\": \"parcels\", \"source\": \"order.DemoOrderSource\", \"found\": true, \"reason\": \"\"}], \"needs_confirmation\": false, \"execution_id\": \"\", \"receipt\": null}",
+    "events": []
+  },
+  {
+    "name": "cancel-order-partly-shipped",
+    "tool": "ontology_execute",
+    "arguments": {
+      "mode": "validate",
+      "action": "order.CancelOrder",
+      "subject_id": "SO-1005"
+    },
+    "user_id": "U001",
+    "content": {
+      "action": "order.CancelOrder",
+      "subject_id": "SO-1005",
+      "params": {},
+      "mode": "validate",
+      "status": "rejected",
+      "reason": "包裹 PK-5004 已发货",
+      "next": "不能办。把 reason 告诉用户，不提交。",
+      "notices": [],
+      "param_errors": [],
+      "rules": [
+        {
+          "rule_id": "order.no_parcel_shipped",
+          "subject_id": "SO-1005",
+          "status": "reject",
+          "reason": "包裹 PK-5004 已发货",
+          "missing": []
+        }
+      ],
+      "missing": [],
+      "evidence": [
+        {
+          "fact": "order",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "b257022fcdfa4fa6"
+        },
+        {
+          "fact": "parcels",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "be250027da4aa875"
+        }
+      ],
+      "needs_confirmation": false,
+      "execution_id": "",
+      "receipt": null
+    },
+    "for_model": "{\"action\": \"order.CancelOrder\", \"subject_id\": \"SO-1005\", \"params\": {}, \"mode\": \"validate\", \"status\": \"rejected\", \"reason\": \"包裹 PK-5004 已发货\", \"next\": \"不能办。把 reason 告诉用户，不提交。\", \"notices\": [], \"param_errors\": [], \"rules\": [{\"rule_id\": \"order.no_parcel_shipped\", \"subject_id\": \"SO-1005\", \"status\": \"reject\", \"reason\": \"包裹 PK-5004 已发货\", \"missing\": []}], \"missing\": [], \"evidence\": [{\"fact\": \"order\", \"source\": \"order.DemoOrderSource\", \"found\": true, \"reason\": \"\"}, {\"fact\": \"parcels\", \"source\": \"order.DemoOrderSource\", \"found\": true, \"reason\": \"\"}], \"needs_confirmation\": false, \"execution_id\": \"\", \"receipt\": null}",
+    "events": []
+  },
+  {
+    "name": "cancel-order-parcels-not-fetched",
+    "tool": "ontology_execute",
+    "arguments": {
+      "mode": "validate",
+      "action": "order.CancelOrder",
+      "subject_id": "SO-1004"
+    },
+    "user_id": "U001",
+    "content": {
+      "action": "order.CancelOrder",
+      "subject_id": "SO-1004",
+      "params": {},
+      "mode": "validate",
+      "status": "unknown",
+      "reason": "缺少事实：parcels（数据源没有返回这条关系）",
+      "next": "有数据没取到，不等于能办，也不等于不能办。照 reason 告诉用户，请用户稍后再试。",
+      "notices": [],
+      "param_errors": [],
+      "rules": [
+        {
+          "rule_id": "order.no_parcel_shipped",
+          "subject_id": "SO-1004",
+          "status": "unknown",
+          "reason": "缺少事实：parcels（数据源没有返回这条关系）",
+          "missing": [
+            "parcels"
+          ]
+        }
+      ],
+      "missing": [
+        "parcels"
+      ],
+      "evidence": [
+        {
+          "fact": "order",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "15f000e2c7a6e9da"
+        },
+        {
+          "fact": "parcels",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": false,
+          "reason": "数据源没有返回这条关系",
+          "value_digest": ""
+        }
+      ],
+      "needs_confirmation": false,
+      "execution_id": "",
+      "receipt": null
+    },
+    "for_model": "{\"action\": \"order.CancelOrder\", \"subject_id\": \"SO-1004\", \"params\": {}, \"mode\": \"validate\", \"status\": \"unknown\", \"reason\": \"缺少事实：parcels（数据源没有返回这条关系）\", \"next\": \"有数据没取到，不等于能办，也不等于不能办。照 reason 告诉用户，请用户稍后再试。\", \"notices\": [], \"param_errors\": [], \"rules\": [{\"rule_id\": \"order.no_parcel_shipped\", \"subject_id\": \"SO-1004\", \"status\": \"unknown\", \"reason\": \"缺少事实：parcels（数据源没有返回这条关系）\", \"missing\": [\"parcels\"]}], \"missing\": [\"parcels\"], \"evidence\": [{\"fact\": \"order\", \"source\": \"order.DemoOrderSource\", \"found\": true, \"reason\": \"\"}, {\"fact\": \"parcels\", \"source\": \"order.DemoOrderSource\", \"found\": false, \"reason\": \"数据源没有返回这条关系\"}], \"needs_confirmation\": false, \"execution_id\": \"\", \"receipt\": null}",
+    "events": []
+  },
+  {
+    "name": "cancel-order-of-another-user",
+    "tool": "ontology_execute",
+    "arguments": {
+      "mode": "validate",
+      "action": "order.CancelOrder",
+      "subject_id": "SO-1003"
+    },
+    "user_id": "U001",
+    "content": {
+      "action": "order.CancelOrder",
+      "subject_id": "SO-1003",
+      "params": {},
+      "mode": "validate",
+      "status": "forbidden",
+      "reason": "不能看别人的订单",
+      "next": "当前用户不能办这个对象。把 reason 告诉用户，不提交，不换别的入口再试。",
+      "notices": [],
+      "param_errors": [],
+      "rules": [],
+      "missing": [],
+      "evidence": [],
+      "needs_confirmation": false,
+      "execution_id": "",
+      "receipt": null
+    },
+    "for_model": "{\"action\": \"order.CancelOrder\", \"subject_id\": \"SO-1003\", \"params\": {}, \"mode\": \"validate\", \"status\": \"forbidden\", \"reason\": \"不能看别人的订单\", \"next\": \"当前用户不能办这个对象。把 reason 告诉用户，不提交，不换别的入口再试。\", \"notices\": [], \"param_errors\": [], \"rules\": [], \"missing\": [], \"evidence\": [], \"needs_confirmation\": false, \"execution_id\": \"\", \"receipt\": null}",
+    "events": []
+  },
+  {
+    "name": "cancel-order-closed",
+    "tool": "ontology_execute",
+    "arguments": {
+      "mode": "validate",
+      "action": "order.CancelOrder",
+      "subject_id": "SO-1003"
+    },
+    "user_id": "U002",
+    "content": {
+      "action": "order.CancelOrder",
+      "subject_id": "SO-1003",
+      "params": {},
+      "mode": "validate",
+      "status": "rejected",
+      "reason": "订单已签收",
+      "next": "不能办。把 reason 告诉用户，不提交。",
+      "notices": [],
+      "param_errors": [],
+      "rules": [
+        {
+          "rule_id": "order.no_parcel_shipped",
+          "subject_id": "SO-1003",
+          "status": "reject",
+          "reason": "订单已签收",
+          "missing": []
+        }
+      ],
+      "missing": [],
+      "evidence": [
+        {
+          "fact": "order",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "1f74f1c92eda1660"
+        }
+      ],
+      "needs_confirmation": false,
+      "execution_id": "",
+      "receipt": null
+    },
+    "for_model": "{\"action\": \"order.CancelOrder\", \"subject_id\": \"SO-1003\", \"params\": {}, \"mode\": \"validate\", \"status\": \"rejected\", \"reason\": \"订单已签收\", \"next\": \"不能办。把 reason 告诉用户，不提交。\", \"notices\": [], \"param_errors\": [], \"rules\": [{\"rule_id\": \"order.no_parcel_shipped\", \"subject_id\": \"SO-1003\", \"status\": \"reject\", \"reason\": \"订单已签收\", \"missing\": []}], \"missing\": [], \"evidence\": [{\"fact\": \"order\", \"source\": \"order.DemoOrderSource\", \"found\": true, \"reason\": \"\"}], \"needs_confirmation\": false, \"execution_id\": \"\", \"receipt\": null}",
+    "events": []
+  },
+  {
+    "name": "cancel-order-not-found",
+    "tool": "ontology_execute",
+    "arguments": {
+      "mode": "validate",
+      "action": "order.CancelOrder",
+      "subject_id": "SO-9999"
+    },
+    "user_id": "U001",
+    "content": {
+      "action": "order.CancelOrder",
+      "subject_id": "SO-9999",
+      "params": {},
+      "mode": "validate",
+      "status": "invalid",
+      "reason": "没有这个订单：SO-9999",
+      "next": "没有这个动作、这个对象或这笔办理，或者调用的写法不对。照 reason 改；编号是用户给的，请用户核对。",
+      "notices": [],
+      "param_errors": [],
+      "rules": [],
+      "missing": [],
+      "evidence": [],
+      "needs_confirmation": false,
+      "execution_id": "",
+      "receipt": null
+    },
+    "for_model": "{\"action\": \"order.CancelOrder\", \"subject_id\": \"SO-9999\", \"params\": {}, \"mode\": \"validate\", \"status\": \"invalid\", \"reason\": \"没有这个订单：SO-9999\", \"next\": \"没有这个动作、这个对象或这笔办理，或者调用的写法不对。照 reason 改；编号是用户给的，请用户核对。\", \"notices\": [], \"param_errors\": [], \"rules\": [], \"missing\": [], \"evidence\": [], \"needs_confirmation\": false, \"execution_id\": \"\", \"receipt\": null}",
+    "events": []
+  },
+  {
+    "name": "cancel-order-without-user",
+    "tool": "ontology_execute",
+    "arguments": {
+      "mode": "validate",
+      "action": "order.CancelOrder",
+      "subject_id": "SO-1002"
+    },
+    "user_id": "",
+    "content": {
+      "action": "order.CancelOrder",
+      "subject_id": "SO-1002",
+      "params": {},
+      "mode": "validate",
+      "status": "unknown",
+      "reason": "缺少事实：actor（不知道当前用户是谁）",
+      "next": "有数据没取到，不等于能办，也不等于不能办。照 reason 告诉用户，请用户稍后再试。",
+      "notices": [],
+      "param_errors": [],
+      "rules": [],
+      "missing": [],
+      "evidence": [],
+      "needs_confirmation": false,
+      "execution_id": "",
+      "receipt": null
+    },
+    "for_model": "{\"action\": \"order.CancelOrder\", \"subject_id\": \"SO-1002\", \"params\": {}, \"mode\": \"validate\", \"status\": \"unknown\", \"reason\": \"缺少事实：actor（不知道当前用户是谁）\", \"next\": \"有数据没取到，不等于能办，也不等于不能办。照 reason 告诉用户，请用户稍后再试。\", \"notices\": [], \"param_errors\": [], \"rules\": [], \"missing\": [], \"evidence\": [], \"needs_confirmation\": false, \"execution_id\": \"\", \"receipt\": null}",
+    "events": []
+  },
+  {
+    "name": "cancel-order-unknown-param",
+    "tool": "ontology_execute",
+    "arguments": {
+      "mode": "validate",
+      "action": "order.CancelOrder",
+      "subject_id": "SO-1002",
+      "params": {
+        "refund": true
+      }
+    },
+    "user_id": "U001",
+    "content": {
+      "action": "order.CancelOrder",
+      "subject_id": "SO-1002",
+      "params": {},
+      "mode": "validate",
+      "status": "invalid",
+      "reason": "params 不合法：refund 没有这个输入，能填的有：reason",
+      "next": "params 不合法。照 reason 改好 params 再调一次，不用问用户。",
+      "notices": [],
+      "param_errors": [
+        {
+          "name": "refund",
+          "message": "没有这个输入，能填的有：reason"
+        }
+      ],
+      "rules": [],
+      "missing": [],
+      "evidence": [],
+      "needs_confirmation": false,
+      "execution_id": "",
+      "receipt": null
+    },
+    "for_model": "{\"action\": \"order.CancelOrder\", \"subject_id\": \"SO-1002\", \"params\": {}, \"mode\": \"validate\", \"status\": \"invalid\", \"reason\": \"params 不合法：refund 没有这个输入，能填的有：reason\", \"next\": \"params 不合法。照 reason 改好 params 再调一次，不用问用户。\", \"notices\": [], \"param_errors\": [{\"name\": \"refund\", \"message\": \"没有这个输入，能填的有：reason\"}], \"rules\": [], \"missing\": [], \"evidence\": [], \"needs_confirmation\": false, \"execution_id\": \"\", \"receipt\": null}",
+    "events": []
+  },
+  {
+    "name": "cancel-order-reason-not-a-string",
+    "tool": "ontology_execute",
+    "arguments": {
+      "mode": "validate",
+      "action": "order.CancelOrder",
+      "subject_id": "SO-1002",
+      "params": {
+        "reason": 5
+      }
+    },
+    "user_id": "U001",
+    "content": {
+      "action": "order.CancelOrder",
+      "subject_id": "SO-1002",
+      "params": {},
+      "mode": "validate",
+      "status": "invalid",
+      "reason": "params 不合法：reason 要填字符串（给的是 5）",
+      "next": "params 不合法。照 reason 改好 params 再调一次，不用问用户。",
+      "notices": [],
+      "param_errors": [
+        {
+          "name": "reason",
+          "message": "要填字符串（给的是 5）"
+        }
+      ],
+      "rules": [],
+      "missing": [],
+      "evidence": [],
+      "needs_confirmation": false,
+      "execution_id": "",
+      "receipt": null
+    },
+    "for_model": "{\"action\": \"order.CancelOrder\", \"subject_id\": \"SO-1002\", \"params\": {}, \"mode\": \"validate\", \"status\": \"invalid\", \"reason\": \"params 不合法：reason 要填字符串（给的是 5）\", \"next\": \"params 不合法。照 reason 改好 params 再调一次，不用问用户。\", \"notices\": [], \"param_errors\": [{\"name\": \"reason\", \"message\": \"要填字符串（给的是 5）\"}], \"rules\": [], \"missing\": [], \"evidence\": [], \"needs_confirmation\": false, \"execution_id\": \"\", \"receipt\": null}",
+    "events": []
+  },
+  {
+    "name": "cancel-order-params-not-an-object",
+    "tool": "ontology_execute",
+    "arguments": {
+      "mode": "validate",
+      "action": "order.CancelOrder",
+      "subject_id": "SO-1002",
+      "params": "不想要了"
+    },
+    "user_id": "U001",
+    "content": {
+      "action": "order.CancelOrder",
+      "subject_id": "SO-1002",
+      "params": {},
+      "mode": "validate",
+      "status": "invalid",
+      "reason": "params 要是一个对象，键是参数名",
+      "next": "没有这个动作、这个对象或这笔办理，或者调用的写法不对。照 reason 改；编号是用户给的，请用户核对。",
+      "notices": [],
+      "param_errors": [],
+      "rules": [],
+      "missing": [],
+      "evidence": [],
+      "needs_confirmation": false,
+      "execution_id": "",
+      "receipt": null
+    },
+    "for_model": "{\"action\": \"order.CancelOrder\", \"subject_id\": \"SO-1002\", \"params\": {}, \"mode\": \"validate\", \"status\": \"invalid\", \"reason\": \"params 要是一个对象，键是参数名\", \"next\": \"没有这个动作、这个对象或这笔办理，或者调用的写法不对。照 reason 改；编号是用户给的，请用户核对。\", \"notices\": [], \"param_errors\": [], \"rules\": [], \"missing\": [], \"evidence\": [], \"needs_confirmation\": false, \"execution_id\": \"\", \"receipt\": null}",
+    "events": []
+  },
+  {
+    "name": "cancel-order-without-subject-id",
+    "tool": "ontology_execute",
+    "arguments": {
+      "mode": "validate",
+      "action": "order.CancelOrder"
+    },
+    "user_id": "U001",
+    "content": {
+      "action": "order.CancelOrder",
+      "subject_id": "",
+      "params": {},
+      "mode": "validate",
+      "status": "invalid",
+      "reason": "要填 subject_id：办的是哪一个对象",
+      "next": "没有这个动作、这个对象或这笔办理，或者调用的写法不对。照 reason 改；编号是用户给的，请用户核对。",
+      "notices": [],
+      "param_errors": [],
+      "rules": [],
+      "missing": [],
+      "evidence": [],
+      "needs_confirmation": false,
+      "execution_id": "",
+      "receipt": null
+    },
+    "for_model": "{\"action\": \"order.CancelOrder\", \"subject_id\": \"\", \"params\": {}, \"mode\": \"validate\", \"status\": \"invalid\", \"reason\": \"要填 subject_id：办的是哪一个对象\", \"next\": \"没有这个动作、这个对象或这笔办理，或者调用的写法不对。照 reason 改；编号是用户给的，请用户核对。\", \"notices\": [], \"param_errors\": [], \"rules\": [], \"missing\": [], \"evidence\": [], \"needs_confirmation\": false, \"execution_id\": \"\", \"receipt\": null}",
+    "events": []
+  },
+  {
+    "name": "action-not-in-catalog",
+    "tool": "ontology_execute",
+    "arguments": {
+      "mode": "validate",
+      "action": "order.RefundOrder",
+      "subject_id": "SO-1002"
+    },
+    "user_id": "U001",
+    "content": {
+      "action": "order.RefundOrder",
+      "subject_id": "SO-1002",
+      "params": {},
+      "mode": "validate",
+      "status": "invalid",
+      "reason": "目录里没有 order.RefundOrder。ID 分大小写，不确定时先用 ontology_discover 搜",
+      "next": "没有这个动作、这个对象或这笔办理，或者调用的写法不对。照 reason 改；编号是用户给的，请用户核对。",
+      "notices": [],
+      "param_errors": [],
+      "rules": [],
+      "missing": [],
+      "evidence": [],
+      "needs_confirmation": false,
+      "execution_id": "",
+      "receipt": null
+    },
+    "for_model": "{\"action\": \"order.RefundOrder\", \"subject_id\": \"SO-1002\", \"params\": {}, \"mode\": \"validate\", \"status\": \"invalid\", \"reason\": \"目录里没有 order.RefundOrder。ID 分大小写，不确定时先用 ontology_discover 搜\", \"next\": \"没有这个动作、这个对象或这笔办理，或者调用的写法不对。照 reason 改；编号是用户给的，请用户核对。\", \"notices\": [], \"param_errors\": [], \"rules\": [], \"missing\": [], \"evidence\": [], \"needs_confirmation\": false, \"execution_id\": \"\", \"receipt\": null}",
+    "events": []
+  },
+  {
+    "name": "action-empty",
+    "tool": "ontology_execute",
+    "arguments": {
+      "mode": "validate",
+      "subject_id": "SO-1002"
+    },
+    "user_id": "U001",
+    "content": {
+      "action": "",
+      "subject_id": "SO-1002",
+      "params": {},
+      "mode": "validate",
+      "status": "invalid",
+      "reason": "目录里没有 （没填 action）。ID 分大小写，不确定时先用 ontology_discover 搜",
+      "next": "没有这个动作、这个对象或这笔办理，或者调用的写法不对。照 reason 改；编号是用户给的，请用户核对。",
+      "notices": [],
+      "param_errors": [],
+      "rules": [],
+      "missing": [],
+      "evidence": [],
+      "needs_confirmation": false,
+      "execution_id": "",
+      "receipt": null
+    },
+    "for_model": "{\"action\": \"\", \"subject_id\": \"SO-1002\", \"params\": {}, \"mode\": \"validate\", \"status\": \"invalid\", \"reason\": \"目录里没有 （没填 action）。ID 分大小写，不确定时先用 ontology_discover 搜\", \"next\": \"没有这个动作、这个对象或这笔办理，或者调用的写法不对。照 reason 改；编号是用户给的，请用户核对。\", \"notices\": [], \"param_errors\": [], \"rules\": [], \"missing\": [], \"evidence\": [], \"needs_confirmation\": false, \"execution_id\": \"\", \"receipt\": null}",
+    "events": []
+  },
+  {
+    "name": "action-is-a-rule",
+    "tool": "ontology_execute",
+    "arguments": {
+      "mode": "validate",
+      "action": "order.no_parcel_shipped",
+      "subject_id": "SO-1002"
+    },
+    "user_id": "U001",
+    "content": {
+      "action": "order.no_parcel_shipped",
+      "subject_id": "SO-1002",
+      "params": {},
+      "mode": "validate",
+      "status": "invalid",
+      "reason": "order.no_parcel_shipped 是 rule，ontology_execute 只办动作",
+      "next": "没有这个动作、这个对象或这笔办理，或者调用的写法不对。照 reason 改；编号是用户给的，请用户核对。",
+      "notices": [],
+      "param_errors": [],
+      "rules": [],
+      "missing": [],
+      "evidence": [],
+      "needs_confirmation": false,
+      "execution_id": "",
+      "receipt": null
+    },
+    "for_model": "{\"action\": \"order.no_parcel_shipped\", \"subject_id\": \"SO-1002\", \"params\": {}, \"mode\": \"validate\", \"status\": \"invalid\", \"reason\": \"order.no_parcel_shipped 是 rule，ontology_execute 只办动作\", \"next\": \"没有这个动作、这个对象或这笔办理，或者调用的写法不对。照 reason 改；编号是用户给的，请用户核对。\", \"notices\": [], \"param_errors\": [], \"rules\": [], \"missing\": [], \"evidence\": [], \"needs_confirmation\": false, \"execution_id\": \"\", \"receipt\": null}",
+    "events": []
+  },
+  {
+    "name": "mode-not-known",
+    "tool": "ontology_execute",
+    "arguments": {
+      "mode": "refund",
+      "action": "order.CancelOrder",
+      "subject_id": "SO-1002"
+    },
+    "user_id": "U001",
+    "content": {
+      "action": "order.CancelOrder",
+      "subject_id": "SO-1002",
+      "params": {},
+      "mode": "refund",
+      "status": "invalid",
+      "reason": "mode 只能是 validate、submit、status、cancel",
+      "next": "没有这个动作、这个对象或这笔办理，或者调用的写法不对。照 reason 改；编号是用户给的，请用户核对。",
+      "notices": [],
+      "param_errors": [],
+      "rules": [],
+      "missing": [],
+      "evidence": [],
+      "needs_confirmation": false,
+      "execution_id": "",
+      "receipt": null
+    },
+    "for_model": "{\"action\": \"order.CancelOrder\", \"subject_id\": \"SO-1002\", \"params\": {}, \"mode\": \"refund\", \"status\": \"invalid\", \"reason\": \"mode 只能是 validate、submit、status、cancel\", \"next\": \"没有这个动作、这个对象或这笔办理，或者调用的写法不对。照 reason 改；编号是用户给的，请用户核对。\", \"notices\": [], \"param_errors\": [], \"rules\": [], \"missing\": [], \"evidence\": [], \"needs_confirmation\": false, \"execution_id\": \"\", \"receipt\": null}",
+    "events": []
+  },
+  {
+    "name": "cancel-parcels-passes",
+    "tool": "ontology_execute",
+    "arguments": {
+      "mode": "validate",
+      "action": "order.CancelParcels",
+      "subject_id": "SO-1005",
+      "params": {
+        "parcels": [
+          "PK-5005",
+          "PK-5006"
+        ]
+      }
+    },
+    "user_id": "U001",
+    "content": {
+      "action": "order.CancelParcels",
+      "subject_id": "SO-1005",
+      "params": {
+        "parcels": [
+          "PK-5005",
+          "PK-5006"
+        ],
+        "reason": ""
+      },
+      "mode": "validate",
+      "status": "valid",
+      "reason": "",
+      "next": "可以办。用 submit 提交，参数不变。提交后要用户在页面上确认。",
+      "notices": [],
+      "param_errors": [],
+      "rules": [
+        {
+          "rule_id": "order.parcel_not_shipped",
+          "subject_id": "PK-5005",
+          "status": "accept",
+          "reason": "",
+          "missing": []
+        },
+        {
+          "rule_id": "order.parcel_not_shipped",
+          "subject_id": "PK-5006",
+          "status": "accept",
+          "reason": "",
+          "missing": []
+        }
+      ],
+      "missing": [],
+      "evidence": [
+        {
+          "fact": "order",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "b257022fcdfa4fa6"
+        },
+        {
+          "fact": "parcel",
+          "source": "order.DemoParcelSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "1b92dddf0203f247"
+        }
+      ],
+      "needs_confirmation": true,
+      "execution_id": "",
+      "receipt": null
+    },
+    "for_model": "{\"action\": \"order.CancelParcels\", \"subject_id\": \"SO-1005\", \"params\": {\"parcels\": [\"PK-5005\", \"PK-5006\"], \"reason\": \"\"}, \"mode\": \"validate\", \"status\": \"valid\", \"reason\": \"\", \"next\": \"可以办。用 submit 提交，参数不变。提交后要用户在页面上确认。\", \"notices\": [], \"param_errors\": [], \"rules\": [{\"rule_id\": \"order.parcel_not_shipped\", \"subject_id\": \"PK-5005\", \"status\": \"accept\", \"reason\": \"\", \"missing\": []}, {\"rule_id\": \"order.parcel_not_shipped\", \"subject_id\": \"PK-5006\", \"status\": \"accept\", \"reason\": \"\", \"missing\": []}], \"missing\": [], \"evidence\": [{\"fact\": \"order\", \"source\": \"order.DemoOrderSource\", \"found\": true, \"reason\": \"\"}, {\"fact\": \"parcel\", \"source\": \"order.DemoParcelSource\", \"found\": true, \"reason\": \"\"}], \"needs_confirmation\": true, \"execution_id\": \"\", \"receipt\": null}",
+    "events": []
+  },
+  {
+    "name": "cancel-parcels-one-shipped",
+    "tool": "ontology_execute",
+    "arguments": {
+      "mode": "validate",
+      "action": "order.CancelParcels",
+      "subject_id": "SO-1005",
+      "params": {
+        "parcels": [
+          "PK-5004",
+          "PK-5005"
+        ]
+      }
+    },
+    "user_id": "U001",
+    "content": {
+      "action": "order.CancelParcels",
+      "subject_id": "SO-1005",
+      "params": {},
+      "mode": "validate",
+      "status": "rejected",
+      "reason": "包裹 PK-5004：已发货",
+      "next": "不能办。把 reason 告诉用户，不提交。",
+      "notices": [],
+      "param_errors": [],
+      "rules": [
+        {
+          "rule_id": "order.parcel_not_shipped",
+          "subject_id": "PK-5004",
+          "status": "reject",
+          "reason": "已发货",
+          "missing": []
+        },
+        {
+          "rule_id": "order.parcel_not_shipped",
+          "subject_id": "PK-5005",
+          "status": "accept",
+          "reason": "",
+          "missing": []
+        }
+      ],
+      "missing": [],
+      "evidence": [
+        {
+          "fact": "order",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "b257022fcdfa4fa6"
+        },
+        {
+          "fact": "parcel",
+          "source": "order.DemoParcelSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "a2ec08c62867b1d4"
+        }
+      ],
+      "needs_confirmation": false,
+      "execution_id": "",
+      "receipt": null
+    },
+    "for_model": "{\"action\": \"order.CancelParcels\", \"subject_id\": \"SO-1005\", \"params\": {}, \"mode\": \"validate\", \"status\": \"rejected\", \"reason\": \"包裹 PK-5004：已发货\", \"next\": \"不能办。把 reason 告诉用户，不提交。\", \"notices\": [], \"param_errors\": [], \"rules\": [{\"rule_id\": \"order.parcel_not_shipped\", \"subject_id\": \"PK-5004\", \"status\": \"reject\", \"reason\": \"已发货\", \"missing\": []}, {\"rule_id\": \"order.parcel_not_shipped\", \"subject_id\": \"PK-5005\", \"status\": \"accept\", \"reason\": \"\", \"missing\": []}], \"missing\": [], \"evidence\": [{\"fact\": \"order\", \"source\": \"order.DemoOrderSource\", \"found\": true, \"reason\": \"\"}, {\"fact\": \"parcel\", \"source\": \"order.DemoParcelSource\", \"found\": true, \"reason\": \"\"}], \"needs_confirmation\": false, \"execution_id\": \"\", \"receipt\": null}",
+    "events": []
+  },
+  {
+    "name": "cancel-parcels-of-another-order",
+    "tool": "ontology_execute",
+    "arguments": {
+      "mode": "validate",
+      "action": "order.CancelParcels",
+      "subject_id": "SO-1005",
+      "params": {
+        "parcels": [
+          "PK-5002",
+          "PK-5005"
+        ]
+      }
+    },
+    "user_id": "U001",
+    "content": {
+      "action": "order.CancelParcels",
+      "subject_id": "SO-1005",
+      "params": {},
+      "mode": "validate",
+      "status": "rejected",
+      "reason": "包裹 PK-5002 不是这笔订单的",
+      "next": "不能办。把 reason 告诉用户，不提交。",
+      "notices": [],
+      "param_errors": [],
+      "rules": [
+        {
+          "rule_id": "order.parcel_not_shipped",
+          "subject_id": "PK-5002",
+          "status": "accept",
+          "reason": "",
+          "missing": []
+        },
+        {
+          "rule_id": "order.parcel_not_shipped",
+          "subject_id": "PK-5005",
+          "status": "accept",
+          "reason": "",
+          "missing": []
+        }
+      ],
+      "missing": [],
+      "evidence": [
+        {
+          "fact": "order",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "b257022fcdfa4fa6"
+        },
+        {
+          "fact": "parcel",
+          "source": "order.DemoParcelSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "f7441861b3e2c232"
+        }
+      ],
+      "needs_confirmation": false,
+      "execution_id": "",
+      "receipt": null
+    },
+    "for_model": "{\"action\": \"order.CancelParcels\", \"subject_id\": \"SO-1005\", \"params\": {}, \"mode\": \"validate\", \"status\": \"rejected\", \"reason\": \"包裹 PK-5002 不是这笔订单的\", \"next\": \"不能办。把 reason 告诉用户，不提交。\", \"notices\": [], \"param_errors\": [], \"rules\": [{\"rule_id\": \"order.parcel_not_shipped\", \"subject_id\": \"PK-5002\", \"status\": \"accept\", \"reason\": \"\", \"missing\": []}, {\"rule_id\": \"order.parcel_not_shipped\", \"subject_id\": \"PK-5005\", \"status\": \"accept\", \"reason\": \"\", \"missing\": []}], \"missing\": [], \"evidence\": [{\"fact\": \"order\", \"source\": \"order.DemoOrderSource\", \"found\": true, \"reason\": \"\"}, {\"fact\": \"parcel\", \"source\": \"order.DemoParcelSource\", \"found\": true, \"reason\": \"\"}], \"needs_confirmation\": false, \"execution_id\": \"\", \"receipt\": null}",
+    "events": []
+  },
+  {
+    "name": "cancel-parcels-of-another-user",
+    "tool": "ontology_execute",
+    "arguments": {
+      "mode": "validate",
+      "action": "order.CancelParcels",
+      "subject_id": "SO-1005",
+      "params": {
+        "parcels": [
+          "PK-5003"
+        ]
+      }
+    },
+    "user_id": "U001",
+    "content": {
+      "action": "order.CancelParcels",
+      "subject_id": "SO-1005",
+      "params": {},
+      "mode": "validate",
+      "status": "forbidden",
+      "reason": "包裹 PK-5003：不能看别人的包裹",
+      "next": "当前用户不能办这个对象。把 reason 告诉用户，不提交，不换别的入口再试。",
+      "notices": [],
+      "param_errors": [],
+      "rules": [],
+      "missing": [],
+      "evidence": [],
+      "needs_confirmation": false,
+      "execution_id": "",
+      "receipt": null
+    },
+    "for_model": "{\"action\": \"order.CancelParcels\", \"subject_id\": \"SO-1005\", \"params\": {}, \"mode\": \"validate\", \"status\": \"forbidden\", \"reason\": \"包裹 PK-5003：不能看别人的包裹\", \"next\": \"当前用户不能办这个对象。把 reason 告诉用户，不提交，不换别的入口再试。\", \"notices\": [], \"param_errors\": [], \"rules\": [], \"missing\": [], \"evidence\": [], \"needs_confirmation\": false, \"execution_id\": \"\", \"receipt\": null}",
+    "events": []
+  },
+  {
+    "name": "cancel-parcels-parcel-not-found",
+    "tool": "ontology_execute",
+    "arguments": {
+      "mode": "validate",
+      "action": "order.CancelParcels",
+      "subject_id": "SO-1005",
+      "params": {
+        "parcels": [
+          "PK-9999"
+        ]
+      }
+    },
+    "user_id": "U001",
+    "content": {
+      "action": "order.CancelParcels",
+      "subject_id": "SO-1005",
+      "params": {},
+      "mode": "validate",
+      "status": "invalid",
+      "reason": "没有这个包裹：PK-9999",
+      "next": "没有这个动作、这个对象或这笔办理，或者调用的写法不对。照 reason 改；编号是用户给的，请用户核对。",
+      "notices": [],
+      "param_errors": [],
+      "rules": [],
+      "missing": [],
+      "evidence": [],
+      "needs_confirmation": false,
+      "execution_id": "",
+      "receipt": null
+    },
+    "for_model": "{\"action\": \"order.CancelParcels\", \"subject_id\": \"SO-1005\", \"params\": {}, \"mode\": \"validate\", \"status\": \"invalid\", \"reason\": \"没有这个包裹：PK-9999\", \"next\": \"没有这个动作、这个对象或这笔办理，或者调用的写法不对。照 reason 改；编号是用户给的，请用户核对。\", \"notices\": [], \"param_errors\": [], \"rules\": [], \"missing\": [], \"evidence\": [], \"needs_confirmation\": false, \"execution_id\": \"\", \"receipt\": null}",
+    "events": []
+  },
+  {
+    "name": "cancel-parcels-missing",
+    "tool": "ontology_execute",
+    "arguments": {
+      "mode": "validate",
+      "action": "order.CancelParcels",
+      "subject_id": "SO-1005"
+    },
+    "user_id": "U001",
+    "content": {
+      "action": "order.CancelParcels",
+      "subject_id": "SO-1005",
+      "params": {},
+      "mode": "validate",
+      "status": "missing_input",
+      "reason": "还缺参数：parcels",
+      "next": "向用户要 reason 里缺的参数，不替用户填。",
+      "notices": [],
+      "param_errors": [
+        {
+          "name": "parcels",
+          "message": "还没给"
+        }
+      ],
+      "rules": [],
+      "missing": [
+        "parcels"
+      ],
+      "evidence": [],
+      "needs_confirmation": false,
+      "execution_id": "",
+      "receipt": null
+    },
+    "for_model": "{\"action\": \"order.CancelParcels\", \"subject_id\": \"SO-1005\", \"params\": {}, \"mode\": \"validate\", \"status\": \"missing_input\", \"reason\": \"还缺参数：parcels\", \"next\": \"向用户要 reason 里缺的参数，不替用户填。\", \"notices\": [], \"param_errors\": [{\"name\": \"parcels\", \"message\": \"还没给\"}], \"rules\": [], \"missing\": [\"parcels\"], \"evidence\": [], \"needs_confirmation\": false, \"execution_id\": \"\", \"receipt\": null}",
+    "events": []
+  },
+  {
+    "name": "cancel-parcels-empty",
+    "tool": "ontology_execute",
+    "arguments": {
+      "mode": "validate",
+      "action": "order.CancelParcels",
+      "subject_id": "SO-1005",
+      "params": {
+        "parcels": []
+      }
+    },
+    "user_id": "U001",
+    "content": {
+      "action": "order.CancelParcels",
+      "subject_id": "SO-1005",
+      "params": {},
+      "mode": "validate",
+      "status": "invalid",
+      "reason": "params 不合法：parcels 至少 1 项",
+      "next": "params 不合法。照 reason 改好 params 再调一次，不用问用户。",
+      "notices": [],
+      "param_errors": [
+        {
+          "name": "parcels",
+          "message": "至少 1 项"
+        }
+      ],
+      "rules": [],
+      "missing": [],
+      "evidence": [],
+      "needs_confirmation": false,
+      "execution_id": "",
+      "receipt": null
+    },
+    "for_model": "{\"action\": \"order.CancelParcels\", \"subject_id\": \"SO-1005\", \"params\": {}, \"mode\": \"validate\", \"status\": \"invalid\", \"reason\": \"params 不合法：parcels 至少 1 项\", \"next\": \"params 不合法。照 reason 改好 params 再调一次，不用问用户。\", \"notices\": [], \"param_errors\": [{\"name\": \"parcels\", \"message\": \"至少 1 项\"}], \"rules\": [], \"missing\": [], \"evidence\": [], \"needs_confirmation\": false, \"execution_id\": \"\", \"receipt\": null}",
+    "events": []
+  },
+  {
+    "name": "cancel-parcels-not-a-list",
+    "tool": "ontology_execute",
+    "arguments": {
+      "mode": "validate",
+      "action": "order.CancelParcels",
+      "subject_id": "SO-1005",
+      "params": {
+        "parcels": "PK-5005"
+      }
+    },
+    "user_id": "U001",
+    "content": {
+      "action": "order.CancelParcels",
+      "subject_id": "SO-1005",
+      "params": {},
+      "mode": "validate",
+      "status": "invalid",
+      "reason": "params 不合法：parcels 要填列表，每项是包裹号",
+      "next": "params 不合法。照 reason 改好 params 再调一次，不用问用户。",
+      "notices": [],
+      "param_errors": [
+        {
+          "name": "parcels",
+          "message": "要填列表，每项是包裹号"
+        }
+      ],
+      "rules": [],
+      "missing": [],
+      "evidence": [],
+      "needs_confirmation": false,
+      "execution_id": "",
+      "receipt": null
+    },
+    "for_model": "{\"action\": \"order.CancelParcels\", \"subject_id\": \"SO-1005\", \"params\": {}, \"mode\": \"validate\", \"status\": \"invalid\", \"reason\": \"params 不合法：parcels 要填列表，每项是包裹号\", \"next\": \"params 不合法。照 reason 改好 params 再调一次，不用问用户。\", \"notices\": [], \"param_errors\": [{\"name\": \"parcels\", \"message\": \"要填列表，每项是包裹号\"}], \"rules\": [], \"missing\": [], \"evidence\": [], \"needs_confirmation\": false, \"execution_id\": \"\", \"receipt\": null}",
+    "events": []
+  },
+  {
+    "name": "cancel-parcels-given-objects",
+    "tool": "ontology_execute",
+    "arguments": {
+      "mode": "validate",
+      "action": "order.CancelParcels",
+      "subject_id": "SO-1005",
+      "params": {
+        "parcels": [
+          {
+            "id": "PK-5005"
+          }
+        ]
+      }
+    },
+    "user_id": "U001",
+    "content": {
+      "action": "order.CancelParcels",
+      "subject_id": "SO-1005",
+      "params": {},
+      "mode": "validate",
+      "status": "invalid",
+      "reason": "params 不合法：parcels.0 要填包裹号",
+      "next": "params 不合法。照 reason 改好 params 再调一次，不用问用户。",
+      "notices": [],
+      "param_errors": [
+        {
+          "name": "parcels.0",
+          "message": "要填包裹号"
+        }
+      ],
+      "rules": [],
+      "missing": [],
+      "evidence": [],
+      "needs_confirmation": false,
+      "execution_id": "",
+      "receipt": null
+    },
+    "for_model": "{\"action\": \"order.CancelParcels\", \"subject_id\": \"SO-1005\", \"params\": {}, \"mode\": \"validate\", \"status\": \"invalid\", \"reason\": \"params 不合法：parcels.0 要填包裹号\", \"next\": \"params 不合法。照 reason 改好 params 再调一次，不用问用户。\", \"notices\": [], \"param_errors\": [{\"name\": \"parcels.0\", \"message\": \"要填包裹号\"}], \"rules\": [], \"missing\": [], \"evidence\": [], \"needs_confirmation\": false, \"execution_id\": \"\", \"receipt\": null}",
+    "events": []
+  }
+]

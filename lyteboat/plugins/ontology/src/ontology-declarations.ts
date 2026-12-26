@@ -198,12 +198,17 @@ export interface OntologyActionDeclaration {
   readonly submit: (actionFields: unknown, factValues: Readonly<Record<string, unknown>>) => Promise<OntologyReceipt>
 }
 
-/** What `ontologyProvider` records. `methodsTakingActor`: the fetchers the engine passes the current user to. */
+/**
+ * What `ontologyProvider` records. `fetcherNames`: the methods the class
+ * itself declares (`get`, `find`, `link_<name>`, and whatever else it has).
+ * `methodsTakingActor`: the fetchers the engine passes the current user to.
+ */
 export interface OntologyProviderDeclaration {
   readonly kind: 'provider'
   readonly serves: OntologyObjectType
   readonly label: string
   readonly description: string
+  readonly fetcherNames: ReadonlySet<string>
   readonly methodsTakingActor: ReadonlySet<string>
 }
 
@@ -421,6 +426,18 @@ export type OntologyDataProvider<Fields extends OntologyObjectFields, Links exte
   readonly [LinkName in keyof Links & string as `link_${LinkName}`]: (subjects: readonly Fields[], actor?: OntologyActor) => Promise<Readonly<Record<string, OntologyFactValue<Links[LinkName]> | null>>>
 }
 
+/** The methods a class declares, its base classes' included. */
+function methodNamesOf(declaredClass: new () => object): Set<string> {
+  const methodNames = new Set<string>()
+  // A class's `prototype` is an object by the language; the construct signature alone does not say so.
+  for (let prototype: unknown = (declaredClass as unknown as { prototype: object }).prototype; typeof prototype === 'object' && prototype !== null && prototype !== Object.prototype; prototype = Object.getPrototypeOf(prototype)) {
+    for (const methodName of Object.getOwnPropertyNames(prototype)) {
+      if (methodName !== 'constructor') methodNames.add(methodName)
+    }
+  }
+  return methodNames
+}
+
 /** The fetcher names of a provider: `get`, `find`, and `link_<name>`. */
 export const ONTOLOGY_OBJECT_FETCHER_NAME = 'get'
 export const ONTOLOGY_OBJECT_FINDER_NAME = 'find'
@@ -444,6 +461,7 @@ export function ontologyProvider<Fields extends OntologyObjectFields, Links exte
     serves: provider.serves as unknown as OntologyObjectType,
     label: provider.label ?? '',
     description: provider.description,
+    fetcherNames: methodNamesOf(providerClass),
     methodsTakingActor: new Set(provider.actorMethods ?? []),
   })
 }
@@ -537,5 +555,10 @@ export function ontologyRef<Fields extends OntologyObjectFields>(objectType: Ont
  * @returns the object type {@link ontologyRef} was called with, or `undefined` for any other schema.
  */
 export function ontologyReferencedObjectType(fieldSchema: z.ZodType): OntologyObjectType | undefined {
-  return referencedObjectTypes.get(fieldSchema)
+  // `.describe()` and `.meta()` return a clone whose parent is the schema they were called on: a described reference is still a reference.
+  for (let schema: z.core.$ZodType | undefined = fieldSchema; schema !== undefined; schema = schema._zod.parent) {
+    const objectType = referencedObjectTypes.get(schema)
+    if (objectType !== undefined) return objectType
+  }
+  return undefined
 }

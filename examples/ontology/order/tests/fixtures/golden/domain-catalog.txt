@@ -1,0 +1,17 @@
+【订单 order】虚构网店的订单领域：订单、包裹、能不能取消、取消订单。
+对象 order.Buyer 买家（别名：我）：正在对话的买家，他的全部订单从这里列。subject_id 填「me」，就是正在对话的用户，不问用户要编号
+  关系 orders → 订单（多个）
+  规则 order.buyer_is_actor 只能看自己的订单列表：买家要和登录用户是同一个人。（读和办之前自动判）
+对象 order.Order 订单（别名：单子）：网店里的一笔订单。subject_id 填订单号（不知道编号时可以用 find 按名称找）
+  关系 parcels → 包裹（多个）
+  动作 order.CancelOrder 取消订单（别名：撤单、退单）：取消一笔还没有包裹发货的订单。输入：reason（取消原因，可选）（提交前要用户确认）
+  动作 order.CancelParcels 取消包裹（别名：退掉包裹）：取消订单里还没发货的几个包裹，要取消的一次填全；有一个已发货就一个都不取消。输入：parcels（要取消的包裹，填包裹号，多个）、reason（取消原因，可选）（提交前要用户确认）
+  规则 order.order_owned_by_actor 只能看和办自己的订单：订单的买家要和登录用户对得上。（读和办之前自动判）
+  规则 order.order_still_open 订单还没结束：已经签收或者已经取消的订单不能再取消。
+  规则 order.no_parcel_shipped 没有已发货的包裹：订单只要有一个包裹已经发货，就不能直接取消。
+  计算 order.order_total 订单金额：订单金额等于数量乘单价。
+  计算 order.shipping_fee 运费：订单金额达到包邮门槛免运费，否则收 8 元。
+对象 order.Parcel 包裹（别名：快递）：订单拆出来的一个包裹。subject_id 填包裹号
+  关系 order → 订单
+  规则 order.parcel_order_owned_by_actor 只能看和办自己订单的包裹：包裹所在订单的买家要和登录用户对得上。（读和办之前自动判）
+  规则 order.parcel_not_shipped 包裹还没发货：已经发货的包裹不能取消。
