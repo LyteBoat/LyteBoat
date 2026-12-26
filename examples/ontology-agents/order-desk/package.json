@@ -20,5 +20,16 @@
   ],
   "dependencies": {
     "@lyteboat/agent-definition": "workspace:*"
+  },
+  "peerDependencies": {
+    "@lyteboat/ontology": "workspace:*"
+  },
+  "devDependencies": {
+    "@lyteboat/base": "workspace:*",
+    "@lyteboat/datasource-sql": "workspace:*",
+    "@lyteboat/ontology": "workspace:*",
+    "@lyteboat/ontology-store": "workspace:*",
+    "@lyteboat/serve": "workspace:*",
+    "@lyteboat/testkit": "workspace:*"
   }
 }

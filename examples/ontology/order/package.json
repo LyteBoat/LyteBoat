@@ -18,5 +18,17 @@
   "dependencies": {
     "@lyteboat/ontology": "workspace:*",
     "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@lyteboat/contracts": "workspace:*",
+    "@lyteboat/datasource-sql": "workspace:*",
+    "@lyteboat/distro": "workspace:*",
+    "@lyteboat/ontology-store": "workspace:*",
+    "@lyteboat/request-context": "workspace:*",
+    "@lyteboat/testkit": "workspace:*",
+    "@lyteboat/tool-policy": "workspace:*",
+    "@deepseek-ai/cordis": "catalog:cordis",
+    "@deepseek-ai/dsh-agent": "workspace:*",
+    "@deepseek-ai/dsh-session": "workspace:*"
   }
 }

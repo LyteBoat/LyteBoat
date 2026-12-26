@@ -1419,6 +1419,25 @@ importers:
       '@lyteboat/agent-definition':
         specifier: workspace:*
         version: link:../../../lyteboat/plugins/agent-definition
+    devDependencies:
+      '@lyteboat/base':
+        specifier: workspace:*
+        version: link:../../../lyteboat/bundles/base
+      '@lyteboat/datasource-sql':
+        specifier: workspace:*
+        version: link:../../../lyteboat/plugins/datasource-sql
+      '@lyteboat/ontology':
+        specifier: workspace:*
+        version: link:../../../lyteboat/plugins/ontology
+      '@lyteboat/ontology-store':
+        specifier: workspace:*
+        version: link:../../../lyteboat/plugins/ontology-store
+      '@lyteboat/serve':
+        specifier: workspace:*
+        version: link:../../../lyteboat/bundles/serve
+      '@lyteboat/testkit':
+        specifier: workspace:*
+        version: link:../../../lyteboat/test-support/testkit
 
   examples/ontology/order:
     dependencies:
@@ -1428,6 +1447,37 @@ importers:
       zod:
         specifier: 'catalog:'
         version: 4.6.6
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: catalog:cordis
+        version: 4.2.1(@deepseek-ai/cordis-plugin-include@1.2.1)(@deepseek-ai/cordis-plugin-loader@1.2.1)
+      '@deepseek-ai/dsh-agent':
+        specifier: workspace:*
+        version: link:../../../dsh/core/agent
+      '@deepseek-ai/dsh-session':
+        specifier: workspace:*
+        version: link:../../../dsh/core/session
+      '@lyteboat/contracts':
+        specifier: workspace:*
+        version: link:../../../lyteboat/core/contracts
+      '@lyteboat/datasource-sql':
+        specifier: workspace:*
+        version: link:../../../lyteboat/plugins/datasource-sql
+      '@lyteboat/distro':
+        specifier: workspace:*
+        version: link:../../../lyteboat/plugins/distro
+      '@lyteboat/ontology-store':
+        specifier: workspace:*
+        version: link:../../../lyteboat/plugins/ontology-store
+      '@lyteboat/request-context':
+        specifier: workspace:*
+        version: link:../../../lyteboat/plugins/request-context
+      '@lyteboat/testkit':
+        specifier: workspace:*
+        version: link:../../../lyteboat/test-support/testkit
+      '@lyteboat/tool-policy':
+        specifier: workspace:*
+        version: link:../../../lyteboat/plugins/tool-policy
 
   lyteboat/apps/cli:
     dependencies:
