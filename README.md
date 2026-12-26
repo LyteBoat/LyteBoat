@@ -238,6 +238,7 @@ configDependencies:
 | [开发业务 agent](docs/03-agent-development.md) | 业务 agent 开发指南：从零写一个 agent 的目录、组合、技能、工具、策略、卡片、准入、测试与运行 |
 | [参考实现对齐分析](docs/04-reference-alignment.md) | 与参考实现的对齐分析和后续计划：参考实现的哪些能力要引入，怎样在保留 dsh 能力的前提下落到轻舟上 |
 | [Studio 界面规范](docs/05-studio-design.md) | Studio 页面的颜色、字样、间距、组件、抽屉和弹窗、文案，以及怎样同步 lyteboat-nano 的样式 |
+| [本体](docs/06-ontology.md) | 本体领域和用本体的 agent 怎么写：声明写法、检查码、三个工具、一笔办理从核对到回执的流程、服务和配置，以及和 lyteboat-nano 的差别 |
 | [兼容性承诺](dsh-compat/COMPAT.md)、[闸门总表](dsh-compat/README.md) | 轻舟对 dsh 插件的承诺，以及证明它的 G1–G6 |
 | [CLAUDE.md](CLAUDE.md) | 在本仓库工作的约定：分层、提交、测试、写作；只管一部分代码的细则在 [`.claude/rules/`](.claude/rules)，打开对应文件时加载；上游同步流程是 [`dsh-sync`](.claude/skills/dsh-sync/SKILL.md) skill |
 | [CHANGELOG](CHANGELOG.md) | 轻舟提供的全部能力；轻舟没有发过版 |
@@ -295,7 +296,7 @@ dsh.upstream.json     所跟踪的 dsh 版本
 | `lyteboat/plugins/flywheel-store` | `@lyteboat/flywheel-store` | 飞轮的表、迁移和表上的全部查询，分三个服务：评分记录（`flywheelStore`）、agent 的打分状态和 token 预算（`./agents`）、任务队列（`./jobs`）；只有常驻的打分进程和 `score --save` 建表、迁移 |
 | `lyteboat/plugins/flywheel-judge` | `@lyteboat/flywheel-judge` | 飞轮的 judge：把一轮对话连同 agent 的能力目录和 `diagnosis.yml` 交给模型，按评分标准判定，校验模型的输出，算出各维度的分数和结论；不读数据库，模型调用不写会话日志 |
 | `lyteboat/plugins/flywheel-worker` | `@lyteboat/flywheel-worker` | 飞轮的 worker：从轮次指标里发现新结束的轮次并排队，在每个 agent 的每日和每分钟 token 预算内领任务、调 judge、存结果，按保留期清理；`scoreTurn` 在队列之外现评一轮 |
-| `lyteboat/plugins/ontology` | `@lyteboat/ontology` | 本体引擎（建设中，目前只有声明函数、登记表和图的数据结构）：领域用代码声明对象、关系、规则、计算、动作、数据源、网关和业务字典，`ontology` 服务把它们编译成一张内存图并检查；取数、判规则、等用户确认、提交都由引擎做，不调用模型 |
+| `lyteboat/plugins/ontology` | `@lyteboat/ontology` | 本体引擎：领域用代码声明对象、关系、规则、计算、动作、数据源、业务接口和业务字典，`ontology` 服务启动时把本体根目录下的领域编译成一张内存图并检查（E000 到 E011、W101 到 W105），有错误就拒绝启动；图上可以按业务词检索、查一处改动影响哪些定义；声明了领域的 agent 得到系统提示词里的一节目录和三个工具 `ontology_discover`、`ontology_query`、`ontology_execute`；取数、判规则、等用户确认、提交、记回执和运行记录都由引擎做，不调用模型。写法见[本体](docs/06-ontology.md) |
 | `lyteboat/plugins/ontology-store` | `@lyteboat/ontology-store` | 本体的表、迁移和表上的全部查询，存在 `@lyteboat/datasource-sql` 的库里：办理台账（`ontologyStore`，每次提交一行，请求键唯一，状态只能从指定的旧状态改走）和运行记录（`./runs`，每次引擎调用一行，读的时候并成一笔笔办理来计数和列最近几笔） |
 | `lyteboat/core/contracts` | `@lyteboat/contracts` | 轻舟在 dsh 接缝上的声明：工具与技能元数据、内核的 `lyteboat/*` 事件（再导出）、日志节点、投影键、提示词顺序、`LyteboatDistro`，以及所声明 JSON 类型的 zod schema；`./studio` 是 Studio API 的请求与回答类型，`./cli` 是 `lyteboat inspect --result json` 输出的类型与 schema、`lyteboat flywheel status --result json` 输出的类型，以及模式 runner 的 id 表，`./flywheel` 是飞轮的评分标准常量和各包共用的类型与 schema |
 | `examples/agents/finance` | `@lyteboat/agent-finance` | 金融智能体：刻意做到最小的示例业务 agent，只用公开理财常识。资产总览、按「100 减年龄」的配置诊断（两张卡）、三个概念的投资者教育，三个路由技能；每轮第一步先准入（未授权出门槛卡、范围外拒识、投教与寒暄放行），客户由请求上下文指明 |
