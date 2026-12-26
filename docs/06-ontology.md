@@ -2,11 +2,11 @@
 
 > **读者**：要在 lyteboat 上写本体领域的人，和要让 agent 用本体的人。
 >
-> **范围**：本文写领域怎么声明、引擎检查什么、agent 拿到的三个工具、一件事从核对到回执怎么走，以及服务的配置。agent 本身怎么写见 [03-agent-development.md](03-agent-development.md)，术语见 [01 §7.3](01-architecture.md#73-术语表)。
+> **范围**：本文写领域怎么声明、引擎检查什么、agent 拿到的三个工具、一件事从核对到回执怎么走、服务的配置，以及命令行。agent 本身怎么写见 [03-agent-development.md](03-agent-development.md)，术语见 [01 §7.3](01-architecture.md#73-术语表)。
 >
-> **来源**：引擎从 lyteboat-nano 移植，逻辑和给模型的文字相同，声明的写法换成了 TypeScript。两边的差别集中写在[第 9 节](#9-和-lyteboat-nano-不同的地方)。
+> **来源**：引擎从 lyteboat-nano 移植，逻辑和给模型的文字相同，声明的写法换成了 TypeScript。两边的差别集中写在[第 10 节](#10-和-lyteboat-nano-不同的地方)。
 
-本体是一套用代码声明业务的引擎。领域把对象、关系、规则、计算和动作写成声明，引擎在启动时编译并检查它们。agent 在声明里写上领域名，就得到系统提示词里的一节业务目录和三个固定工具。取数、判规则、等用户确认、提交、记回执都由引擎做，不调用模型。宿主在组合里加一行 `@lyteboat/ontology` 并配上本体根目录，本体就启用了。
+本体是一套用代码声明业务的引擎。领域把对象、关系、规则、计算和动作写成声明，引擎在启动时编译并检查它们。agent 在声明里写上领域名，就得到系统提示词里的一节业务目录和三个固定工具。取数、判规则、等用户确认、提交、记回执都由引擎做，不调用模型。宿主在组合里加一行 `@lyteboat/ontology` 并配上本体根目录，本体就启用了。`lyteboat serve` 这些模式的组合里已经有这一行，启动时用 `--ontology <目录>` 给出本体根目录即可（[第 9 节](#9-命令行)）。
 
 仓库里的示例是订单领域 `examples/ontology/order` 和用它的订单助手 `examples/ontology-agents/order-desk`。本文的代码片段都取自订单领域。
 
@@ -472,7 +472,7 @@ export default lyteboatAgentDef({
 | `ontology.domains`（必填） | 领域名的数组，至少一个 | agent 用哪些领域。目录只列这些领域，工具只看得到它们 |
 | `ontology.presenter` | `host => presenter` | 在工具结果上加卡片、换摘要、写状态 |
 
-**挂载失败的情况。** 声明了领域而宿主没有加载本体，写了本体里没有的领域名，或者 `domains` 是空数组，agent 都挂载失败。
+**挂载失败的情况。** 声明了领域而宿主没有加载本体，写了本体里没有的领域名，或者 `domains` 是空数组，agent 都挂载失败。命令行启动时没给 `--ontology`，宿主就没有加载本体。
 
 **当前用户。** 当前用户是会话的 owner，也就是 `/chat` 请求的 `user_id`。请求的 `context` 进 `actor.context`，规则、提交函数和数据源从 `ontologyActor` 读它，引擎自己不解释它。没有请求指明 owner 时，引擎不知道当前用户是谁：要用 `ontologyActor` 的规则结论是 `unknown`，`submit` 也回 `unknown`。
 
@@ -501,7 +501,11 @@ const floor = host.ontology.readBusinessDictionaryValue('order.FREE_SHIPPING_FLO
 
 这两个入口看得到内部节点，守卫规则照样判。agent 没有声明 `ontology` 时调用它们会抛错。
 
-**示例放在哪。** 订单助手在 `examples/ontology-agents/order-desk`，不和 `examples/agents` 放在一起。它要和本体根一起起，宿主没有加载本体时它挂不上。
+**示例放在哪。** 订单助手在 `examples/ontology-agents/order-desk`，不和 `examples/agents` 放在一起。它要和本体根一起起，宿主没有加载本体时它挂不上：
+
+```sh
+lyteboat serve --agents ./examples/ontology-agents --ontology ./examples/ontology
+```
 
 ## 8. 服务和配置
 
@@ -528,6 +532,7 @@ const floor = host.ontology.readBusinessDictionaryValue('order.FREE_SHIPPING_FLO
 ```yaml
 - id: ontology
   name: '@lyteboat/ontology'
+  inject: [ontologyStore, ontologyStoreRuns]
   config:
     root: ./examples/ontology
 
@@ -543,9 +548,60 @@ const floor = host.ontology.readBusinessDictionaryValue('order.FREE_SHIPPING_FLO
 
 `root` 写相对路径时，按进程的工作目录解析。
 
+`ontology` 这一行的 `inject` 要列上 `ontologyStore` 和 `ontologyStoreRuns`，让台账和运行记录先于它就绪。agent 在声明领域时取这两个服务，先挂上的 agent 取不到，每次 `submit` 都回 `disabled`。不要台账的组合去掉 `ontology-store`、`ontology-store-runs` 两行和这个 `inject`。
+
+各模式的 bundle 已经写好这几行，`root` 取自 `--ontology`。`serve` 和 `studio` 带台账和运行记录。`eval`、`inspect`、`flywheel` 和 `lyteboat ontology` 不带，动作只能核对。
+
 **Studio。** 顶栏的「山海图」页画出本体的定义和它们之间的关系，数据来自 `GET /api/studio/ontology/page`，任何登录角色都能看。「运行」页签在连线上标出办理和查询的次数，数据来自运行记录；没挂运行记录时接口回 `recording: false`。「校验」页签列出检查的发现。agent 的回答留下等确认的办理时，对话栏在回答下面出确认条，editor 以登录账号的身份确认或取消。Studio 没有加载本体时，这个接口回一份空的图。
 
-## 9. 和 lyteboat-nano 不同的地方
+## 9. 命令行
+
+`--ontology <目录>` 把本体根目录交给宿主，`lyteboat ontology` 不挂 agent 就能检查和查询本体。
+
+**各模式的 `--ontology`。** `serve`、`eval`、`release`、`inspect`、`studio`、`flywheel` 都接受 `--ontology <目录>`。不给就不加载本体，声明了领域的 agent 挂不上。给了但不是目录，算用法错误。
+
+| 模式 | 台账和运行记录 | 不给 `--ontology` 时，声明了领域的 agent |
+|---|---|---|
+| `serve` | 带 | 挂不上，serve 不启动并说明原因 |
+| `studio` | 带 | 报告为挂载失败 |
+| `eval`、`release` | 不带，`submit` 回 `disabled` | 挂不上，不启动并说明原因 |
+| `inspect` | 不带 | 挂不上，退出 1 并说明原因 |
+| `flywheel` | 不带 | 报告为挂载失败 |
+
+用示例起服务、看订单助手由什么组成：
+
+```sh
+lyteboat serve --agents ./examples/ontology-agents --ontology ./examples/ontology
+lyteboat inspect --agents ./examples/ontology-agents --ontology ./examples/ontology --agent order-desk
+```
+
+**`lyteboat ontology`。** 它编译 `--ontology` 目录下的各领域，再按子命令检查或查询。它只读源码，不挂 agent，不开数据库，不调模型。检查出错误时它照常启动，好把错误打印出来。
+
+| 子命令 | 做什么 | 退出 1 的情况 |
+|---|---|---|
+| `check` | 列出检查的错误和警告 | 有错误 |
+| `build` | 打印版本号、节点数和边数、每个领域各种节点的个数，再报告检查结果 | 有错误 |
+| `search <说法>` | 按中文名、别名、ID 或业务用词找节点 | 没找到 |
+| `impact <节点 ID>` | 列出改一个节点会牵连的动作、规则和测试，每条写明第几层、经过谁、在哪个文件哪一行 | 没有这个节点 |
+
+| 选项 | 作用 |
+|---|---|
+| `--ontology <目录>` | 本体根目录，默认 `./ontology`。其下每个带 `src/index.ts` 的子目录是一个领域 |
+| `--result <格式>` | `text`（默认）一行一条，制表符分隔，带表头；`json` 是一个 JSON 对象 |
+| `-n, --limit <个数>` | 只用于 `search`：最多列出几条。不给时用 `searchLimit` |
+
+`--ontology` 不是目录、目录下没有领域，或者参数不对，退出 2。
+
+```sh
+lyteboat ontology check --ontology ./examples/ontology
+lyteboat ontology build --ontology ./examples/ontology
+lyteboat ontology search 取消订单 --ontology ./examples/ontology
+lyteboat ontology impact order.no_parcel_shipped --ontology ./examples/ontology
+```
+
+实现在 `lyteboat/bundles/ontology-cli/`，各模式的 `--ontology` 在各 bundle 的 `src/startup.ts` 和 `cordis.patch.yml` 里。
+
+## 10. 和 lyteboat-nano 不同的地方
 
 逻辑照 lyteboat-nano，能声明的东西一样多。目录、用法、工具描述和 `next` 的中文文字和 lyteboat-nano 逐字相同，由 `examples/ontology/order/tests/fixtures/golden/` 的金样比对。金样是 lyteboat-nano 的 Python 引擎对同一个订单领域的回答。
 

@@ -257,7 +257,7 @@ configDependencies:
 | [开发业务 agent](docs/03-agent-development.md) | 业务 agent 开发指南：从零写一个 agent 的目录、组合、技能、工具、策略、卡片、准入、测试与运行 |
 | [参考实现对齐分析](docs/04-reference-alignment.md) | 与参考实现的对齐分析和后续计划：参考实现的哪些能力要引入，怎样在保留 dsh 能力的前提下落到轻舟上 |
 | [Studio 界面规范](docs/05-studio-design.md) | Studio 页面的颜色、字样、间距、组件、抽屉和弹窗、文案，以及怎样同步 lyteboat-nano 的样式 |
-| [本体](docs/06-ontology.md) | 本体领域和用本体的 agent 怎么写：声明写法、检查码、三个工具、一笔办理从核对到回执的流程、服务和配置，以及和 lyteboat-nano 的差别 |
+| [本体](docs/06-ontology.md) | 本体领域和用本体的 agent 怎么写：声明写法、检查码、三个工具、一笔办理从核对到回执的流程、服务和配置、命令行，以及和 lyteboat-nano 的差别 |
 | [兼容性承诺](dsh-compat/COMPAT.md)、[闸门总表](dsh-compat/README.md) | 轻舟对 dsh 插件的承诺，以及证明它的 G1–G6 |
 | [CLAUDE.md](CLAUDE.md) | 在本仓库工作的约定：分层、提交、测试、写作；只管一部分代码的细则在 [`.claude/rules/`](.claude/rules)，打开对应文件时加载；上游同步流程是 [`dsh-sync`](.claude/skills/dsh-sync/SKILL.md) skill |
 | [CHANGELOG](CHANGELOG.md) | 轻舟提供的全部能力；轻舟没有发过版 |
@@ -266,7 +266,7 @@ configDependencies:
 
 ```
 dsh/                  内核：dsh/kernel.json 列出的 17 个 dsh 包，沿用 @deepseek-ai/* 包名
-lyteboat/             轻舟自己的 32 个包，每层一个目录
+lyteboat/             轻舟自己的 35 个包，每层一个目录
   apps/               进程：lyteboat 启动器
   bundles/            组合：每个业务 profile 都带的业务底座 base，serve、eval、studio、inspect、flywheel、ontology-cli 各自的 bundle
   plugins/            能力插件
@@ -310,7 +310,7 @@ dsh.upstream.json     所跟踪的 dsh 版本
 | `lyteboat/plugins/chat-api` | `@lyteboat/chat-api` | `/chat`：业务调用方的入口。消息经 dsh 的 session-controller 进会话，请求（owner、trace id、上下文）记在人类消息上，请求带的外部历史先排进会话；回答是一个 JSON 或 enterprise 事件流，卡片放在正文标记处；共享密钥鉴权、会话归属、重复 `message_id` 检查、断连取消；agent 行可以登记帧装饰器给帧加字段；`routes: false` 时不开路由，只给 Studio 的对话栏答题；旁边还有本体办理的三条路由 `/ontology/executions/:id`（查状态）、`…/confirm`、`…/cancel`，页面替用户确认或取消一笔待确认的办理，不经过模型 |
 | `lyteboat/plugins/eval-runner` | `@lyteboat/eval-runner` | 评测：读用例（YAML，严格校验），每个用例一个新会话、逐轮经 session-controller 提交，从会话日志读出每轮的表现并检查；real 模式录下会话，replay 模式不调模型、按录音回放；写出运行结果与报告，比较两次运行；`./records` 给 Studio 读磁盘上的运行与用例文件 |
 | `lyteboat/plugins/studio-auth` | `@lyteboat/studio-auth` | Studio 的登录：运维用命令建的账户（scrypt 口令）、admin/editor/viewer 角色授予（不能改自己的角色，至少留一个 admin）、签名令牌、网关模式（共享密钥头加用户 id 头）、登录限流（同一用户名与来源连续 5 次失败，锁 30 秒）；`./accounts` 给账户命令用 |
-| `lyteboat/plugins/studio-web` | `@lyteboat/studio-web` | Studio 的页面：按 lyteboat-nano 的界面重做的 React 单页应用（`src/client`，数据从 `/api/studio` 取），顶栏有「概览」「轻舟」「评测」「山海图」四项。「概览」画出全部 agent 在所选日子里的轮次和技能，「轻舟」下每个 agent 有概览、技能、工具、会话，「评测」有数据集、用例、运行和对比，「山海图」画出本体的定义和它们的关系，「运行」页签在连线上标出办理和查询的次数；系统信息和用户角色在右侧抽屉里；深色和浅色两套主题，默认深色，规则见 [Studio 界面规范](docs/05-studio-design.md)。agent 各页的右边是对话栏：流式显示思考、工具调用、正文和 A2UI 卡片，默认 16 种以外的组件由 agent 的 `web/card-components.js` 画（没有就是灰色占位框，这个文件在 `/studio/agents/<id>/card-components.js` 免登录提供），每条回答下有技能、结局、用时和「看过程」，点开就是会话页里的那一轮，回答留下等确认的本体办理时，下面出确认条；`pnpm run build` 用 Vite 构建到 `lib/web`，在 `/studio` 下以严格的 CSP 提供 |
+| `lyteboat/plugins/studio-web` | `@lyteboat/studio-web` | Studio 的页面：按 lyteboat-nano 的界面重做的 React 单页应用（`src/client`，数据从 `/api/studio` 取），顶栏有「概览」「轻舟」「评测」「山海图」四项。「概览」画出全部 agent 在所选日子里的轮次和技能，「轻舟」下每个 agent 有概览、技能、工具、会话，「评测」有数据集、用例、运行和对比，「山海图」画出本体的定义和它们的关系，「运行」页签在连线上标出办理和查询的次数，「校验」页签列出检查的发现；系统信息和用户角色在右侧抽屉里；深色和浅色两套主题，默认深色，规则见 [Studio 界面规范](docs/05-studio-design.md)。agent 各页的右边是对话栏：流式显示思考、工具调用、正文和 A2UI 卡片，默认 16 种以外的组件由 agent 的 `web/card-components.js` 画（没有就是灰色占位框，这个文件在 `/studio/agents/<id>/card-components.js` 免登录提供），每条回答下有技能、结局、用时和「看过程」，点开就是会话页里的那一轮，回答留下等确认的本体办理时，下面出确认条；`pnpm run build` 用 Vite 构建到 `lib/web`，在 `/studio` 下以严格的 CSP 提供 |
 | `lyteboat/plugins/studio-api` | `@lyteboat/studio-api` | Studio 的 HTTP API，挂在宿主 web server 的 `/api/studio`：Host 允许名单、按角色检查、请求体按 contracts 的 schema 严格校验；供登录、用户与角色、系统信息、agent 列表（带卡片组件模块的内容哈希）与工作台、会话、概览和评测（运行是 `lyteboat eval` 子进程）使用；概览的天按 `timeZone` 配置的时区算，默认 `Asia/Shanghai`，admin 能热修已有技能的 SKILL.md；editor 经 `POST agents/:id/chat` 在对话栏里发消息，回答是 `/chat` 的 enterprise 事件流；每次改动和每条测试消息写进审计日志 |
 | `lyteboat/plugins/datasource-sql` | `@lyteboat/datasource-sql` | SQL 数据源：打开部署的数据库，在一把锁下跑各表拥有者的迁移，把方言差异收在 `datasourceSql` 服务后面，自己不认识任何表。现在只有 SQLite（`node:sqlite` 加 Kysely），文件默认在 `$LYTEBOAT_HOME/db/lyteboat.sqlite`，WAL 模式，本机多个进程可以同时读写 |
 | `lyteboat/plugins/flywheel-store` | `@lyteboat/flywheel-store` | 飞轮的表、迁移和表上的全部查询，分三个服务：评分记录（`flywheelStore`）、agent 的打分状态和 token 预算（`./agents`）、任务队列（`./jobs`）；只有常驻的打分进程和 `score --save` 建表、迁移 |
@@ -335,7 +335,7 @@ dsh.upstream.json     所跟踪的 dsh 版本
 | `pnpm run dsh-compat` | G4–G6：在仓库外装官方版与轻舟两棵安装树做对比（需要联网） |
 | `pnpm run check` | lint + test + dsh-compat |
 | `pnpm run dist:delta` | 列出轻舟在所导入的 dsh tag 之上带了哪些改动 |
-| `pnpm run release:pack` | 构建之后，把要发布的 28 个包打成 tarball，含内核补丁包 `@lyteboat/pnpm-plugin-kernel`；加 `-- --check` 再在仓库外按使用方的方式装一遍，跑金融智能体的 inspect 和评测回放（需要联网） |
+| `pnpm run release:pack` | 构建之后，把要发布的 36 个包打成 tarball，含内核补丁包 `@lyteboat/pnpm-plugin-kernel`；加 `-- --check` 再在仓库外按使用方的方式装一遍，跑金融智能体的 inspect 和评测回放（需要联网） |
 
 同步新的 dsh 版本、把包晋升进内核、跑 G3 与持久化闸门，见[发行版约定](docs/02-distribution.md)。
 
