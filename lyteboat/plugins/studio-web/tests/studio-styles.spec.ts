@@ -5,12 +5,15 @@ import { expect, test } from 'vitest'
 
 const CLIENT = fileURLToPath(new URL('../src/client/', import.meta.url))
 
-/** The commit of lyteboat-nano the four stylesheets are copied from, and their sha256; a sync updates both. */
+/** The commit of lyteboat-nano the four design-system stylesheets are copied from, and their sha256; a sync updates both. */
 const NANO_COMMIT = '506c03d'
+/** The commit `ontology.css` is copied from: the ontology page is newer than the design system kept here. */
+const NANO_ONTOLOGY_COMMIT = 'f70f151'
 const NANO_STYLESHEETS = {
   'agentOverview.css': '50a4047489d9735c4f98107fab75eb50474e263bbffc4f8a4c6b0c1f5bd82a8c',
   'evals.css': '4b46f0441aea78a6860f309629b484dec0fdea2e5f48f66d514659801e987810',
   'index.css': '92163bf9b402eda398d9313bf2bc0dda96964fdceb9f607c4e696ba9f5341ed7',
+  'ontology.css': '6e153f25558754272065c47e339a4528fccb44e159762064dbd2da9a26b11dda',
   'overview.css': 'f4f8a8c963f32efec52795f1b98ad1f8b76e14f32311828949314d98d6e7dc98',
 }
 
@@ -29,7 +32,7 @@ function selectorsOf(css: string): string[] {
     .map(selector => selector.trim().replaceAll(/\s+/gu, ' '))
 }
 
-test(`the stylesheets under nano/ are those of lyteboat-nano ${NANO_COMMIT}, byte for byte`, () => {
+test(`the stylesheets under nano/ are those of lyteboat-nano ${NANO_COMMIT}, ontology.css that of ${NANO_ONTOLOGY_COMMIT}, byte for byte`, () => {
   const digests = Object.fromEntries(readdirSync(`${CLIENT}nano`).map(name => [name, createHash('sha256').update(readFileSync(`${CLIENT}nano/${name}`)).digest('hex')]))
 
   expect(digests).toEqual(NANO_STYLESHEETS)
