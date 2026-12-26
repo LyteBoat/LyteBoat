@@ -21,7 +21,7 @@ import type { A2uiService, RenderToolOptions } from '@lyteboat/a2ui'
 import type { LyteboatAgentDefIdentity, LyteboatInheritedToolVisibility, LyteboatToolMeta } from '@lyteboat/contracts'
 import type { LyteboatAdmission } from '@lyteboat/request-admission'
 import type { ModelSideCallService } from '@lyteboat/model-side-call'
-import type { OntologyAgentDeclaration } from '@lyteboat/ontology'
+import type { OntologyAgentDeclaration, OntologyResultPresenter } from '@lyteboat/ontology'
 import type { RequestContextService } from '@lyteboat/request-context'
 import type { SkillRouterSettings } from '@lyteboat/skill-router'
 import type { LyteboatToolPolicy, ToolPolicyService } from '@lyteboat/tool-policy'
@@ -34,8 +34,13 @@ export interface LyteboatAgentToolPolicy {
   tools?: Record<string, LyteboatToolPolicy>
 }
 
-/** The ontology domains an agent declares, by the names of their directories under the host's ontology root. */
-export type LyteboatAgentOntology = Pick<OntologyAgentDeclaration, 'domains'>
+/** What an agent declares on the ontology. */
+export interface LyteboatAgentOntology {
+  /** The domains the agent works on, by the names of their directories under the host's ontology root. */
+  domains: OntologyAgentDeclaration['domains']
+  /** Adds cards, the model's digest, and session state on top of an ontology tool's result; the facts it cannot change. */
+  presenter?: (host: LyteboatAgentHost) => OntologyResultPresenter
+}
 
 /** The generic `render_a2ui` tool, over a templates directory relative to the agent directory. */
 export type LyteboatAgentA2uiRenderTool = Omit<RenderToolOptions, 'templates'> & { templatesDir: string }
@@ -116,7 +121,7 @@ export interface LyteboatAgentPlugin {
  * A hook may call any of the host's four, so a definition with a hook waits for all four.
  */
 function injectedServicesOf(agentDef: LyteboatAgentDef): string[] {
-  const hasHostHook = agentDef.tools !== undefined || agentDef.admission !== undefined || agentDef.eventListeners !== undefined
+  const hasHostHook = agentDef.tools !== undefined || agentDef.admission !== undefined || agentDef.eventListeners !== undefined || agentDef.ontology?.presenter !== undefined
   const services = new Set<string>()
   if (agentDef.persona !== undefined) services.add('systemPrompt')
   if (agentDef.skillDirs === undefined || agentDef.skillDirs.length > 0) services.add('skills')

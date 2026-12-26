@@ -65,6 +65,7 @@ const a2uiRenderToolSchema = z.strictObject({
 
 const ontologySchema = z.strictObject({
   domains: z.array(z.string().min(1)).min(1),
+  presenter: functionSchema('(host) => presenter').exactOptional(),
 } satisfies LyteboatAgentShape<LyteboatAgentOntology>)
 
 const lyteboatAgentDefSchema = z.strictObject({

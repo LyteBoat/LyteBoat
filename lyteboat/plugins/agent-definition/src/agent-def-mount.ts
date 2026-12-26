@@ -114,7 +114,10 @@ export async function mountLyteboatAgent(ctx: Context, agentDef: LyteboatAgentDe
       for (const { definition, ...toolMeta } of checkedLyteboatAgentTools(tools(hostOfAgent()))) ctx.toolPolicy.register(definition, toolMeta)
     })
   }
-  if (ontology !== undefined) await step('ontology', () => ctx.ontology.declare({ agentId: agentDef.agentId, domains: ontology.domains }))
+  if (ontology !== undefined) {
+    const { domains, presenter } = ontology
+    await step('ontology', () => ctx.ontology.declare({ agentId: agentDef.agentId, domains, ...presenter === undefined ? {} : { presenter: presenter(hostOfAgent()) } }))
+  }
   if (a2uiRenderTool !== undefined) {
     const { templatesDir, ...renderToolOptions } = a2uiRenderTool
     await step('a2uiRenderTool', () => ctx.a2ui.registerRenderTool({ ...renderToolOptions, templates: agentPath(templatesDir) }))

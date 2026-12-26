@@ -11,14 +11,16 @@ import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import A2uiService from '@lyteboat/a2ui'
 import { lyteboatAgentDef, type LyteboatAgentDef, type LyteboatAgentHost } from '@lyteboat/agent-definition'
 import LyteboatDistroService from '@lyteboat/distro'
+import OntologyService from '@lyteboat/ontology'
 import RequestAdmissionService from '@lyteboat/request-admission'
 import ModelSideCallService from '@lyteboat/model-side-call'
 import RequestContextService from '@lyteboat/request-context'
 import SkillRouterService from '@lyteboat/skill-router'
-import { MockAdapter, createLyteboatUnitHost, followUpAndWait as send, mountAgentStandingScope, textResponse } from '@lyteboat/testkit'
+import { MockAdapter, createLyteboatUnitHost, followUpAndWait as send, mountAgentStandingScope, textResponse, toolCallResponse } from '@lyteboat/testkit'
 import ToolPolicyService from '@lyteboat/tool-policy'
 
 const AGENTS = fileURLToPath(new URL('./fixtures/agents', import.meta.url))
+const ONTOLOGY_ROOT = fileURLToPath(new URL('./fixtures/ontology', import.meta.url))
 
 async function harness(adapter: MockAdapter): Promise<Context> {
   const ctx = await createLyteboatUnitHost(adapter)
@@ -119,6 +121,49 @@ describe('lyteboatAgentDef', () => {
     await deskRow.dispose()
 
     expect(await declared()).toEqual({ tool: undefined, routing: 'off', skills: [] })
+  })
+
+  it('gives an agent that declares ontology domains their catalog and the three tools, and its presenter the last word on what the model reads', async () => {
+    const adapter = new MockAdapter([toolCallResponse('call-1', 'ontology_query', { target: 'desk.Ticket', subject_id: 'T1' }), textResponse('ok')])
+    const ctx = await harness(adapter)
+    await ctx.plugin(OntologyService, { root: ONTOLOGY_ROOT })
+    const presented: string[] = []
+    const DeskAgent = lyteboatAgentDef({
+      agentId: 'desk',
+      agentName: 'Desk',
+      skillDirs: [],
+      ontology: {
+        domains: ['desk'],
+        presenter: () => ({
+          present: async (outcome) => {
+            presented.push(`${outcome.toolName}:${String(outcome.result['status'])}`)
+            return { digest: '工单 T1 已读出' }
+          },
+        }),
+      },
+    })
+    expect([...DeskAgent.inject].sort()).toEqual(['a2ui', 'modelSideCall', 'ontology', 'requestContext', 'toolPolicy'])
+    const deskScope = await mountAgentStandingScope(ctx, join(AGENTS, 'desk'), DeskAgent)
+    const agent = await deskScope.createAgentInstance('ontology-session')
+
+    await send(agent, '看看工单 T1')
+
+    const [first, second] = adapter.requests
+    expect(toolNames(first!)).toEqual(['ontology_discover', 'ontology_execute', 'ontology_query'])
+    expect(systemText(first)).toContain('desk.Ticket')
+    expect(presented).toEqual(['ontology_query:found'])
+    expect(JSON.stringify(second?.messages.at(-1))).toContain('工单 T1 已读出')
+    expect(ctx.ontology.agents().map(declared => [declared.agentId, declared.domains])).toEqual([['desk', ['desk']]])
+  })
+
+  it('fails to mount on an ontology field without a domain, with an unknown key, or with a domain the ontology does not have', async () => {
+    const ctx = await harness(new MockAdapter([]))
+    await ctx.plugin(OntologyService, { root: ONTOLOGY_ROOT })
+    const bare = join(AGENTS, 'bare')
+    const minimal = { agentId: 'bare', agentName: 'Bare', skillDirs: [] }
+    await expect(mountAgentStandingScope(ctx, bare, lyteboatAgentDef({ ...minimal, ontology: { domains: [] } }))).rejects.toThrow(/ontology\.domains/u)
+    await expect(mountAgentStandingScope(ctx, bare, lyteboatAgentDef({ ...minimal, ontology: { domains: ['desk'], root: './ontology' } } as never))).rejects.toThrow(/ontology: unknown key "root"/u)
+    await expect(mountAgentStandingScope(ctx, bare, lyteboatAgentDef({ ...minimal, ontology: { domains: ['archive'] } }))).rejects.toThrow(/archive/u)
   })
 
   it('computes the services it injects from the fields it has', () => {
