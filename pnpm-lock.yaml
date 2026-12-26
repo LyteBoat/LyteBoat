@@ -2657,6 +2657,9 @@ importers:
       '@lyteboat/contracts':
         specifier: workspace:*
         version: link:../../core/contracts
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
       zod:
         specifier: 'catalog:'
         version: 4.6.6

@@ -28,6 +28,7 @@
   "dependencies": {
     "@lyteboat/contracts": "workspace:*",
     "@deepseek-ai/schemastery": "catalog:",
+    "typescript": "^6.0.3",
     "zod": "catalog:"
   },
   "peerDependencies": {
