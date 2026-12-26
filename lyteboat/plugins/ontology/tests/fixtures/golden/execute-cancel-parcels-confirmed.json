@@ -1,0 +1,168 @@
+[
+  {
+    "name": "submit",
+    "tool": "ontology_execute",
+    "arguments": {
+      "mode": "submit",
+      "action": "order.CancelParcels",
+      "subject_id": "SO-1005",
+      "params": {
+        "parcels": [
+          "PK-5005",
+          "PK-5006"
+        ]
+      }
+    },
+    "user_id": "U001",
+    "content": {
+      "action": "order.CancelParcels",
+      "subject_id": "SO-1005",
+      "params": {
+        "parcels": [
+          "PK-5005",
+          "PK-5006"
+        ],
+        "reason": ""
+      },
+      "mode": "submit",
+      "status": "pending_confirmation",
+      "reason": "",
+      "next": "等用户在页面上确认。不替用户确认，不重复提交。用户说确认过了，用 status 带 execution_id 查。用户说不办了，用 cancel 带 execution_id 取消。",
+      "notices": [],
+      "param_errors": [],
+      "rules": [
+        {
+          "rule_id": "order.parcel_not_shipped",
+          "subject_id": "PK-5005",
+          "status": "accept",
+          "reason": "",
+          "missing": []
+        },
+        {
+          "rule_id": "order.parcel_not_shipped",
+          "subject_id": "PK-5006",
+          "status": "accept",
+          "reason": "",
+          "missing": []
+        }
+      ],
+      "missing": [],
+      "evidence": [
+        {
+          "fact": "order",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "b257022fcdfa4fa6"
+        },
+        {
+          "fact": "parcel",
+          "source": "order.DemoParcelSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "1b92dddf0203f247"
+        }
+      ],
+      "needs_confirmation": true,
+      "execution_id": "<execution:submit>",
+      "receipt": null
+    },
+    "for_model": "{\"action\": \"order.CancelParcels\", \"subject_id\": \"SO-1005\", \"params\": {\"parcels\": [\"PK-5005\", \"PK-5006\"], \"reason\": \"\"}, \"mode\": \"submit\", \"status\": \"pending_confirmation\", \"reason\": \"\", \"next\": \"等用户在页面上确认。不替用户确认，不重复提交。用户说确认过了，用 status 带 execution_id 查。用户说不办了，用 cancel 带 execution_id 取消。\", \"notices\": [], \"param_errors\": [], \"rules\": [{\"rule_id\": \"order.parcel_not_shipped\", \"subject_id\": \"PK-5005\", \"status\": \"accept\", \"reason\": \"\", \"missing\": []}, {\"rule_id\": \"order.parcel_not_shipped\", \"subject_id\": \"PK-5006\", \"status\": \"accept\", \"reason\": \"\", \"missing\": []}], \"missing\": [], \"evidence\": [{\"fact\": \"order\", \"source\": \"order.DemoOrderSource\", \"found\": true, \"reason\": \"\"}, {\"fact\": \"parcel\", \"source\": \"order.DemoParcelSource\", \"found\": true, \"reason\": \"\"}], \"needs_confirmation\": true, \"execution_id\": \"<execution:submit>\", \"receipt\": null}",
+    "events": [
+      {
+        "custom_type": "ontology_confirmation",
+        "payload": {
+          "execution_id": "<execution:submit>",
+          "action": "order.CancelParcels",
+          "action_label": "取消包裹",
+          "subject_id": "SO-1005",
+          "params": {
+            "parcels": [
+              "PK-5005",
+              "PK-5006"
+            ],
+            "reason": ""
+          },
+          "notices": []
+        }
+      }
+    ]
+  },
+  {
+    "name": "confirm",
+    "interface": "confirm",
+    "execution_id": "<execution:submit>",
+    "user_id": "U001",
+    "content": {
+      "action": "order.CancelParcels",
+      "subject_id": "SO-1005",
+      "params": {
+        "parcels": [
+          "PK-5005",
+          "PK-5006"
+        ],
+        "reason": ""
+      },
+      "mode": "submit",
+      "status": "succeeded",
+      "reason": "",
+      "next": "办成了。把 receipt 告诉用户。",
+      "notices": [],
+      "param_errors": [],
+      "rules": [
+        {
+          "rule_id": "order.parcels_belong_to_order",
+          "subject_id": "SO-1005",
+          "status": "accept",
+          "reason": "",
+          "missing": []
+        },
+        {
+          "rule_id": "order.parcel_not_shipped",
+          "subject_id": "PK-5005",
+          "status": "accept",
+          "reason": "",
+          "missing": []
+        },
+        {
+          "rule_id": "order.parcel_not_shipped",
+          "subject_id": "PK-5006",
+          "status": "accept",
+          "reason": "",
+          "missing": []
+        }
+      ],
+      "missing": [],
+      "evidence": [
+        {
+          "fact": "order",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "b257022fcdfa4fa6"
+        },
+        {
+          "fact": "parcel",
+          "source": "order.DemoParcelSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "1b92dddf0203f247"
+        }
+      ],
+      "needs_confirmation": false,
+      "execution_id": "<execution:submit>",
+      "receipt": {
+        "ref": "CANCEL-SO-1005-PK-5005-PK-5006",
+        "summary": "订单 SO-1005 的包裹 PK-5005、PK-5006 已取消，取消单号 CANCEL-SO-1005-PK-5005-PK-5006",
+        "changes": [
+          "包裹 PK-5005 已取消",
+          "包裹 PK-5006 已取消"
+        ]
+      }
+    }
+  }
+]
