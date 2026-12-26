@@ -1414,7 +1414,7 @@ importers:
         specifier: workspace:*
         version: link:../../../lyteboat/plugins/tool-policy
 
-  examples/agents/order-desk:
+  examples/ontology-agents/order-desk:
     dependencies:
       '@lyteboat/agent-definition':
         specifier: workspace:*

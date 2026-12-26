@@ -255,6 +255,8 @@ lyteboat/             lyteboat's 32 packages, one directory per layer
   core/               declarations
   test-support/       test infrastructure (testkit)
 examples/agents/      example business agents, built on the distribution
+examples/ontology/    example ontology domains, one subdirectory per domain
+examples/ontology-agents/  example agents on the ontology, started together with the ontology root
 dsh-compat/           the compatibility promise and its proof: contract snapshot, extension registry, G2/G4/G5/G6 tests
 scripts/              layer, pin, and sensitive-word checks; dist/ holds the distribution tooling
 docs/                 the guides
@@ -299,6 +301,8 @@ Dependencies point down only: `apps` → `bundles` → `plugins` → `core`; `ex
 | `lyteboat/plugins/ontology-store` | `@lyteboat/ontology-store` | The ontology's tables, migrations, and every query on them (under construction: the services are still empty): the execution ledger (`ontologyStore`, one row per submit) and the run log (`./runs`) |
 | `lyteboat/core/contracts` | `@lyteboat/contracts` | lyteboat's declarations over the dsh seams: tool and skill metadata, the kernel's `lyteboat/*` events (re-exported), log nodes, projection keys, prompt orders, `LyteboatDistro`, and the zod schemas of the JSON types it declares; `./studio` holds the Studio API's requests and answers, and `./cli` the types and schemas of what `lyteboat inspect --result json` prints, the type of what `lyteboat flywheel status --result json` prints, and the mode runner ids, and `./flywheel` the flywheel's rubric constants and the types and schemas its packages share |
 | `examples/agents/finance` | `@lyteboat/agent-finance` | The finance agent, kept deliberately minimal and built from public financial knowledge only: an asset overview, an allocation diagnosis by the 100-minus-age rule (two cards), investor education on three concepts; three routed skills; each request is admitted at its turn's first step (the unauthorized card, an out-of-scope reply, investor education and small talk always in), and the request context names the customer |
+| `examples/ontology/order` | `@lyteboat/ontology-domain-order` | The order domain, the example ontology domain of a made-up online shop: buyers, orders, and parcels with their data providers, the rules that say whether one may be cancelled, two calculations (order total, shipping fee), two actions (cancel an order, cancel parcels), the order system's gateway, and the free-shipping floor; all data is invented. `tests/fixtures/golden` holds the Python engine's answers for the same domain, compared verbatim |
+| `examples/ontology-agents/order-desk` | `@lyteboat/agent-order-desk` | The order desk (under construction: the three ontology tools are not mounted yet): the example agent on the ontology, which declares the order domain and one skill and has no tool of its own |
 | `lyteboat/test-support/testkit` | `@lyteboat/testkit` | Test infrastructure: the unit host (the dsh services, the kernel's agent loop) and `MockAdapter`, in-process composition boots (eval and inspect run until they exit, serve and the Studio run while the test talks to them), per-file scratch homes and workspaces, the session-log reader and its reopen check, a JSON Lines reader, the scripted model, test clients for `/chat` and the Studio's chat dock, launcher processes |
 
 ## Development
