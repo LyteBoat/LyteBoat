@@ -332,10 +332,10 @@ export function ontologyMisplacedObjectTypes(fieldsSchema: ZodSchema): string[] 
 
 /**
  * What the caller fills in to reference an object: the object's `idLabel` when it declares one.
- * @param objectType - the referenced object type.
+ * @param objectType - the referenced object type: its handle, which is also its asset's `declared`.
  * @returns the words, `编号` when the object type has neither an `idLabel` nor a label.
  */
-export function ontologyReferenceIdWords(objectType: OntologyObjectType): string {
+export function ontologyReferenceIdWords(objectType: object): string {
   const declaration = ontologyDeclarationOf(objectType)
   if (declaration?.kind !== 'object') return '编号'
   if (declaration.idLabel !== '') return declaration.idLabel
