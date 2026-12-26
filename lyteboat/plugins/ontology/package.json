@@ -31,11 +31,13 @@
     "zod": "catalog:"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "catalog:cordis"
+    "@deepseek-ai/cordis": "catalog:cordis",
+    "@deepseek-ai/dsh-system-prompt": "workspace:*"
   },
   "devDependencies": {
     "@lyteboat/testkit": "workspace:*",
-    "@deepseek-ai/cordis": "catalog:cordis"
+    "@deepseek-ai/cordis": "catalog:cordis",
+    "@deepseek-ai/dsh-system-prompt": "workspace:*"
   },
   "publishConfig": {
     "access": "public"

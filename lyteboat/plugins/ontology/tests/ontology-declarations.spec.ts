@@ -167,6 +167,7 @@ test('a declaration refuses an async rule and an object type that is both public
 
 test('a reference field remembers its object type, and a provider declares which fetchers take the actor', () => {
   expect(ontologyReferencedObjectType(ontologyRef(Parcel))).toBe(Parcel)
+  expect(ontologyReferencedObjectType(ontologyRef(Parcel).describe('要取消的包裹'))).toBe(Parcel)
   expect(ontologyReferencedObjectType(z.string())).toBeUndefined()
   const provider = ontologyDeclarationOf(DemoOrderSource)
   expect(provider?.kind === 'provider' ? [...provider.methodsTakingActor] : []).toEqual(['get'])

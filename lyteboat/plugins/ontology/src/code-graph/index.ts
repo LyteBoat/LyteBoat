@@ -7,6 +7,7 @@
  * @module @lyteboat/ontology/code-graph
  */
 
+import { relative, sep } from 'node:path'
 import { TsCodeGraph } from './ts-code-graph.ts'
 import type { TsCodeEdge, TsCodeNode } from './ts-code-graph.ts'
 
@@ -47,7 +48,7 @@ export function buildTsCodeGraph(roots: readonly string[]): TsCodeGraph {
  * @returns the module name.
  */
 export function tsModuleNameOf(filePath: string, root: string): string {
-  throw new Error(`@lyteboat/ontology: tsModuleNameOf is not implemented (${filePath} under ${root})`)
+  return relative(root, filePath).split(sep).join('/').replace(/\.(?:m?ts|m?js)$/u, '').split('/').join('.')
 }
 
 /**
