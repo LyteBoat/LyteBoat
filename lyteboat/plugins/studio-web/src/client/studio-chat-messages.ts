@@ -2,7 +2,8 @@
  * The dock's model, without React: the enterprise event stream read from its
  * SSE text and folded into one answer (its thinking steps, its text and cards
  * in the order they streamed, how the turn ended); the same answer read back
- * from a stored session's timeline; a turn's facts; and what the dock offers
+ * from a stored session's timeline; a turn's facts, among them the ontology
+ * executions it left waiting for the user; and what the dock offers
  * from the agent's eval cases: request contexts and opening questions. Text
  * written before a tool call is work on the way to the answer: once text comes
  * after the call, the earlier text moves into the thinking steps as 「中间输出」.
@@ -11,6 +12,7 @@
  */
 
 import type { ChatEnterpriseFrame, JsonValue, LyteboatTurnOutcomeKind } from '@lyteboat/contracts'
+import type { OntologyPendingConfirmation } from '@lyteboat/contracts/ontology'
 import type { StudioEvalCaseFile, StudioTimelineItem } from '@lyteboat/contracts/studio'
 
 /** One step of the thinking card: model reasoning (no label), a tool the model called with its arguments, or earlier text. */
@@ -152,6 +154,8 @@ export interface StudioChatTurnFacts {
   durationMs?: number
   /** `provider/model` of the turn's last answer. */
   model?: string
+  /** The ontology executions the turn left waiting for the user; absent when none. */
+  pendingConfirmations?: OntologyPendingConfirmation[]
 }
 
 /**
@@ -167,6 +171,11 @@ export function studioChatTurnFacts(items: readonly StudioTimelineItem[], turn: 
     if (item.kind === 'user' && startedAt === undefined) startedAt = item.time
     if (item.kind === 'skill') facts.skill = item.skill
     if (item.kind === 'assistant' && item.model !== undefined) facts.model = item.model
+    if (item.kind === 'tool' && item.pendingConfirmation !== undefined) {
+      const pending = item.pendingConfirmation
+      const others = (facts.pendingConfirmations ?? []).filter(({ executionId }) => executionId !== pending.executionId)
+      facts.pendingConfirmations = [...others, pending]
+    }
     if (item.kind === 'turn-end') {
       facts.outcome = item.outcome
       if (startedAt !== undefined) facts.durationMs = item.time - startedAt

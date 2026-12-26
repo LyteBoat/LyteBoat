@@ -8,7 +8,10 @@
  * gateway's headers). Request bodies are JSON, at most `maxBodyBytes`, and
  * checked against the schemas of `@lyteboat/contracts/studio`, an unknown key
  * included. Changes made through the API are appended to the Studio's audit
- * log. The API reads the agents from `agentCatalog` and `agentInspector`,
+ * log. While the `ontology` service is mounted, `ontology/page` answers its
+ * compiled graph, `ontology/runs` counts the run log of `ontologyStoreRuns`,
+ * and an editor confirms or cancels an execution waiting in the chat dock.
+ * The API reads the agents from `agentCatalog` and `agentInspector`,
  * their sessions from `sessionIndex`, serve's run metrics from
  * `turnMetricsReader`, and the eval runs and case files from `evalRecords`. A
  * day in a query or an answer is a calendar day of the configured `timeZone`.
@@ -33,6 +36,8 @@ import type {} from '@lyteboat/agent-inspector'
 import type {} from '@lyteboat/chat-api'
 import type {} from '@lyteboat/contracts'
 import type {} from '@lyteboat/eval-runner/records'
+import type {} from '@lyteboat/ontology'
+import type {} from '@lyteboat/ontology-store/runs'
 import type {} from '@lyteboat/session-index'
 import type {} from '@lyteboat/studio-auth'
 import type {} from '@lyteboat/turn-metrics/reader'
@@ -45,6 +50,7 @@ import { studioChatRoutes } from './studio-chat-routes.ts'
 import { studioDashboardRoutes } from './studio-dashboard-routes.ts'
 import { StudioEvalJobs } from './studio-eval-jobs.ts'
 import { studioEvalRoutes } from './studio-eval-routes.ts'
+import { studioOntologyRoutes, type StudioOntologyServices } from './studio-ontology-routes.ts'
 import { studioOverviewRoutes } from './studio-overview-routes.ts'
 import { studioSessionRoutes } from './studio-session-routes.ts'
 import { studioSystemRoutes } from './studio-system-routes.ts'
@@ -120,6 +126,8 @@ export default class StudioApiRoutes {
       agentRoots: studioApiConfig.agentRoots ?? [],
       env: studioEvalEnv(studioApiConfig.maskedEnv ?? []),
     }, message => ctx.logger.warn(message))
+    // Both are optional rows: the routes answer an empty page or `recording: false` while one is not mounted.
+    const ontologyServices: StudioOntologyServices = { ontology: undefined, runs: undefined }
     const router = new StudioApiRouter({
       prefix: STUDIO_API_PREFIX,
       trustedHosts: studioApiConfig.trustedHosts ?? [],
@@ -141,11 +149,24 @@ export default class StudioApiRoutes {
       ...studioDashboardRoutes({ catalog: ctx.agentCatalog, metrics: ctx.turnMetricsReader }),
       ...studioOverviewRoutes({ catalog: ctx.agentCatalog, inspector: ctx.agentInspector, sessions: ctx.sessionIndex, metrics: ctx.turnMetricsReader, calendar }),
       ...studioEvalRoutes({ catalog: ctx.agentCatalog, records: ctx.evalRecords, jobs, audit }),
+      ...studioOntologyRoutes(() => ontologyServices, audit),
     ])
     // The router authenticates Studio accounts itself, so the web server admits every request to it.
     ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: STUDIO_API_PREFIX, auth: 'anonymous', handler: (request, response) => router.handle(request, response) }), 'studio-api: /api/studio')
     ctx.inject(['chatApi'], (chatCtx) => {
       chatCtx.effect(() => router.mount(studioChatRoutes(chatCtx.chatApi, audit)), 'studio-api: agents/:id/chat')
+    })
+    ctx.inject(['ontology'], (ontologyCtx) => {
+      ontologyCtx.effect(() => {
+        ontologyServices.ontology = ontologyCtx.ontology
+        return () => { ontologyServices.ontology = undefined }
+      }, 'studio-api: the ontology service')
+    })
+    ctx.inject(['ontologyStoreRuns'], (runsCtx) => {
+      runsCtx.effect(() => {
+        ontologyServices.runs = runsCtx.ontologyStoreRuns
+        return () => { ontologyServices.runs = undefined }
+      }, 'studio-api: the ontology run log')
     })
     // The session controller needs the client connection, which mounts dsh's
     // `/api` for dsh's own web client; the Studio has no such client, so a
