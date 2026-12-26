@@ -157,6 +157,8 @@ export default class LyteboatOntologyCliRunner {
       }
       try {
         const answer = answerOf(ontology, ontologyRoot, command)
+        // A command writes no run, but the engine's pending writes of the run log end before the process does.
+        await ontology.settled()
         process.stdout.write(format === 'json' ? `${JSON.stringify(answer.result)}\n` : answer.text)
         exit(answer.code)
       } catch (error: unknown) {

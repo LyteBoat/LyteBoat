@@ -14,7 +14,7 @@ import { createLyteboatScratch } from '@lyteboat/testkit/scratch'
 
 const fixture = (name: string): string => fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url))
 const ONTOLOGY = fixture('ontology')
-const LOANS_FILE = `${ONTOLOGY}/library/src/loans.js`
+const LOANS_FILE = `${ONTOLOGY}/library/src/loans.mjs`
 
 describe('lyteboat ontology (in process)', () => {
   const scratch = createLyteboatScratch('ontology-cli')
@@ -61,14 +61,14 @@ describe('lyteboat ontology (in process)', () => {
     })
     expect(check).toMatchObject({ command: 'check', errors: 0, warnings: 2 })
     if (check.command !== 'check') throw new Error('not a check result')
-    expect(check.issues.map(issue => [issue.code, issue.filePath, issue.line])).toEqual([['W101', 'library/src/loans.js', 24], ['W103', 'library/src/loans.js', 10]])
+    expect(check.issues.map(issue => [issue.code, issue.filePath, issue.line])).toEqual([['W101', 'library/src/loans.mjs', 24], ['W103', 'library/src/loans.mjs', 10]])
   })
 
   it('check exits 1 and names the file when a domain fails to import', async () => {
     const run = await ontology(['check', '--ontology', fixture('broken-ontology')])
 
     expect(run.code).toBe(1)
-    expect(run.stdout).toBe(`E000 错误 ${fixture('broken-ontology')}/library/src/index.js:4\n  导入失败：Error: the library is closed\n  改法：先让这个文件能单独导入\n\n1 处错误，0 处警告\n`)
+    expect(run.stdout).toBe(`E000 错误 ${fixture('broken-ontology')}/library/src/index.mjs:4\n  导入失败：Error: the library is closed\n  改法：先让这个文件能单独导入\n\n1 处错误，0 处警告\n`)
   })
 
   it('search lists the nodes a phrase names, at most --limit of them, and exits 1 without a hit', async () => {
@@ -100,8 +100,8 @@ describe('lyteboat ontology (in process)', () => {
       nodeId: 'library.Loan',
       found: true,
       nodes: [
-        { nodeId: 'library.DemoLoanSource', depth: 1, viaId: 'library.Loan', filePath: 'library/src/loans.js', line: 18 },
-        { nodeId: 'library.loan_renewable', depth: 1, viaId: 'library.Loan', filePath: 'library/src/loans.js', line: 24 },
+        { nodeId: 'library.DemoLoanSource', depth: 1, viaId: 'library.Loan', filePath: 'library/src/loans.mjs', line: 18 },
+        { nodeId: 'library.loan_renewable', depth: 1, viaId: 'library.Loan', filePath: 'library/src/loans.mjs', line: 24 },
       ],
       truncated: false,
     })
