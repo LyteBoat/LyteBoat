@@ -267,6 +267,22 @@ describe('lyteboat serve (in process, scripted model)', () => {
     })
     expect(await health.json()).toEqual({ status: 'ok' })
   })
+
+  it('answers the ontology execution routes 404 for an agent without an ontology and for an unknown agent, and refuses a wrong method or a missing user', async () => {
+    const call = async (path: string, init?: RequestInit): Promise<[number, unknown]> => {
+      const answered = await fetch(new URL(path, chat), init)
+      return [answered.status, (await answered.json() as { error?: { code?: unknown } }).error?.code]
+    }
+    const post = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+
+    expect(await call('/ontology/executions/e1/confirm', post({ agent_id: 'alpha', user_id: 'owner' }))).toEqual([404, 'execution_not_found'])
+    expect(await call('/ontology/executions/e1/cancel', post({ agent_id: 'alpha', user_id: 'owner' }))).toEqual([404, 'execution_not_found'])
+    expect(await call('/ontology/executions/e1?agent_id=alpha&user_id=owner')).toEqual([404, 'execution_not_found'])
+    expect(await call('/ontology/executions/e1/confirm', post({ agent_id: 'gamma', user_id: 'owner' }))).toEqual([404, 'agent_not_found'])
+    expect(await call('/ontology/executions/e1/confirm', post({ agent_id: 'alpha' }))).toEqual([400, 'invalid_request'])
+    expect(await call('/ontology/executions/e1/confirm?agent_id=alpha&user_id=owner')).toEqual([405, 'invalid_request'])
+    expect(await call('/ontology/executions/e1/retry', post({ agent_id: 'alpha', user_id: 'owner' }))).toEqual([404, 'execution_not_found'])
+  })
 })
 
 describe('lyteboat serve --auth shared-secret (in process, scripted model)', () => {
@@ -302,6 +318,7 @@ describe('lyteboat serve --auth shared-secret (in process, scripted model)', () 
     expect(await postChat(chat, request, { token: 'wrong' })).toMatchObject({ status: 401 })
     expect(await postChat(chat, request, { token: 'open-sesame' })).toMatchObject({ status: 200, body: { response: 'OK:hello' } })
     expect((await fetch(new URL('/agents', chat))).status).toBe(401)
+    expect((await fetch(new URL('/ontology/executions/e1?agent_id=beta&user_id=u-1', chat))).status).toBe(401)
   })
 })
 

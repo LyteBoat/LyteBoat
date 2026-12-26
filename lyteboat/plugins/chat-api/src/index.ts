@@ -13,11 +13,16 @@
  * from the events `turnOutcome.follow` hears, and its outcome as `turnOutcome`
  * folds it. A message id the session already answered is refused.
  *
+ * Beside `/chat` sit the routes under `/ontology/executions`, where a page
+ * confirms or cancels an ontology execution that waits for its user, or reads
+ * how it stands (`./ontology-execution-request`).
+ *
  * `auth: none` serves only a loopback listener; any other listener needs
  * `shared-secret`, a bearer token resolved from `credentialRef` per request.
- * `routes: false` registers none of the three endpoints: the service still
- * answers through `answer()`, which the Studio's chat dock calls with its
- * own sign-in and its account as the session's owner.
+ * `routes: false` registers none of the endpoints: the service still
+ * answers through `answer()` and `decideOntologyExecution()`, which the
+ * Studio's chat dock calls with its own sign-in and its account as the
+ * session's owner.
  * @module @lyteboat/chat-api
  */
 
@@ -38,13 +43,17 @@ import type { ScopeLayer } from '@deepseek-ai/dsh-scope'
 import type { LyteboatTurnPart } from '@lyteboat/a2ui'
 import type { AgentCatalogEntry } from '@lyteboat/agent-catalog'
 import type { JsonValue, LyteboatAgentIdentity, LyteboatRequestState } from '@lyteboat/contracts'
+import type { OntologyExecutionResult } from '@lyteboat/contracts/ontology'
 import type {} from '@lyteboat/history-import'
+import type {} from '@lyteboat/ontology'
 import type {} from '@lyteboat/request-context'
 import { ChatApiError, parseChatRequest, readChatBody, type ChatRequest } from './chat-request.ts'
 import { isChatSessionOwner } from './chat-session-owner.ts'
 import { watchChatTurn, type ChatToolCall, type ChatTurnResult } from './chat-turn.ts'
 import { ChatEnterpriseWriter, sseFrame, type ChatFrameContext, type ChatFrameDecorator } from './enterprise-frames.ts'
+import { decideOntologyExecution, ONTOLOGY_EXECUTIONS_PATH, ontologyExecutionRouteOf, readOntologyExecutionRequest, type OntologyExecutionRequest } from './ontology-execution-request.ts'
 
+export type { OntologyExecutionDecision, OntologyExecutionRequest } from './ontology-execution-request.ts'
 export type { ChatEnterpriseEvent, ChatEnterpriseFrame, ChatEnterpriseFrameData, ChatFrameContext, ChatFrameDecorator, ChatUiProtocol } from './enterprise-frames.ts'
 export type { ChatApiErrorCode, ChatRequest } from './chat-request.ts'
 
@@ -55,7 +64,7 @@ declare module '@deepseek-ai/cordis' {
 }
 
 export interface Config {
-  /** Register `/chat`, `/agents`, and `/health` on the web server; false leaves the endpoints out and only `answer()` serves. */
+  /** Register `/chat`, `/agents`, `/health`, and the routes under `/ontology/executions` on the web server; false leaves the endpoints out and only `answer()` and `decideOntologyExecution()` serve. */
   routes?: boolean
   /** `shared-secret`: `Authorization: Bearer <secret>`; `none`: only on a loopback listener. Required with the routes. */
   auth?: 'shared-secret' | 'none'
@@ -137,6 +146,7 @@ export class ChatApiService extends Service {
     ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/chat', auth: 'anonymous', handler: (request, response) => this.chat(request, response) }), 'chat-api: /chat')
     ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/health', auth: 'anonymous', handler: (_request, response) => { sendJson(response, 200, { status: 'ok' }) } }), 'chat-api: /health')
     ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/agents', auth: 'anonymous', handler: (request, response) => this.agents(request, response) }), 'chat-api: /agents')
+    ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: ONTOLOGY_EXECUTIONS_PATH, auth: 'anonymous', handler: (request, response) => this.ontologyExecution(request, response) }), 'chat-api: /ontology/executions')
   }
 
   /**
@@ -191,6 +201,36 @@ export class ChatApiService extends Service {
     } catch (error: unknown) {
       this.refuse(response, error)
     }
+  }
+
+  private async ontologyExecution(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    try {
+      await this.authorize(request)
+      const route = ontologyExecutionRouteOf(request.url ?? '')
+      if (request.method !== route.method) {
+        sendJson(response, 405, new ChatApiError('invalid_request', `use ${route.method}`).body())
+        return
+      }
+      const decision = await readOntologyExecutionRequest(route, () => readChatBody(request, this.config.maxBodyBytes ?? 1024 * 1024))
+      sendJson(response, 200, await this.decideOntologyExecution(decision))
+    } catch (error: unknown) {
+      this.refuse(response, error)
+    }
+  }
+
+  /**
+   * Confirm or cancel one ontology execution of an agent for its user, or read
+   * how it stands. The caller has already authorized the request; the engine
+   * answers only the user the execution belongs to. A host without the
+   * `ontology` service has no agent with an ontology.
+   * @param request - the agent, the execution, the decision, and the user.
+   * @returns the execution's result as the engine returns it.
+   * @throws ChatApiError `agent_not_found`, or `execution_not_found` when the agent has no ontology or the execution does not exist or is another user's.
+   */
+  async decideOntologyExecution(request: OntologyExecutionRequest): Promise<OntologyExecutionResult> {
+    await this.catalogSettled()
+    if (this.ctx.agentCatalog.get(request.agentId) === undefined) throw new ChatApiError('agent_not_found', `no agent ${JSON.stringify(request.agentId)}`)
+    return decideOntologyExecution(this.ctx.get('ontology')?.executionsOf(request.agentId), request)
   }
 
   private refuse(response: ServerResponse, error: unknown): void {

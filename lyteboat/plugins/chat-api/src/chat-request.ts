@@ -14,6 +14,7 @@ export type ChatApiErrorCode =
   | 'unauthorized'
   | 'agent_not_found'
   | 'session_not_found'
+  | 'execution_not_found'
   | 'message_duplicate'
   | 'agent_mismatch'
   | 'body_too_large'
@@ -24,6 +25,7 @@ const STATUS: Readonly<Record<ChatApiErrorCode, number>> = {
   unauthorized: 401,
   agent_not_found: 404,
   session_not_found: 404,
+  execution_not_found: 404,
   message_duplicate: 409,
   agent_mismatch: 409,
   body_too_large: 413,

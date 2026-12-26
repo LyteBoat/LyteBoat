@@ -2315,6 +2315,9 @@ importers:
       '@lyteboat/history-import':
         specifier: workspace:*
         version: link:../history-import
+      '@lyteboat/ontology':
+        specifier: workspace:*
+        version: link:../ontology
       '@lyteboat/request-context':
         specifier: workspace:*
         version: link:../request-context
