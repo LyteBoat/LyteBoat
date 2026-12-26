@@ -2673,9 +2673,15 @@ importers:
       '@deepseek-ai/cordis':
         specifier: catalog:cordis
         version: 4.2.1(@deepseek-ai/cordis-plugin-include@1.2.1)(@deepseek-ai/cordis-plugin-loader@1.2.1)
+      '@deepseek-ai/dsh-agent':
+        specifier: workspace:*
+        version: link:../../../dsh/core/agent
       '@deepseek-ai/dsh-system-prompt':
         specifier: workspace:*
         version: link:../../../dsh/core/system-prompt
+      '@deepseek-ai/dsh-tools':
+        specifier: workspace:*
+        version: link:../../../dsh/core/tools
       '@lyteboat/testkit':
         specifier: workspace:*
         version: link:../../test-support/testkit

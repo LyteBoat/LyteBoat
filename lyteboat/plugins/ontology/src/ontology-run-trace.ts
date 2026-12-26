@@ -8,13 +8,13 @@ import type { OntologyEdgeKind } from '@lyteboat/contracts/ontology'
 import type { OntologyDecision } from './ontology-decision.ts'
 
 /** How walking one line ended. */
-export type OntologyRunStepOutcome = 'passed' | 'missed' | 'refused'
+type OntologyRunStepOutcome = 'passed' | 'missed' | 'refused'
 
 // A line walked several times keeps its worst outcome.
 const STEP_SEVERITY: Readonly<Record<OntologyRunStepOutcome, number>> = { passed: 0, missed: 1, refused: 2 }
 
 /** One line walked; both ends are definition ids. */
-export interface OntologyRunStep {
+interface OntologyRunStep {
   readonly sourceId: string
   readonly kind: string
   readonly targetId: string

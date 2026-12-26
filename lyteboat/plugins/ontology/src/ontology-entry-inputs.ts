@@ -229,7 +229,7 @@ export function mergeOntologyEntryInputs(registry: OntologyRegistry, entry: Onto
  * (`lines.0.sku`). `errors`: the ones filled in wrong. When both are empty,
  * `value` is the validated value, each reference field holding its object.
  */
-export interface OntologyModelParams {
+interface OntologyModelParams {
   readonly value: unknown
   readonly absent: boolean
   readonly lacking: readonly string[]
