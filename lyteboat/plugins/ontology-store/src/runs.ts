@@ -7,6 +7,9 @@
 import { Context, Service } from '@deepseek-ai/cordis'
 import type { OntologyRunStore } from '@lyteboat/contracts/ontology'
 import type {} from '@lyteboat/datasource-sql'
+import type {} from './index.ts'
+import { sharedOntologyTables } from './shared-ontology-tables.ts'
+import { SqlOntologyRunStore } from './sql-ontology-run-store.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -16,7 +19,7 @@ declare module '@deepseek-ai/cordis' {
 
 /** Host service: the run log. */
 export default class OntologyStoreRunsService extends Service {
-  static inject = ['datasourceSql']
+  static inject = ['datasourceSql', 'ontologyStore']
 
   constructor(ctx: Context) {
     super(ctx, 'ontologyStoreRuns')
@@ -24,6 +27,6 @@ export default class OntologyStoreRunsService extends Service {
 
   /** @returns the run log's store. */
   runs(): OntologyRunStore {
-    throw new Error('@lyteboat/ontology-store: runs is not implemented')
+    return new SqlOntologyRunStore(sharedOntologyTables(this.ctx), this.ctx.datasourceSql)
   }
 }
