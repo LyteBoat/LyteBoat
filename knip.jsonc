@@ -40,7 +40,7 @@
       "entry": ["tests/**/*.{spec,composite,e2e}.ts"],
       "project": ["src/**/*.ts", "tests/**/*.ts"]
     },
-    "examples/agents/*": {
+    "examples/{agents,ontology-agents}/*": {
       "entry": ["src/*.ts", "tests/**/*.{spec,composite,e2e}.ts"],
       "project": ["src/**/*.ts", "tests/**/*.ts"]
     },
