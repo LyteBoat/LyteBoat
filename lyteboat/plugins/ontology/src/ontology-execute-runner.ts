@@ -538,10 +538,12 @@ export class OntologyExecuteRunner {
     }
     // The fields were declared as a zod object, so its parsed value is an object.
     const validated = parsed.data as Readonly<Record<string, unknown>>
-    const referenceNames = Object.keys(queryRunner.entryReferences(actionId)).filter(name => validated[name] !== undefined && validated[name] !== null)
-    const actionFields = { ...validated, ...Object.fromEntries(referenceNames.map(name => [name, resolved.given[name]])) }
+    const referenceNames = [...queryRunner.entryReferences(actionId).keys()].filter(name => validated[name] !== undefined && validated[name] !== null)
+    // resolveReferences returns the params it was given, a record, with each referenced id replaced by its object.
+    const resolvedGiven = resolved.given as Readonly<Record<string, unknown>>
+    const actionFields = { ...validated, ...Object.fromEntries(referenceNames.map(name => [name, resolvedGiven[name]])) }
     // The action's own fields passed; the inputs the upstream rules and calculations need pass their own schemas next.
-    const [checkedParams, illegal, lacking] = queryRunner.checkCallerParams([actionId], actionFields)
+    const { callerParams: checkedParams, illegal, lacking } = queryRunner.checkCallerParams([actionId], actionFields)
     if (illegal.length > 0 || lacking.length > 0) return uncheckedOf(paramsNotValidated(invalid, lacking, illegal))
     const subjects = new OntologyActionSubjects(
       queryRunner.openRequest(subjectId, checkedParams, actor, trace),
@@ -619,7 +621,7 @@ export class OntologyExecuteRunner {
     trace: OntologyRunTrace,
   ): Promise<(readonly [string, OntologyRuleEvaluation])[]> {
     const registry = this.runtime.registry
-    const referencedTypeIds = new Set(Object.values(this.runtime.queryRunner.entryReferences(actionId)).map(reference => reference.objectType.assetId))
+    const referencedTypeIds = new Set([...this.runtime.queryRunner.entryReferences(actionId).values()].map(reference => reference.objectType.assetId))
     const judged: (readonly [string, OntologyRuleEvaluation])[] = []
     for (const requiredRule of action.requires) {
       const ruleAsset = registry.assetOf(requiredRule)
@@ -653,8 +655,7 @@ export class OntologyExecuteRunner {
       }
       gathered.take(source, source.kind === 'gateway' ? this.gatewayFact(source.refId) : await request.fetchFact(source, action.assetId))
     }
-    const hasMissing = Object.keys(gathered.missing).length > 0
-    return { facts: gathered.facts, missing: gathered.missing, evidence: gathered.evidence, idempotencyKeyFact, stoppedAt: hasMissing ? gathered.stoppedAt(action.assetId) : '' }
+    return { facts: gathered.facts, missing: gathered.missing, evidence: gathered.evidence, idempotencyKeyFact, stoppedAt: gathered.hasMissing ? gathered.stoppedAt(action.assetId) : '' }
   }
 
   private gatewayFact(gatewayId: string): OntologyFetchedFact {
