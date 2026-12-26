@@ -9,7 +9,7 @@ import type { OntologyDecision } from './ontology-decision.ts'
 import type { OntologyFunctionDeclaration } from './ontology-declarations.ts'
 
 /** One call by facts: a non-empty `missing` means the function was not called. */
-export interface OntologyFactCall {
+interface OntologyFactCall {
   readonly missing: readonly string[]
   readonly value: unknown
 }
