@@ -2,7 +2,8 @@
 # and @lyteboat/base. The startup row parses `lyteboat flywheel` into the
 # `lyteboatFlywheelStartup` service. The agent catalog declares every agent of
 # the roots and reloads them when a root changes; one that fails is logged and
-# the rest are scored. The agent inspector reads an agent's skills from its
+# the rest are scored. The ontology row compiles the domains under
+# `--ontology`, so an agent that names domains mounts. The agent inspector reads an agent's skills from its
 # standing scope; the session index reads the sessions serve writes, with read
 # handles only, and the turn-metrics reader the metrics serve's recorder
 # writes. The SQL datasource opens the database; the flywheel store's three
@@ -24,6 +25,15 @@
         roots: !!js ctx.lyteboatFlywheelStartup.agentRoots
         strict: false
         watch: true
+
+    # Always there; without `--ontology` no ontology is loaded, and an agent
+    # that names a domain fails to mount. The scoring process runs no session,
+    # so no ontology store is mounted.
+    - id: ontology
+      name: '@lyteboat/ontology'
+      inject: [lyteboatFlywheelStartup]
+      config:
+        root: !!js ctx.lyteboatFlywheelStartup.ontologyRoot
 
     # The scoring process runs no session, so nothing runs under a default agent.
     - id: agent-preset-registry

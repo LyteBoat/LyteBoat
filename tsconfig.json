@@ -141,6 +141,9 @@
       "path": "./lyteboat/bundles/inspect"
     },
     {
+      "path": "./lyteboat/bundles/ontology-cli"
+    },
+    {
       "path": "./lyteboat/bundles/studio"
     },
     {

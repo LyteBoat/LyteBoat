@@ -2,7 +2,8 @@
  * The flywheel app's command-line provider. `lyteboat flywheel --agents <dir>`
  * runs the scoring process; `status` prints the database's state, the agents,
  * and the job counts; `score` judges one turn now and prints the judging;
- * `db export` prints the tables' DDL. A bad flag or a missing directory is a
+ * `db export` prints the tables' DDL. `--ontology <dir>` is the ontology root
+ * an agent that names domains needs to mount. A bad flag or a missing directory is a
  * usage error (exit 2), so nothing is provided.
  * @module @lyteboat/flywheel/startup
  */
@@ -29,6 +30,8 @@ export interface LyteboatFlywheelStartupValues {
   command: LyteboatFlywheelCommand
   /** Absolute agent roots; empty for the commands that read only the database. */
   agentRoots: string[]
+  /** The ontology root (`--ontology`), absolute; absent: no ontology is loaded, and an agent that names a domain fails to mount. */
+  ontologyRoot?: string
   /** The model every judging is made with, in place of each agent's declared one. */
   model?: FlywheelJudgeModel
   /** Whether this process creates the database and migrates its tables: the scoring process, and a `score` that stores. */
@@ -48,6 +51,7 @@ const USAGE = { exitCode: 2 }
 
 interface SharedOptions {
   agents?: string[]
+  ontology?: string
   model?: string
   result: string
 }
@@ -61,6 +65,14 @@ function agentRootsOf(program: Command, options: SharedOptions, required: boolea
   return agentRoots
 }
 
+/** The `--ontology` directory, absolute; undefined when the flag is absent. A path that is no directory is a usage error. */
+function ontologyRootOf(program: Command, dir: string | undefined): string | undefined {
+  if (dir === undefined) return undefined
+  const root = resolve(dir)
+  if (!existsSync(root) || !statSync(root).isDirectory()) program.error(`error: --ontology directory not found: ${root}`, USAGE)
+  return root
+}
+
 function modelOf(program: Command, options: SharedOptions): FlywheelJudgeModel | undefined {
   if (options.model === undefined) return undefined
   const slash = options.model.indexOf('/')
@@ -71,9 +83,11 @@ function modelOf(program: Command, options: SharedOptions): FlywheelJudgeModel |
 function valuesOf(program: Command, options: SharedOptions, command: LyteboatFlywheelCommand, agentsRequired: boolean): LyteboatFlywheelStartupValues {
   if (options.result !== 'text' && options.result !== 'json') program.error('error: --result must be text or json', USAGE)
   const model = modelOf(program, options)
+  const ontologyRoot = ontologyRootOf(program, options.ontology)
   return {
     command,
     agentRoots: agentRootsOf(program, options, agentsRequired),
+    ...ontologyRoot === undefined ? {} : { ontologyRoot },
     ...model === undefined ? {} : { model },
     migrate: command.kind === 'run' || (command.kind === 'score' && command.save),
     // program.error() exits, but TypeScript cannot narrow through it.
@@ -87,6 +101,7 @@ function flywheelProgram(provide: (values: LyteboatFlywheelStartupValues) => voi
     .description('Score the turns the agents answered: find ended turns, judge each with a model within the agent\'s token budget, and keep the scores in the database the Studio reads.')
     .helpOption('-h, --help', 'show this help')
     .option('--agents <dir>', 'a directory of agents (repeatable, at least one)', collect)
+    .option('--ontology <dir>', 'the ontology root: each subdirectory with a src/index.ts is one domain; needed by an agent that names ontology domains')
     .option('--model <provider/model>', 'judge with this model in place of each agent\'s declared one')
     .option('--result <format>', 'text, or json (one object on stdout)', 'text')
     .addHelpText('after', `

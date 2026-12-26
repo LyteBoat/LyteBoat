@@ -94,6 +94,9 @@ lyteboat studio account add admin --role admin < pw.txt        # Studio 工作�
 lyteboat studio --agents ./examples/agents                     # Studio 工作台：查看 agent，在对话栏里试用
 lyteboat flywheel --agents ./examples/agents                   # 另开一个进程常驻：给 serve 答完的轮次逐轮打分
 lyteboat flywheel status                                       # 数据库是否可用、各 agent 的打分状态、任务计数
+lyteboat ontology check --ontology ./examples/ontology         # 检查示例本体，列出错误和警告
+lyteboat ontology search 取消订单 --ontology ./examples/ontology   # 按说法找节点
+lyteboat ontology impact order.no_parcel_shipped --ontology ./examples/ontology   # 改这条规则会牵连什么
 ```
 
 ## 使用
@@ -106,13 +109,14 @@ lyteboat flywheel status                                       # 数据库是否
 | `lyteboat headless [选项] "任务"` | 原生底座：用 dsh 自己的 agent 回答一个任务后退出（profile `headless`，就是 dsh 的 headless 模板）；`--json`、`--session-id`、从标准输入读任务都是 dsh 一次性 runner 的，`lyteboat headless -h`。它不跑业务 agent：带 `--agents` 或 `--agent` 时退出 1，提示改用 `lyteboat serve` 或 `lyteboat eval` |
 | `lyteboat serve [选项]` | 把 `--agents` 目录里的全部 agent 以 HTTP 服务出去（profile `serve`）：`POST /chat`、`GET /agents`、`GET /health` |
 | `lyteboat eval [选项]` | 跑一个 agent 的评测用例并逐轮检查（profile `eval`）；`lyteboat eval compare <前> <后>` 比较两次运行 |
-| `lyteboat release [选项]` | 让一个 agent 过发布闸门，通过就写下它的发布锁 `<agent>/agent.release.json`（profile `eval`，同 `lyteboat eval release`）；`--agents`、`--agent` 必填；通过退出 0，被拒退出 1 并在 stderr 说明是哪一步 |
+| `lyteboat release [选项]` | 让一个 agent 过发布闸门，通过就写下它的发布锁 `<agent>/agent.release.json`（profile `eval`，同 `lyteboat eval release`）；`--agents`、`--agent` 必填，agent 声明了本体领域时加 `--ontology`；通过退出 0，被拒退出 1 并在 stderr 说明是哪一步 |
 | `lyteboat inspect [选项]` | 按业务模式的样子挂上一个 agent，打印它由什么组成：工具（怎样到达模型）、技能及每个技能的检查、评测用例文件（profile `inspect`）；不建 agent 实例，不调模型；挂上退出 0，挂不上退出 1 并说明原因 |
 | `lyteboat studio [选项]` | 启动 Studio 工作台（profile `studio`）：查看 agent；editor 可以在对话栏里和 agent 对话，会话归 editor 的账户（operator），和业务会话存在一起，概览的数字不计入；用自己的账户与角色（admin、editor、viewer）或经授权网关登录；页面在 `/studio/`：首页是全部 agent 的概览，每个 agent 有概览、技能、工具、会话四个页签，评测在 `/studio/evals`，系统信息和用户角色在右侧抽屉里；API 在 `/api/studio`；`lyteboat studio account add \| set-password \| remove \| list` 管账户，口令从标准输入读；`lyteboat studio --help` |
 | `lyteboat flywheel [选项]` | 给线上对话打分的常驻进程（profile `flywheel`）：从轮次指标里发现 `--agents` 下各 agent 新结束的轮次，在每个 agent 的 token 预算内用模型逐轮打分，分数存进数据库；只读会话日志，不建 agent 实例；`status` 看数据库和打分状态，`score` 现评一轮，`db export` 打印建表语句；`lyteboat flywheel --help` |
+| `lyteboat ontology <子命令> [选项]` | 编译 `--ontology` 目录下的各领域，再检查或查询（profile `ontology`）：`check` 列出错误和警告，`build` 打印版本号、节点数和边数、每个领域各种节点的个数，`search <说法>` 按中文名、别名、ID 或业务用词找节点，`impact <节点 ID>` 列出改一个节点会牵连的动作、规则和测试；只读源码，不挂 agent，不开数据库，不调模型 |
 | `lyteboat config dump [选项]` | 打印组合后的插件树并退出；`--default` 只看 bundle 层 |
 
-九个命令都接受：
+十个命令都接受：
 
 | 选项 | 作用 |
 |---|---|
@@ -126,6 +130,7 @@ lyteboat flywheel status                                       # 数据库是否
 |---|---|
 | `--agents <目录>` | 存放 agent 的目录（可重复，至少一个） |
 | `--agent <id>` | 要看的 agent（必填）；没有目录装着它，或参数不对，退出 2 |
+| `--ontology <目录>` | 本体根目录，agent 声明了本体领域（`ontology: { domains: [...] }`）时需要；不给就不加载本体，声明了领域的 agent 挂不上，退出 1 并说明原因；给了但不是目录是用法错误 |
 | `--result <格式>` | `text`（默认）或 `json`（一个 JSON 对象） |
 
 `lyteboat serve` 另有：
@@ -134,6 +139,7 @@ lyteboat flywheel status                                       # 数据库是否
 |---|---|
 | `--agents <目录>` | 存放 agent 的目录（可重复）；其中每个 agent 都能被 `/chat` 调用 |
 | `--release <文件>` | 代替 `--agents`：agent 的发布锁 `<agent>/agent.release.json`（可重复）；只服务锁里的 agent，它的目录内容、版本、模型或内核的 dsh 版本和锁对不上就不启动 |
+| `--ontology <目录>` | 本体根目录，agent 声明了本体领域（`ontology: { domains: [...] }`）时需要；不给就不加载本体，声明了领域的 agent 挂不上，serve 不启动并说明原因；给了但不是目录是用法错误 |
 | `--host <地址>` | `127.0.0.1`（默认）或 `0.0.0.0` |
 | `--port <端口>` | 默认 8080；0 由系统挑一个空闲端口 |
 | `--auth <方式>` | `none`（默认，只能配 `127.0.0.1`）或 `shared-secret`（`Authorization: Bearer <密钥>`） |
@@ -144,6 +150,7 @@ lyteboat flywheel status                                       # 数据库是否
 | 选项 | 作用 |
 |---|---|
 | `--agents <目录>` | 要查看的 agent 目录（可重复，至少一个）；目录一变就重新读 |
+| `--ontology <目录>` | 本体根目录，agent 声明了本体领域（`ontology: { domains: [...] }`）时需要；不给就不加载本体，声明了领域的 agent 报告为挂载失败；给了但不是目录是用法错误 |
 | `--host <地址>` | `127.0.0.1`（默认）或 `0.0.0.0`（须同时给 `--trusted-host`） |
 | `--port <端口>` | 默认 8090；0 由系统挑一个空闲端口 |
 | `--trusted-host <名字>` | 人们访问 Studio 用的主机名，或 `名字:端口`（可重复）；回环地址之外，API（`/api/studio`）只认这些 Host 头，其余回 421；页面本身不含数据，对任何 Host 都一样 |
@@ -171,6 +178,7 @@ lyteboat flywheel status                                       # 数据库是否
 | 选项 | 作用 |
 |---|---|
 | `--agents <目录>`、`--agent <id>` | 用例对着哪个 agent 跑（都必填） |
+| `--ontology <目录>` | 本体根目录，agent 声明了本体领域（`ontology: { domains: [...] }`）时需要；不给就不加载本体，声明了领域的 agent 挂不上，eval 不启动并说明原因；给了但不是目录是用法错误 |
 | `--cases <路径>` | 用例文件或目录（可重复）；默认是 agent 目录下的 `evals/` |
 | `--case <id>` | 只跑这些 id 的用例（可重复）；用例文件里没有这个 id 就跑不起来 |
 | `--run-id <id>` | 运行目录的名字（`$LYTEBOAT_HOME/evals` 下），已存在就是用法错误；默认是开始时间加 4 位十六进制 |
@@ -188,6 +196,7 @@ lyteboat flywheel status                                       # 数据库是否
 | 选项或子命令 | 作用 |
 |---|---|
 | `--agents <目录>` | 存放 agent 的目录（可重复）；常驻打分和 `score` 至少要一个，`status` 和 `db export` 可以不给 |
+| `--ontology <目录>` | 本体根目录，agent 声明了本体领域（`ontology: { domains: [...] }`）时需要；不给就不加载本体，声明了领域的 agent 报告为挂载失败；给了但不是目录是用法错误 |
 | `--model <provider/model>` | 所有 agent 都用这个模型打分；不给就用各 agent 在 `agent.yml` 里声明的模型，没声明模型的 agent 不打分 |
 | `--result <格式>` | `text`（默认）或 `json`（一个 JSON 对象） |
 | `status` | 打印数据库是否可用、各 agent 的打分状态和任务计数；数据库不可用时退出 1，不建库 |
@@ -195,6 +204,16 @@ lyteboat flywheel status                                       # 数据库是否
 | `db export` | 打印飞轮各表的建表语句，给不能自己建表的数据库账号用 |
 
 不带子命令时它常驻运行，启动后打印一行 `lyteboat flywheel: scoring <agent> (<provider>/<model>), …`。它只给真人用户的轮次打分，Studio 对话栏里的测试和用户取消的轮次不打；一个 agent 从打分进程第一次见到它起才打分，之前的轮次不补。打分的模型调用不属于任何会话，不写进会话日志，用量和复查要用的原始输出记在数据库里。评分口径、预算和 agent 自述文件 `diagnosis.yml` 见[开发业务 agent](docs/03-agent-development.md) §4.18。
+
+`lyteboat ontology` 另有：
+
+| 选项 | 作用 |
+|---|---|
+| `--ontology <目录>` | 本体根目录，默认 `./ontology`；其下每个带 `src/index.ts` 的子目录是一个领域 |
+| `--result <格式>` | `text`（默认；表格一行一条，制表符分隔，带表头）或 `json`（一个 JSON 对象） |
+| `-n, --limit <个数>` | 只用于 `search`：最多列出几条 |
+
+`impact` 的每一条写明第几层、经过谁、在哪个文件哪一行。`check` 和 `build` 有错误时退出 1，`search` 没找到、`impact` 没有这个节点也退出 1；`--ontology` 不是目录、目录下没有领域，或参数不对，退出 2。
 
 ### 编写业务 agent
 
@@ -248,7 +267,7 @@ configDependencies:
 dsh/                  内核：dsh/kernel.json 列出的 17 个 dsh 包，沿用 @deepseek-ai/* 包名
 lyteboat/             轻舟自己的 32 个包，每层一个目录
   apps/               进程：lyteboat 启动器
-  bundles/            组合：每个业务 profile 都带的业务底座 base，serve、eval、studio、inspect、flywheel 各自的 bundle
+  bundles/            组合：每个业务 profile 都带的业务底座 base，serve、eval、studio、inspect、flywheel、ontology-cli 各自的 bundle
   plugins/            能力插件
   core/               声明
   test-support/       测试支撑（testkit）
@@ -264,12 +283,13 @@ dsh.upstream.json     所跟踪的 dsh 版本
 | 路径 | 包 | 作用 |
 |---|---|---|
 | `lyteboat/apps/cli` | `@lyteboat/cli` | `lyteboat` 启动器：profile 模板、patch 叠加、启动（改编自 dsh 的 CLI） |
-| `lyteboat/bundles/base` | `@lyteboat/base` | 业务底座，serve、eval、studio、inspect、flywheel 五个 profile 都带，只有一个 patch：发行版标记与各能力插件的服务行；关掉编码工具和只为它们服务的行，关掉沙箱、审批与权限，关掉工作区 AGENTS.md、插件管理、会话标题的旁路请求（会话上传和本机包清单由内核的 dsh-base 关掉，COMPAT §8）；不挂宿主的默认技能目录，不加宿主的 persona 和 harness 身份段 |
-| `lyteboat/bundles/eval` | `@lyteboat/eval` | `lyteboat eval` 背后的 bundle：只声明选中的 agent，挂上 session-controller（不带 Web 界面）和 eval-runner，跑完按结果退出 |
-| `lyteboat/bundles/serve` | `@lyteboat/serve` | `lyteboat serve` 背后的服务 bundle：声明 `--agents` 里的全部 agent，挂上 dsh 的 session-controller（不带 Web 界面）、`/chat` 和轮次指标记录器 |
-| `lyteboat/bundles/inspect` | `@lyteboat/inspect` | `lyteboat inspect` 背后的 bundle：带业务底座，按 serve、eval 的样子挂上一个 agent（挂不上就报原因，退出码 1），用 agent-inspector 与评测记录读出它的工具（怎样到达模型）、技能及每个技能的检查、用例文件，打印成文字或一个 JSON 对象（`--result json`）；不建 agent 实例，不调模型 |
-| `lyteboat/bundles/studio` | `@lyteboat/studio` | `lyteboat studio` 背后的 bundle：带业务底座，agent 的工具和技能按 serve 的样子挂上；声明 `--agents` 里的全部 agent（目录变了就重载），挂上 agent-inspector、session-index、轮次指标读取器、评测记录、studio-auth、studio-api 与 studio-web；对话栏经 session-controller 和不开路由的 chat-api 跑会话，不提供 `/chat`、dsh 自己的 `/api` 和 `/api/remote.mux`；它起的评测运行是 `lyteboat eval` 子进程；`account` 子命令管账户 |
-| `lyteboat/bundles/flywheel` | `@lyteboat/flywheel` | `lyteboat flywheel` 背后的 bundle：带业务底座，声明 `--agents` 里的全部 agent（目录变了就重载，挂不上的只记日志），挂上 agent-inspector、session-index、轮次指标读取器、datasource-sql 和飞轮的 store、judge、worker；常驻时启动 worker 并报告给哪些 agent 打分、用什么模型，`status`、`score`、`db export` 答完就退出；不建 agent 实例，不写会话 |
+| `lyteboat/bundles/base` | `@lyteboat/base` | 业务底座，serve、eval、studio、inspect、flywheel、ontology 六个 profile 都带，只有一个 patch：发行版标记与各能力插件的服务行；关掉编码工具和只为它们服务的行，关掉沙箱、审批与权限，关掉工作区 AGENTS.md、插件管理、会话标题的旁路请求（会话上传和本机包清单由内核的 dsh-base 关掉，COMPAT §8）；不挂宿主的默认技能目录，不加宿主的 persona 和 harness 身份段 |
+| `lyteboat/bundles/eval` | `@lyteboat/eval` | `lyteboat eval` 背后的 bundle：只声明选中的 agent，挂上 session-controller（不带 Web 界面）和 eval-runner，跑完按结果退出；挂 `@lyteboat/ontology`（`root` 取自 `--ontology`），不挂记录库，动作只核对，提交返回 `disabled` |
+| `lyteboat/bundles/serve` | `@lyteboat/serve` | `lyteboat serve` 背后的服务 bundle：声明 `--agents` 里的全部 agent，挂上 dsh 的 session-controller（不带 Web 界面）、`/chat` 和轮次指标记录器；挂 `@lyteboat/ontology`（`root` 取自 `--ontology`），另有 `@lyteboat/datasource-sql`、`@lyteboat/ontology-store`、`@lyteboat/ontology-store/runs` 三行存办理台账和运行记录 |
+| `lyteboat/bundles/inspect` | `@lyteboat/inspect` | `lyteboat inspect` 背后的 bundle：带业务底座，按 serve、eval 的样子挂上一个 agent（挂不上就报原因，退出码 1），用 agent-inspector 与评测记录读出它的工具（怎样到达模型）、技能及每个技能的检查、用例文件，打印成文字或一个 JSON 对象（`--result json`）；挂 `@lyteboat/ontology`（`root` 取自 `--ontology`），不挂记录库，动作只核对，提交返回 `disabled`；不建 agent 实例，不调模型 |
+| `lyteboat/bundles/studio` | `@lyteboat/studio` | `lyteboat studio` 背后的 bundle：带业务底座，agent 的工具和技能按 serve 的样子挂上；声明 `--agents` 里的全部 agent（目录变了就重载），挂上 agent-inspector、session-index、轮次指标读取器、评测记录、studio-auth、studio-api 与 studio-web；对话栏经 session-controller 和不开路由的 chat-api 跑会话，不提供 `/chat`、dsh 自己的 `/api` 和 `/api/remote.mux`；它起的评测运行是 `lyteboat eval` 子进程；挂 `@lyteboat/ontology`（`root` 取自 `--ontology`），另有 `@lyteboat/datasource-sql`、`@lyteboat/ontology-store`、`@lyteboat/ontology-store/runs` 三行存办理台账和运行记录；`account` 子命令管账户 |
+| `lyteboat/bundles/flywheel` | `@lyteboat/flywheel` | `lyteboat flywheel` 背后的 bundle：带业务底座，声明 `--agents` 里的全部 agent（目录变了就重载，挂不上的只记日志），挂上 agent-inspector、session-index、轮次指标读取器、datasource-sql 和飞轮的 store、judge、worker；常驻时启动 worker 并报告给哪些 agent 打分、用什么模型，`status`、`score`、`db export` 答完就退出；挂 `@lyteboat/ontology`（`root` 取自 `--ontology`），不挂本体的记录库，动作只核对，提交返回 `disabled`；不建 agent 实例，不写会话 |
+| `lyteboat/bundles/ontology-cli` | `@lyteboat/ontology-cli` | `lyteboat ontology` 背后的 bundle：带业务底座，`@lyteboat/ontology` 这一行编译 `--ontology` 下的领域，检查出错误时留下来而不是拒绝启动，最后一行按子命令打印检查结果、各领域的节点、检索命中或影响范围（文字或 `--result json` 的一个 JSON 对象）后退出；不声明 agent，不开数据库，不调模型 |
 | `lyteboat/plugins/distro` | `@lyteboat/distro` | `lyteboatDistro` 服务：内核来自哪个 dsh 版本、这次构建带了哪些内核扩展 |
 | `lyteboat/plugins/tool-policy` | `@lyteboat/tool-policy` | 工具可见性、状态增量；`./agent` 在 agent 的组合文件里声明策略，`inherited: visible \| hidden` 决定没有声明点名的继承工具是否可见；`visible(scope)` 回答一个新 agent 在某个常驻作用域下、激活之前看得到的工具；`foldState(events)` 从一份存下的日志折出会话状态 |
 | `lyteboat/plugins/model-side-call` | `@lyteboat/model-side-call` | 旁路模型调用（技能路由、准入分类）：各自带超时，每次调用在会话里留一条 plugin record 审计记录；在 `maxTokens` 处截断的回答算失败；`reasoningEffort` 配置旁路调用请求的推理强度 |
@@ -295,7 +315,7 @@ dsh.upstream.json     所跟踪的 dsh 版本
 | `lyteboat/plugins/flywheel-worker` | `@lyteboat/flywheel-worker` | 飞轮的 worker：从轮次指标里发现新结束的轮次并排队，在每个 agent 的每日和每分钟 token 预算内领任务、调 judge、存结果，按保留期清理；`scoreTurn` 在队列之外现评一轮 |
 | `lyteboat/plugins/ontology` | `@lyteboat/ontology` | 本体引擎（建设中，目前只有声明函数、登记表和图的数据结构）：领域用代码声明对象、关系、规则、计算、动作、数据源、网关和业务字典，`ontology` 服务把它们编译成一张内存图并检查；取数、判规则、等用户确认、提交都由引擎做，不调用模型 |
 | `lyteboat/plugins/ontology-store` | `@lyteboat/ontology-store` | 本体的表、迁移和表上的全部查询，存在 `@lyteboat/datasource-sql` 的库里：办理台账（`ontologyStore`，每次提交一行，请求键唯一，状态只能从指定的旧状态改走）和运行记录（`./runs`，每次引擎调用一行，读的时候并成一笔笔办理来计数和列最近几笔） |
-| `lyteboat/core/contracts` | `@lyteboat/contracts` | 轻舟在 dsh 接缝上的声明：工具与技能元数据、内核的 `lyteboat/*` 事件（再导出）、日志节点、投影键、提示词顺序、`LyteboatDistro`，以及所声明 JSON 类型的 zod schema；`./studio` 是 Studio API 的请求与回答类型，`./cli` 是 `lyteboat inspect --result json` 输出的类型与 schema、`lyteboat flywheel status --result json` 输出的类型，以及模式 runner 的 id 表，`./flywheel` 是飞轮的评分标准常量和各包共用的类型与 schema |
+| `lyteboat/core/contracts` | `@lyteboat/contracts` | 轻舟在 dsh 接缝上的声明：工具与技能元数据、内核的 `lyteboat/*` 事件（再导出）、日志节点、投影键、提示词顺序、`LyteboatDistro`，以及所声明 JSON 类型的 zod schema；`./studio` 是 Studio API 的请求与回答类型，`./cli` 是 `lyteboat inspect --result json` 输出的类型与 schema、`lyteboat flywheel status --result json` 输出的类型、`lyteboat ontology … --result json` 输出的类型，以及模式 runner 的 id 表，`./flywheel` 是飞轮的评分标准常量和各包共用的类型与 schema |
 | `examples/agents/finance` | `@lyteboat/agent-finance` | 金融智能体：刻意做到最小的示例业务 agent，只用公开理财常识。资产总览、按「100 减年龄」的配置诊断（两张卡）、三个概念的投资者教育，三个路由技能；每轮第一步先准入（未授权出门槛卡、范围外拒识、投教与寒暄放行），客户由请求上下文指明 |
 | `lyteboat/test-support/testkit` | `@lyteboat/testkit` | 测试支撑：单元宿主（dsh 服务、内核的 agent loop）与 `MockAdapter`、进程内组合启动（评测、inspect 这类跑到退出，serve、Studio 这类边跑边测）、每个测试文件的临时 home 与工作区、会话日志读取与重开检查、JSON Lines 文件读取、脚本化模型、`/chat` 与 Studio 对话栏的测试客户端、启动器进程 |
 
@@ -329,7 +349,7 @@ dsh.upstream.json     所跟踪的 dsh 版本
 ## 状态与路线图
 
 - 跟踪 dsh **0.3.0-rc.4**（`dsh.upstream.json`）。内核是它的导入，加上轻舟登记的三个扩展（`agent-loop-intake`、`agent-loop-pre-assemble`、`session-controller-prompt-source`）和 dsh-base 的一项发行版策略（关掉三项上传，COMPAT §8），上面所有闸门都对它通过。
-- 提供九个命令：原生底座的 `lyteboat web`（dsh 的 web 应用）和 `headless`（一次性任务，dsh 自己的 agent 作答）；业务底座的 `serve`（`/chat` 服务）、`eval`（评测用例）、`release`（发布闸门与发布锁）、`inspect`（agent 由什么组成）、`studio`（Studio 工作台）、`flywheel`（给线上对话打分）；以及看任一 profile 组合后插件树的 `config dump`，以及它们背后的能力插件、金融智能体、发行版工具与 17 包内核、兼容性闸门 G1–G6。完整清单见 [CHANGELOG](CHANGELOG.md)。
+- 提供十个命令：原生底座的 `lyteboat web`（dsh 的 web 应用）和 `headless`（一次性任务，dsh 自己的 agent 作答）；业务底座的 `serve`（`/chat` 服务）、`eval`（评测用例）、`release`（发布闸门与发布锁）、`inspect`（agent 由什么组成）、`studio`（Studio 工作台）、`flywheel`（给线上对话打分）、`ontology`（检查、构建、检索本体，查改动的影响范围）；以及看任一 profile 组合后插件树的 `config dump`，以及它们背后的能力插件、金融智能体、发行版工具与 17 包内核、兼容性闸门 G1–G6。完整清单见 [CHANGELOG](CHANGELOG.md)。
 - 飞轮分四步做，第一步已经做完：打分进程 `lyteboat flywheel`、SQL 数据源（SQLite）、评分表与任务队列、judge 和 worker。还没做的依次是：业务洞察页面和日报；深度复盘和转评测用例；MySQL。评分质量还没有用真模型对照过。
 - 已知限制：
   - 业务模式的模型请求里还有几处宿主的痕迹：dsh 的技能调用消息带着技能目录的绝对路径；上下文压缩的摘要指令是按编码助手写的；每个循环请求带一条 working-directory 运行时上下文，内容是服务器上 agent 工作目录的绝对路径。persona 里不能再写 `{{cwd}}`：dsh 不再提供这个变量，留着它请求前就报错。另外，启动器仍会读它启动目录里的 `.env`（留给运维放部署配置）。

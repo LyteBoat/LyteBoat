@@ -1725,6 +1725,9 @@ importers:
       '@lyteboat/inspect':
         specifier: workspace:*
         version: link:../../bundles/inspect
+      '@lyteboat/ontology-cli':
+        specifier: workspace:*
+        version: link:../../bundles/ontology-cli
       '@lyteboat/serve':
         specifier: workspace:*
         version: link:../../bundles/serve
@@ -1822,6 +1825,9 @@ importers:
       '@lyteboat/eval-runner':
         specifier: workspace:*
         version: link:../../plugins/eval-runner
+      '@lyteboat/ontology':
+        specifier: workspace:*
+        version: link:../../plugins/ontology
       commander:
         specifier: 'catalog:'
         version: 15.0.0
@@ -1868,6 +1874,9 @@ importers:
       '@lyteboat/flywheel-worker':
         specifier: workspace:*
         version: link:../../plugins/flywheel-worker
+      '@lyteboat/ontology':
+        specifier: workspace:*
+        version: link:../../plugins/ontology
       '@lyteboat/session-index':
         specifier: workspace:*
         version: link:../../plugins/session-index
@@ -1914,6 +1923,9 @@ importers:
       '@lyteboat/eval-runner':
         specifier: workspace:*
         version: link:../../plugins/eval-runner
+      '@lyteboat/ontology':
+        specifier: workspace:*
+        version: link:../../plugins/ontology
       commander:
         specifier: 'catalog:'
         version: 15.0.0
@@ -1933,6 +1945,40 @@ importers:
       '@lyteboat/testkit':
         specifier: workspace:*
         version: link:../../test-support/testkit
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.6
+
+  lyteboat/bundles/ontology-cli:
+    dependencies:
+      '@deepseek-ai/dsh-cmdline':
+        specifier: 0.3.0-rc.4
+        version: 0.3.0-rc.4(@deepseek-ai/cordis-plugin-loader@1.2.1)(@deepseek-ai/cordis@4.2.1)
+      '@lyteboat/contracts':
+        specifier: workspace:*
+        version: link:../../core/contracts
+      '@lyteboat/ontology':
+        specifier: workspace:*
+        version: link:../../plugins/ontology
+      commander:
+        specifier: 'catalog:'
+        version: 15.0.0
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: catalog:cordis
+        version: 4.2.1(@deepseek-ai/cordis-plugin-include@1.2.1)(@deepseek-ai/cordis-plugin-loader@1.2.1)
+      '@deepseek-ai/cordis-plugin-loader':
+        specifier: catalog:cordis
+        version: 1.2.1(@deepseek-ai/cordis@4.2.1)(node-addon-require-builtin@0.1.10)
+      '@lyteboat/base':
+        specifier: workspace:*
+        version: link:../base
+      '@lyteboat/testkit':
+        specifier: workspace:*
+        version: link:../../test-support/testkit
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.6
 
   lyteboat/bundles/serve:
     dependencies:
@@ -1966,6 +2012,15 @@ importers:
       '@lyteboat/contracts':
         specifier: workspace:*
         version: link:../../core/contracts
+      '@lyteboat/datasource-sql':
+        specifier: workspace:*
+        version: link:../../plugins/datasource-sql
+      '@lyteboat/ontology':
+        specifier: workspace:*
+        version: link:../../plugins/ontology
+      '@lyteboat/ontology-store':
+        specifier: workspace:*
+        version: link:../../plugins/ontology-store
       '@lyteboat/turn-metrics':
         specifier: workspace:*
         version: link:../../plugins/turn-metrics
@@ -2030,9 +2085,18 @@ importers:
       '@lyteboat/contracts':
         specifier: workspace:*
         version: link:../../core/contracts
+      '@lyteboat/datasource-sql':
+        specifier: workspace:*
+        version: link:../../plugins/datasource-sql
       '@lyteboat/eval-runner':
         specifier: workspace:*
         version: link:../../plugins/eval-runner
+      '@lyteboat/ontology':
+        specifier: workspace:*
+        version: link:../../plugins/ontology
+      '@lyteboat/ontology-store':
+        specifier: workspace:*
+        version: link:../../plugins/ontology-store
       '@lyteboat/session-index':
         specifier: workspace:*
         version: link:../../plugins/session-index

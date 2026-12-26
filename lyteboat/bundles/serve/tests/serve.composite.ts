@@ -327,7 +327,7 @@ describe('lyteboat serve startup (in process)', () => {
 
   afterAll(() => { scratch.remove() })
 
-  it('refuses to serve every interface without auth, and needs an agent directory', async () => {
+  it('refuses to serve every interface without auth, needs an agent directory, and needs --ontology to be a directory', async () => {
     const run = scratch.run('startup')
     const target = { cwd: run.workspace, home: run.home, env: { DSH_TELEMETRY_DISABLED: '1' } }
 
@@ -338,6 +338,11 @@ describe('lyteboat serve startup (in process)', () => {
     expect(open.stderr).toContain('error: --auth none serves only 127.0.0.1; use --auth shared-secret with --host 0.0.0.0')
     expect(none.code).not.toBe(0)
     expect(none.stderr).toContain('error: at least one --agents directory or --release lock is required')
+
+    const ontology = await bootComposition({ bundles: LYTEBOAT_SERVE_BUNDLES, args: ['--agents', AGENTS, '--ontology', join(AGENTS, 'no-such-directory')], ...target })
+
+    expect(ontology.code).not.toBe(0)
+    expect(ontology.stderr).toContain('error: --ontology directory not found')
   })
 
   it('refuses to serve an agent that declares a model other than the one this process runs', async () => {
