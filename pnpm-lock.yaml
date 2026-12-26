@@ -2199,6 +2199,9 @@ importers:
       '@lyteboat/model-side-call':
         specifier: workspace:*
         version: link:../model-side-call
+      '@lyteboat/ontology':
+        specifier: workspace:*
+        version: link:../ontology
       '@lyteboat/request-admission':
         specifier: workspace:*
         version: link:../request-admission
@@ -2658,6 +2661,9 @@ importers:
       '@deepseek-ai/cordis':
         specifier: catalog:cordis
         version: 4.2.1(@deepseek-ai/cordis-plugin-include@1.2.1)(@deepseek-ai/cordis-plugin-loader@1.2.1)
+      '@deepseek-ai/dsh-system-prompt':
+        specifier: workspace:*
+        version: link:../../../dsh/core/system-prompt
       '@lyteboat/testkit':
         specifier: workspace:*
         version: link:../../test-support/testkit
