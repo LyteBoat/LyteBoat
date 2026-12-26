@@ -1,0 +1,22 @@
+{
+  "name": "@lyteboat/ontology-domain-order",
+  "version": "0.0.1",
+  "private": true,
+  "license": "MIT",
+  "description": "lyteboat's example ontology domain: the orders of a made-up online shop. Buyers, orders, and parcels with their data providers, the rules that say whether an order or a parcel may be cancelled, two calculations, the two cancel actions, the order system's gateway, and one business dictionary entry; every order and parcel is invented",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@lyteboat/source": "./src/index.ts",
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    }
+  },
+  "files": [
+    "lib"
+  ],
+  "dependencies": {
+    "@lyteboat/ontology": "workspace:*",
+    "zod": "catalog:"
+  }
+}

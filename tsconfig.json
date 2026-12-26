@@ -153,6 +153,9 @@
       "path": "./examples/agents/finance"
     },
     {
+      "path": "./examples/ontology/order"
+    },
+    {
       "path": "./lyteboat/test-support/testkit"
     }
   ]
