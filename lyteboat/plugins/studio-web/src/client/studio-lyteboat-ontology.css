@@ -1,0 +1,5 @@
+/* The ontology page beside nano's ontology.css, which is written against a newer index.css than the one under nano/. */
+
+/* `--meta-dock-space` is the room that index.css leaves for its floating dock; the detail panel and the checks list pad by it.
+   The older index.css centers the placeholder page's content. */
+.studio-ontology-page { --meta-dock-space: 0px; justify-content: flex-start; }
