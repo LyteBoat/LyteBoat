@@ -17,6 +17,7 @@ import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@lyteboat/a2ui'
 import type {} from '@lyteboat/request-admission'
 import type {} from '@lyteboat/model-side-call'
+import type { OntologyAgentQuery } from '@lyteboat/ontology'
 import type {} from '@lyteboat/request-context'
 import type {} from '@lyteboat/skill-router'
 import type {} from '@lyteboat/tool-policy'
@@ -84,7 +85,7 @@ export async function mountLyteboatAgent(ctx: Context, agentDef: LyteboatAgentDe
     }
   }
   const agentPath = (relativePath: string): string => resolve(agentDir, relativePath)
-  const { persona, skillRouting, toolPolicy, admission, tools, a2uiRenderTool, eventListeners } = agentDef
+  const { persona, skillRouting, toolPolicy, admission, tools, ontology, a2uiRenderTool, eventListeners } = agentDef
   if (persona !== undefined) await step('persona', () => ctx.plugin(dshPersona, persona))
   if (skillRouting !== undefined) await step('skillRouting', () => ctx.skillRouter.declare(skillRouting))
   if (toolPolicy !== undefined) {
@@ -100,8 +101,18 @@ export async function mountLyteboatAgent(ctx: Context, agentDef: LyteboatAgentDe
   // Built on first use: the four services are injected only when the definition has a hook. The host
   // holds bound methods, not the services, so a hook reaches nothing beyond what its type names.
   let host: LyteboatAgentHost | undefined
+  const ontologyQuery = (): OntologyAgentQuery => {
+    // The `ontology` service is injected only for a definition that declares the field.
+    const agentQuery = ontology === undefined ? undefined : ctx.ontology.queryOf(agentDef.agentId)
+    if (agentQuery === undefined) throw new Error(`lyteboat agent def ${agentDef.agentId}: host.ontology needs the agent to declare ontology domains, and is usable once the agent is mounted`)
+    return agentQuery
+  }
   const hostOfAgent = (): LyteboatAgentHost => host ??= {
     agentPath,
+    ontology: {
+      query: (...queryArgs) => ontologyQuery().query(...queryArgs),
+      readBusinessDictionaryValue: (...readArgs) => ontologyQuery().readBusinessDictionaryValue(...readArgs),
+    },
     a2ui: { renderCard: (...cardArgs) => ctx.a2ui.renderCard(...cardArgs) },
     modelSideCall: { generate: (...callArgs) => ctx.modelSideCall.generate(...callArgs) },
     requestContext: { contextOf: (...contextArgs) => ctx.requestContext.contextOf(...contextArgs) },
@@ -112,6 +123,10 @@ export async function mountLyteboatAgent(ctx: Context, agentDef: LyteboatAgentDe
     await step('tools', () => {
       for (const { definition, ...toolMeta } of checkedLyteboatAgentTools(tools(hostOfAgent()))) ctx.toolPolicy.register(definition, toolMeta)
     })
+  }
+  if (ontology !== undefined) {
+    const { domains, presenter } = ontology
+    await step('ontology', () => ctx.ontology.declare({ agentId: agentDef.agentId, domains, ...presenter === undefined ? {} : { presenter: presenter(hostOfAgent()) } }))
   }
   if (a2uiRenderTool !== undefined) {
     const { templatesDir, ...renderToolOptions } = a2uiRenderTool

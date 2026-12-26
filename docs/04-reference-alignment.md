@@ -724,6 +724,8 @@ $ curl -s 127.0.0.1:<端口>/chat -H 'content-type: application/json' \
 
 已有的能力见第 3 节。F7（Studio 的 Meta-Agent 与草稿）暂停，优先级降低，没有排期；它已经落地的只有 `lyteboat inspect`（按业务模式挂上 agent，打印它的工具、技能与检查、用例文件，3.8）。F8（多实例与租户，6.5）、F9（评测的 judge、校准、调优与 profile，6.6）排在下面各步里。记忆、MCP、沙箱与人工审批见 6.3、6.7 和 2.5。
 
+本体不在本文的对照范围内：它不是参考实现的能力，是从 lyteboat-nano 移植的引擎，已经落地（`@lyteboat/ontology`、`@lyteboat/ontology-store`）。领域怎么声明、agent 怎么用，见 [06-ontology.md](06-ontology.md)。
+
 下面各小节只写还没做的部分。
 
 计划完成后的组合（实线框是已有的包，虚线框是计划中的）：
@@ -747,7 +749,7 @@ flowchart TB
     AG2["第二个领域 agent"]
   end
   subgraph PLUGINS["plugins"]
-    HAVE["tool-policy · skill-router · a2ui<br/>model-side-call · request-context · request-admission<br/>history-import · distro · agent-catalog · agent-definition<br/>chat-api · eval-runner<br/>agent-inspector · session-index · turn-metrics<br/>studio-auth · studio-api · studio-web<br/>datasource-sql（SQLite）· flywheel-store · flywheel-judge · flywheel-worker"]
+    HAVE["tool-policy · skill-router · a2ui<br/>model-side-call · request-context · request-admission<br/>history-import · distro · agent-catalog · agent-definition<br/>chat-api · eval-runner<br/>agent-inspector · session-index · turn-metrics<br/>studio-auth · studio-api · studio-web<br/>datasource-sql（SQLite）· flywheel-store · flywheel-judge · flywheel-worker<br/>ontology · ontology-store"]
     WIRE["其余出口协议 · suggestion · step-budget<br/>session-directory"]
     JUDGE["LLM judge · 校准 · 调优 · profile（F9）"]
     INSIGHT["业务洞察页面与日报 · 深度复盘与转用例"]

@@ -1,0 +1,27 @@
+# The @lyteboat/ontology-cli bundle patch: lyteboat's ontology commands over
+# dsh-base and @lyteboat/base. The startup row parses `lyteboat ontology
+# check | build | search | impact` into the `lyteboatOntologyCliStartup`
+# service; the ontology row compiles the domains under `--ontology` and keeps
+# the errors of the checks instead of refusing to start, so the last row can
+# print them; the last row prints what the command asked for and exits. No
+# agent is declared, no database is opened, and no model is called. The
+# `systemPrompt` service the ontology row needs comes from dsh-base, listed
+# with @lyteboat/base before this bundle in the ontology profile.
+
+- insert:
+    - id: lyteboat-ontology-startup
+      name: '@lyteboat/ontology-cli/startup'
+
+    - id: ontology
+      name: '@lyteboat/ontology'
+      inject: [lyteboatOntologyCliStartup]
+      config:
+        root: !!js ctx.lyteboatOntologyCliStartup.ontologyRoot
+        onError: report
+
+    - id: lyteboat-ontology
+      name: '@lyteboat/ontology-cli'
+
+# A command applies the user layers at startup only, as the one-shot does.
+- id: hmr
+  disabled: true

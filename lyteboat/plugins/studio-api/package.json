@@ -26,6 +26,8 @@
     "@lyteboat/chat-api": "workspace:*",
     "@lyteboat/contracts": "workspace:*",
     "@lyteboat/eval-runner": "workspace:*",
+    "@lyteboat/ontology": "workspace:*",
+    "@lyteboat/ontology-store": "workspace:*",
     "@lyteboat/session-index": "workspace:*",
     "@lyteboat/studio-auth": "workspace:*",
     "@lyteboat/turn-metrics": "workspace:*",

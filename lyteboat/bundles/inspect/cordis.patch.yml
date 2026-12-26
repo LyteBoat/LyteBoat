@@ -1,7 +1,8 @@
 # The @lyteboat/inspect bundle patch: lyteboat's inspect mode over dsh-base and
 # @lyteboat/base. The startup row parses `lyteboat inspect` into the
 # `lyteboatInspectStartup` service; the agent catalog declares the one agent
-# from its root, reporting a failure instead of refusing the tree; the agent
+# from its root, reporting a failure instead of refusing the tree; the
+# ontology row compiles the domains under `--ontology`; the agent
 # inspector reads it from its standing scope and the eval records read its
 # case files; the last row prints what it found and exits. No agent instance
 # is created and no model is called. The agent loop comes from dsh-base, and
@@ -20,6 +21,15 @@
         roots: !!js ctx.lyteboatInspectStartup.agentRoots
         include: !!js "[ctx.lyteboatInspectStartup.agent]"
         strict: false
+
+    # Always there; without `--ontology` no ontology is loaded, and an agent
+    # that names a domain fails to mount. No ontology store is mounted: an
+    # action is validated, and its submit returns `disabled`.
+    - id: ontology
+      name: '@lyteboat/ontology'
+      inject: [lyteboatInspectStartup]
+      config:
+        root: !!js ctx.lyteboatInspectStartup.ontologyRoot
 
     - id: agent-preset-registry
       name: '@deepseek-ai/dsh-agent-preset-registry'

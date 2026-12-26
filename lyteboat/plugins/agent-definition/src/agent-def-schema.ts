@@ -20,6 +20,7 @@ import type {
   LyteboatAgentDef,
   LyteboatAgentEventListeners,
   LyteboatAgentEventName,
+  LyteboatAgentOntology,
   LyteboatAgentTool,
   LyteboatAgentToolPolicy,
 } from './index.ts'
@@ -62,6 +63,11 @@ const a2uiRenderToolSchema = z.strictObject({
   } satisfies LyteboatAgentShape<A2uiComponentCatalog>).exactOptional(),
 } satisfies LyteboatAgentShape<LyteboatAgentA2uiRenderTool>)
 
+const ontologySchema = z.strictObject({
+  domains: z.array(z.string().min(1)).min(1),
+  presenter: functionSchema('(host) => presenter').exactOptional(),
+} satisfies LyteboatAgentShape<LyteboatAgentOntology>)
+
 const lyteboatAgentDefSchema = z.strictObject({
   ...lyteboatAgentDefIdentitySchema.shape,
   persona: personaSchema.exactOptional(),
@@ -70,6 +76,7 @@ const lyteboatAgentDefSchema = z.strictObject({
   toolPolicy: toolPolicySchema.exactOptional(),
   tools: functionSchema('(host) => tools').exactOptional(),
   admission: functionSchema('(host) => admission').exactOptional(),
+  ontology: ontologySchema.exactOptional(),
   a2uiRenderTool: a2uiRenderToolSchema.exactOptional(),
   eventListeners: functionSchema('(host) => listeners').exactOptional(),
 } satisfies LyteboatAgentShape<LyteboatAgentDef>)

@@ -5,7 +5,8 @@
  * plays a recorded run back without a model; `--run-id` names the run's
  * directory, which must not exist yet); `lyteboat eval compare <before> <after>` compares two
  * runs; `lyteboat eval release --agents <dir> --agent <id>` (also `lyteboat
- * release`) puts the agent through the release gate. A run is named by its
+ * release`) puts the agent through the release gate. A run and a release take
+ * `--ontology <dir>`, the ontology root an agent that names domains needs. A run is named by its
  * directory or by its id under `$LYTEBOAT_HOME/evals`. A bad flag, a missing
  * directory, or a replay without a recorded run is a usage error (exit 2), so
  * nothing is provided.
@@ -60,6 +61,8 @@ export interface LyteboatEvalStartupValues {
   agentRoots: string[]
   /** The agents the catalog declares: the one the cases talk to, or the one released. */
   include: string[]
+  /** The ontology root (`--ontology`), absolute; absent: no ontology is loaded, and an agent that names a domain fails to mount. */
+  ontologyRoot?: string
   command: LyteboatEvalRunCommand | LyteboatEvalCompareCommand | LyteboatEvalReleaseCommand
 }
 
@@ -96,6 +99,14 @@ function agentOf(cmd: Command, options: { agents?: string[]; agent?: string }): 
   return { agentRoots, agent }
 }
 
+/** The `--ontology` directory, absolute; undefined when the flag is absent. A path that is no directory is a usage error. */
+function ontologyRootOf(program: Command, dir: string | undefined): string | undefined {
+  if (dir === undefined) return undefined
+  const root = resolve(dir)
+  if (!existsSync(root) || !statSync(root).isDirectory()) program.error(`error: --ontology directory not found: ${root}`, USAGE)
+  return root
+}
+
 /** A new run's id: its UTC start to the second, and four random hex digits. */
 function newRunId(): string {
   return `${new Date().toISOString().replace(/[-:]/gu, '').replace(/\.\d+Z$/u, 'Z')}-${randomBytes(2).toString('hex')}`
@@ -110,6 +121,7 @@ function command(): Command {
     .enablePositionalOptions()
     .option('--agents <dir>', 'a directory of agents (repeatable, at least one)', collect)
     .option('--agent <id>', 'the agent whose cases run')
+    .option('--ontology <dir>', 'the ontology root: each subdirectory with a src/index.ts is one domain; needed by an agent that names ontology domains')
     .option('--cases <path>', 'a case file or a directory of them (repeatable; default: the agent\'s evals/)', collect)
     .option('--case <id>', 'run only this case (repeatable; default: every case)', collect)
     .option('--run-id <id>', 'the run\'s id, its directory under $LYTEBOAT_HOME/evals; it must not exist yet (default: the start time and four random hex digits)')
@@ -137,8 +149,9 @@ export default class LyteboatEvalStartup {
   constructor(ctx: Context) {
     const program = command()
     program.action(() => {
-      const options = program.opts<{ agents?: string[]; agent?: string; cases?: string[]; case?: string[]; runId?: string; model: string; from?: string }>()
+      const options = program.opts<{ agents?: string[]; agent?: string; ontology?: string; cases?: string[]; case?: string[]; runId?: string; model: string; from?: string }>()
       const { agentRoots, agent } = agentOf(program, options)
+      const ontologyRoot = ontologyRootOf(program, options.ontology)
       if (options.model !== 'real' && options.model !== 'replay') program.error('error: --model must be real or replay', USAGE)
       // program.error() exits, but TypeScript cannot narrow through it.
       const mode = options.model === 'replay' ? 'replay' : 'real'
@@ -152,6 +165,7 @@ export default class LyteboatEvalStartup {
       ctx.provide(LYTEBOAT_EVAL_STARTUP_SERVICE, {
         agentRoots,
         include: [agent],
+        ...ontologyRoot === undefined ? {} : { ontologyRoot },
         command: { action: 'run', agent, cases, caseIds: options.case ?? [], mode, from, runDir },
       } satisfies LyteboatEvalStartupValues)
     })
@@ -174,11 +188,14 @@ export default class LyteboatEvalStartup {
       .description('put an agent through the release gate and write <agent>/agent.release.json: agent.yml declares a version and a model; evals/baseline is a real run of this agent on that model; replaying it shows every turn as recorded and passes; no lock releases the same version with other content (exit 1 when the gate refuses)')
       .option('--agents <dir>', 'a directory of agents (repeatable, at least one)', collect)
       .option('--agent <id>', 'the agent to release')
-      .action((options: { agents?: string[]; agent?: string }) => {
+      .option('--ontology <dir>', 'the ontology root: each subdirectory with a src/index.ts is one domain; needed by an agent that names ontology domains')
+      .action((options: { agents?: string[]; agent?: string; ontology?: string }) => {
         const { agentRoots, agent } = agentOf(release, options)
+        const ontologyRoot = ontologyRootOf(release, options.ontology)
         ctx.provide(LYTEBOAT_EVAL_STARTUP_SERVICE, {
           agentRoots,
           include: [agent],
+          ...ontologyRoot === undefined ? {} : { ontologyRoot },
           command: { action: 'release', agent, runDir: dshHomePath('evals', newRunId()) },
         } satisfies LyteboatEvalStartupValues)
       })

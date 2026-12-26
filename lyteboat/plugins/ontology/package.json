@@ -1,0 +1,56 @@
+{
+  "name": "@lyteboat/ontology",
+  "version": "0.1.1",
+  "license": "MIT",
+  "description": "lyteboat's ontology engine: a domain declares its business in code (object types, links, rules, calculations, actions, data providers, gateways, business dictionary entries), the ontology service compiles the domains into one in-memory graph and checks it, and an agent that names domains gets three fixed tools and the domains' catalog; fetching facts, judging rules, confirming, and submitting never call a model",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lyteboat/lyteboat.git",
+    "directory": "lyteboat/plugins/ontology"
+  },
+  "homepage": "https://github.com/lyteboat/lyteboat#readme",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@lyteboat/source": "./src/index.ts",
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./code-graph": {
+      "@lyteboat/source": "./src/code-graph/index.ts",
+      "types": "./lib/code-graph/index.d.ts",
+      "default": "./lib/code-graph/index.js"
+    }
+  },
+  "files": [
+    "lib"
+  ],
+  "dependencies": {
+    "@lyteboat/contracts": "workspace:*",
+    "@lyteboat/ontology-store": "workspace:*",
+    "@lyteboat/request-context": "workspace:*",
+    "@lyteboat/tool-policy": "workspace:*",
+    "@deepseek-ai/schemastery": "catalog:",
+    "typescript": "^6.0.3",
+    "zod": "catalog:"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "catalog:cordis",
+    "@deepseek-ai/dsh-agent": "workspace:*",
+    "@deepseek-ai/dsh-system-prompt": "workspace:*",
+    "@deepseek-ai/dsh-tools": "workspace:*"
+  },
+  "devDependencies": {
+    "@lyteboat/datasource-sql": "workspace:*",
+    "@lyteboat/distro": "workspace:*",
+    "@lyteboat/testkit": "workspace:*",
+    "@deepseek-ai/cordis": "catalog:cordis",
+    "@deepseek-ai/dsh-agent": "workspace:*",
+    "@deepseek-ai/dsh-session": "workspace:*",
+    "@deepseek-ai/dsh-system-prompt": "workspace:*",
+    "@deepseek-ai/dsh-tools": "workspace:*"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

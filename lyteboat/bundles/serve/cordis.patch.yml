@@ -2,7 +2,9 @@
 # @lyteboat/base. The startup row parses `--agents` or `--release` / `--host` /
 # `--port` / `--auth` / `--secret-env` into the `lyteboatServeStartup`
 # service; the agent catalog declares every agent of the roots, or the
-# released agents pinned to their locks; dsh's session
+# released agents pinned to their locks; the ontology row compiles the
+# domains under `--ontology`, and the SQL datasource and the ontology store's
+# two rows hold the execution ledger and the run log; dsh's session
 # controller runs without the web UI (workspace, connection, and file upload are
 # its host services); the web server listens where startup says, and chat-api
 # serves /chat, /agents, and /health on it. The turn-metrics recorder writes one
@@ -25,6 +27,27 @@
         include: !!js ctx.lyteboatServeStartup.include
         pinnedAgents: !!js ctx.lyteboatServeStartup.pinnedAgents
         enforceDeclaredModel: true
+
+    # The row is always there; without `--ontology` no ontology is loaded, and
+    # an agent that names a domain fails to mount.
+    - id: ontology
+      name: '@lyteboat/ontology'
+      # The ledger and the run log come first: an agent takes them when it declares its
+      # domains, and one that mounted before them would answer every submit `disabled`.
+      inject: [lyteboatServeStartup, ontologyStore, ontologyStoreRuns]
+      config:
+        root: !!js ctx.lyteboatServeStartup.ontologyRoot
+
+    # The ontology's tables: the execution ledger an agent's submit writes, and
+    # the run log of its executions and queries.
+    - id: datasource-sql
+      name: '@lyteboat/datasource-sql'
+
+    - id: ontology-store
+      name: '@lyteboat/ontology-store'
+
+    - id: ontology-store-runs
+      name: '@lyteboat/ontology-store/runs'
 
     # Every /chat session names its agent; a session without one runs none.
     - id: agent-preset-registry

@@ -23,6 +23,7 @@
     "@lyteboat/agent-catalog": "workspace:*",
     "@lyteboat/contracts": "workspace:*",
     "@lyteboat/history-import": "workspace:*",
+    "@lyteboat/ontology": "workspace:*",
     "@lyteboat/request-context": "workspace:*",
     "@lyteboat/turn-outcome": "workspace:*",
     "@deepseek-ai/dsh-brand": "catalog:dsh",

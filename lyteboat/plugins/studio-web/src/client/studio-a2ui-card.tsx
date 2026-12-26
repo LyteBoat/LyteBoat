@@ -38,6 +38,7 @@ import {
   type StudioA2uiSurface,
 } from './studio-a2ui-binding.ts'
 import { studioA2uiFill, studioA2uiInk } from './studio-a2ui-colour.ts'
+import { STUDIO_EXECUTION_DECISION_ACTION, studioExecutionDecisionIn, type StudioExecutionDecisionRequest } from './studio-chat-execution-decisions.ts'
 import { STUDIO_AGENT_NO_CARD_COMPONENTS, type StudioAgentCardApi, type StudioAgentCardComponents, type StudioAgentCardDraw } from './studio-agent-card-components.ts'
 
 /** What every component of one card reads. */
@@ -46,6 +47,7 @@ interface StudioA2uiCardScope {
   openPopups: ReadonlySet<string>
   setPopup(id: string, open: boolean): void
   onQuery(message: string): void
+  onDecide(request: StudioExecutionDecisionRequest): Promise<boolean>
   agentComponents: StudioAgentCardComponents
 }
 
@@ -148,7 +150,8 @@ function gapOf(props: StudioA2uiObject): string | undefined {
 }
 
 function runActions(action: JsonValue | undefined, card: StudioA2uiCardScope): void {
-  for (const one of Array.isArray(action) ? action : [action]) {
+  const actions: readonly (JsonValue | undefined)[] = Array.isArray(action) ? action : [action]
+  for (const [index, one] of actions.entries()) {
     if (!isStudioA2uiObject(one)) continue
     const args = studioA2uiValue(one['args'], null, card.surface.data)
     switch (one['name']) {
@@ -157,6 +160,13 @@ function runActions(action: JsonValue | undefined, card: StudioA2uiCardScope): v
         // `__detail__:` and `__channel_step__:` are one client's own commands, not messages.
         if (message !== '' && !message.startsWith('__')) card.onQuery(message)
         break
+      }
+      case STUDIO_EXECUTION_DECISION_ACTION: {
+        // The actions after a decision wait for it, and are dropped when it did not go through.
+        const request = studioExecutionDecisionIn(args)
+        const rest = actions.slice(index + 1).filter(later => later !== undefined)
+        if (request !== null) void card.onDecide(request).then((done) => { if (done) runActions(rest, card) })
+        return
       }
       case 'openPopup':
       case 'closePopup':
@@ -625,9 +635,15 @@ function useStudioCardFit(): { outer: RefObject<HTMLDivElement>; inner: RefObjec
  * One card of an answer.
  * @param payload - the `ui_data` of its A2UI frame.
  * @param onQuery - sends a message, for a card's `query` action.
+ * @param onDecide - confirms or cancels a waiting ontology execution, for a card's `ontologyExecutionDecision` action; resolves true when the decision went through, and never rejects.
  * @param agentComponents - the agent's own components; default none.
  */
-export function StudioA2uiCard({ payload, onQuery, agentComponents = STUDIO_AGENT_NO_CARD_COMPONENTS }: { payload: JsonValue; onQuery(message: string): void; agentComponents?: StudioAgentCardComponents }) {
+export function StudioA2uiCard({ payload, onQuery, onDecide, agentComponents = STUDIO_AGENT_NO_CARD_COMPONENTS }: {
+  payload: JsonValue
+  onQuery(message: string): void
+  onDecide(request: StudioExecutionDecisionRequest): Promise<boolean>
+  agentComponents?: StudioAgentCardComponents
+}) {
   // The same props objects from render to render, so an agent's component is drawn once per payload.
   const surface = useMemo(() => studioA2uiSurface(payload), [payload])
   const [openPopups, setOpenPopups] = useState<ReadonlySet<string>>(() => new Set())
@@ -643,6 +659,7 @@ export function StudioA2uiCard({ payload, onQuery, agentComponents = STUDIO_AGEN
       return next
     }),
     onQuery,
+    onDecide,
     agentComponents,
   }
   // A `Card` at the root draws its own frame.

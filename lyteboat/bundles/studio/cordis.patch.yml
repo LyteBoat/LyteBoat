@@ -4,7 +4,10 @@
 # `lyteboatStudioStartup` service, or does one `account` command and exits
 # before any row below starts. The agent catalog declares every agent of the
 # roots and reloads them when a root changes; one that fails is reported on the
-# radar instead of stopping the Studio. The agent inspector reads an agent's
+# radar instead of stopping the Studio. The ontology row compiles the domains
+# under `--ontology`, and the SQL datasource and the ontology store's two rows
+# hold the execution ledger and the run log, which the chat dock's turns write
+# as serve's do. The agent inspector reads an agent's
 # tools, skills, and routing from its standing scope; the session index reads
 # the sessions serve writes, with read handles only, the turn-metrics reader
 # the metrics serve's recorder writes, and the eval records the eval runs and
@@ -30,6 +33,27 @@
         roots: !!js ctx.lyteboatStudioStartup.agentRoots
         strict: false
         watch: true
+
+    # The row is always there; without `--ontology` no ontology is loaded, and
+    # an agent that names a domain fails to mount.
+    - id: ontology
+      name: '@lyteboat/ontology'
+      # The ledger and the run log come first: an agent takes them when it declares its
+      # domains, and one that mounted before them would answer every submit `disabled`.
+      inject: [lyteboatStudioStartup, ontologyStore, ontologyStoreRuns]
+      config:
+        root: !!js ctx.lyteboatStudioStartup.ontologyRoot
+
+    # The ontology's tables: the execution ledger an agent's submit writes, and
+    # the run log of its executions and queries.
+    - id: datasource-sql
+      name: '@lyteboat/datasource-sql'
+
+    - id: ontology-store
+      name: '@lyteboat/ontology-store'
+
+    - id: ontology-store-runs
+      name: '@lyteboat/ontology-store/runs'
 
     # Studio names each agent it inspects; nothing runs a session under a default.
     - id: agent-preset-registry

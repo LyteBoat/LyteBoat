@@ -1,6 +1,6 @@
 /**
  * The Studio's command-line provider. `lyteboat studio --agents <dir>` serves
- * the workshop (`--host`, `--port`, `--trusted-host`, `--gateway-secret-env`
+ * the workshop (`--ontology`, `--host`, `--port`, `--trusted-host`, `--gateway-secret-env`
  * with `--admin`, `--anonymous-viewer`, `--trace-link`) and publishes
  * {@link LYTEBOAT_STUDIO_STARTUP_SERVICE}, which the catalog, web server,
  * studio-auth, and studio-api rows read from lazy config. In internal mode
@@ -29,6 +29,8 @@ export const LYTEBOAT_STUDIO_STARTUP_SERVICE = 'lyteboatStudioStartup'
 export interface LyteboatStudioStartupValues {
   /** Absolute agent roots. */
   agentRoots: string[]
+  /** The ontology root (`--ontology`), absolute; absent: no ontology is loaded, and an agent that names a domain fails to mount. */
+  ontologyRoot?: string
   host: '127.0.0.1' | '0.0.0.0'
   /** The listen port; 0 asks the OS for one. */
   port: number
@@ -56,6 +58,7 @@ declare module '@deepseek-ai/cordis' {
 
 interface StudioServeOptions {
   agents?: string[]
+  ontology?: string
   host: string
   port: string
   trustedHost?: string[]
@@ -69,6 +72,14 @@ const collect = (value: string, previous: string[] = []): string[] => [...previo
 
 const ACCOUNT_HINT = 'lyteboat studio account add <username> --role admin < password-file'
 
+/** The `--ontology` directory, absolute; undefined when the flag is absent. A path that is no directory is a usage error. */
+function ontologyRootOf(program: Command, dir: string | undefined): string | undefined {
+  if (dir === undefined) return undefined
+  const root = resolve(dir)
+  if (!existsSync(root) || !statSync(root).isDirectory()) program.error(`error: --ontology directory not found: ${root}`)
+  return root
+}
+
 function command(): Command {
   return new Command()
     .name('lyteboat studio')
@@ -76,6 +87,7 @@ function command(): Command {
     .helpOption('-h, --help', 'show this help')
     .enablePositionalOptions()
     .option('--agents <dir>', 'a directory of agents to inspect (repeatable); a change under it reloads the agents', collect)
+    .option('--ontology <dir>', 'the ontology root: each subdirectory with a src/index.ts is one domain; needed by an agent that names ontology domains')
     .option('--host <host>', 'listen on 127.0.0.1 (the default) or 0.0.0.0', '127.0.0.1')
     .option('--port <port>', 'listen port; 0 picks a free one', '8090')
     .option('--trusted-host <name>', 'a Host header name (or name:port) people reach this Studio by, beside the loopback names (repeatable; required with --host 0.0.0.0)', collect)
@@ -105,6 +117,7 @@ function studioValuesOf(program: Command, options: StudioServeOptions, launcher:
   for (const dir of agentRoots) {
     if (!existsSync(dir) || !statSync(dir).isDirectory()) program.error(`error: --agents directory not found: ${dir}`)
   }
+  const ontologyRoot = ontologyRootOf(program, options.ontology)
   if (options.host !== '127.0.0.1' && options.host !== '0.0.0.0') program.error('error: --host must be 127.0.0.1 or 0.0.0.0')
   const port = Number(options.port)
   if (!Number.isInteger(port) || port < 0 || port > 65_535) program.error(`error: --port must be an integer from 0 to 65535, not ${options.port}`)
@@ -121,6 +134,7 @@ function studioValuesOf(program: Command, options: StudioServeOptions, launcher:
   }
   return {
     agentRoots,
+    ...ontologyRoot === undefined ? {} : { ontologyRoot },
     // program.error() exits, but TypeScript cannot narrow through it.
     host: options.host === '0.0.0.0' ? '0.0.0.0' : '127.0.0.1',
     port,
