@@ -117,6 +117,12 @@
       "path": "./lyteboat/plugins/flywheel-worker"
     },
     {
+      "path": "./lyteboat/plugins/ontology"
+    },
+    {
+      "path": "./lyteboat/plugins/ontology-store"
+    },
+    {
       "path": "./lyteboat/plugins/studio-auth"
     },
     {

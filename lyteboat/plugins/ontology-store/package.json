@@ -1,0 +1,43 @@
+{
+  "name": "@lyteboat/ontology-store",
+  "version": "0.1.1",
+  "license": "MIT",
+  "description": "lyteboat's ontology store: the ontology's tables and migrations, and every query on them, behind the ontologyStore services: the execution ledger, one row per submit, and the run log of executions and queries",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lyteboat/lyteboat.git",
+    "directory": "lyteboat/plugins/ontology-store"
+  },
+  "homepage": "https://github.com/lyteboat/lyteboat#readme",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@lyteboat/source": "./src/index.ts",
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./runs": {
+      "@lyteboat/source": "./src/runs.ts",
+      "types": "./lib/runs.d.ts",
+      "default": "./lib/runs.js"
+    }
+  },
+  "files": [
+    "lib"
+  ],
+  "dependencies": {
+    "@lyteboat/contracts": "workspace:*",
+    "@lyteboat/datasource-sql": "workspace:*",
+    "kysely": "catalog:"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "catalog:cordis"
+  },
+  "devDependencies": {
+    "@lyteboat/testkit": "workspace:*",
+    "@deepseek-ai/cordis": "catalog:cordis"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

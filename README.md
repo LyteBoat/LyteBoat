@@ -293,6 +293,8 @@ dsh.upstream.json     所跟踪的 dsh 版本
 | `lyteboat/plugins/flywheel-store` | `@lyteboat/flywheel-store` | 飞轮的表、迁移和表上的全部查询，分三个服务：评分记录（`flywheelStore`）、agent 的打分状态和 token 预算（`./agents`）、任务队列（`./jobs`）；只有常驻的打分进程和 `score --save` 建表、迁移 |
 | `lyteboat/plugins/flywheel-judge` | `@lyteboat/flywheel-judge` | 飞轮的 judge：把一轮对话连同 agent 的能力目录和 `diagnosis.yml` 交给模型，按评分标准判定，校验模型的输出，算出各维度的分数和结论；不读数据库，模型调用不写会话日志 |
 | `lyteboat/plugins/flywheel-worker` | `@lyteboat/flywheel-worker` | 飞轮的 worker：从轮次指标里发现新结束的轮次并排队，在每个 agent 的每日和每分钟 token 预算内领任务、调 judge、存结果，按保留期清理；`scoreTurn` 在队列之外现评一轮 |
+| `lyteboat/plugins/ontology` | `@lyteboat/ontology` | 本体引擎（建设中，目前只有声明函数、登记表和图的数据结构）：领域用代码声明对象、关系、规则、计算、动作、数据源、网关和业务字典，`ontology` 服务把它们编译成一张内存图并检查；取数、判规则、等用户确认、提交都由引擎做，不调用模型 |
+| `lyteboat/plugins/ontology-store` | `@lyteboat/ontology-store` | 本体的表、迁移和表上的全部查询（建设中，服务还是空壳）：办理台账（`ontologyStore`，每次提交一行）和运行记录（`./runs`） |
 | `lyteboat/core/contracts` | `@lyteboat/contracts` | 轻舟在 dsh 接缝上的声明：工具与技能元数据、内核的 `lyteboat/*` 事件（再导出）、日志节点、投影键、提示词顺序、`LyteboatDistro`，以及所声明 JSON 类型的 zod schema；`./studio` 是 Studio API 的请求与回答类型，`./cli` 是 `lyteboat inspect --result json` 输出的类型与 schema、`lyteboat flywheel status --result json` 输出的类型，以及模式 runner 的 id 表，`./flywheel` 是飞轮的评分标准常量和各包共用的类型与 schema |
 | `examples/agents/finance` | `@lyteboat/agent-finance` | 金融智能体：刻意做到最小的示例业务 agent，只用公开理财常识。资产总览、按「100 减年龄」的配置诊断（两张卡）、三个概念的投资者教育，三个路由技能；每轮第一步先准入（未授权出门槛卡、范围外拒识、投教与寒暄放行），客户由请求上下文指明 |
 | `lyteboat/test-support/testkit` | `@lyteboat/testkit` | 测试支撑：单元宿主（dsh 服务、内核的 agent loop）与 `MockAdapter`、进程内组合启动（评测、inspect 这类跑到退出，serve、Studio 这类边跑边测）、每个测试文件的临时 home 与工作区、会话日志读取与重开检查、JSON Lines 文件读取、脚本化模型、`/chat` 与 Studio 对话栏的测试客户端、启动器进程 |

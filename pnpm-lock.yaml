@@ -2634,6 +2634,44 @@ importers:
         specifier: workspace:*
         version: link:../../test-support/testkit
 
+  lyteboat/plugins/ontology:
+    dependencies:
+      '@deepseek-ai/schemastery':
+        specifier: 'catalog:'
+        version: 3.20.1
+      '@lyteboat/contracts':
+        specifier: workspace:*
+        version: link:../../core/contracts
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.6
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: catalog:cordis
+        version: 4.2.1(@deepseek-ai/cordis-plugin-include@1.2.1)(@deepseek-ai/cordis-plugin-loader@1.2.1)
+      '@lyteboat/testkit':
+        specifier: workspace:*
+        version: link:../../test-support/testkit
+
+  lyteboat/plugins/ontology-store:
+    dependencies:
+      '@lyteboat/contracts':
+        specifier: workspace:*
+        version: link:../../core/contracts
+      '@lyteboat/datasource-sql':
+        specifier: workspace:*
+        version: link:../datasource-sql
+      kysely:
+        specifier: 'catalog:'
+        version: 0.29.10
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: catalog:cordis
+        version: 4.2.1(@deepseek-ai/cordis-plugin-include@1.2.1)(@deepseek-ai/cordis-plugin-loader@1.2.1)
+      '@lyteboat/testkit':
+        specifier: workspace:*
+        version: link:../../test-support/testkit
+
   lyteboat/plugins/request-admission:
     dependencies:
       '@deepseek-ai/dsh-scope':
