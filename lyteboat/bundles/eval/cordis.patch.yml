@@ -1,7 +1,9 @@
 # The @lyteboat/eval bundle patch: lyteboat's eval mode over dsh-base and
 # @lyteboat/base. The startup row parses `lyteboat eval` into the
 # `lyteboatEvalStartup` service; the agent catalog declares the one agent the
-# cases talk to; dsh's session controller runs without the web UI (workspace,
+# cases talk to; the ontology row compiles the domains under `--ontology`,
+# without the ontology store, so a case validates an action and never submits
+# one; dsh's session controller runs without the web UI (workspace,
 # connection, and file upload are its host services); the eval runner sends
 # every case's turns through it, and the last row runs the invocation and
 # exits with its result. The agent loop (lyteboat's kernel) comes from
@@ -19,6 +21,15 @@
         roots: !!js ctx.lyteboatEvalStartup.agentRoots
         include: !!js ctx.lyteboatEvalStartup.include
         enforceDeclaredModel: true
+
+    # Always there; without `--ontology` no ontology is loaded, and an agent
+    # that names a domain fails to mount. No ontology store is mounted: an
+    # action is validated, and its submit returns `disabled`.
+    - id: ontology
+      name: '@lyteboat/ontology'
+      inject: [lyteboatEvalStartup]
+      config:
+        root: !!js ctx.lyteboatEvalStartup.ontologyRoot
 
     # Every case's session names its agent; a session without one runs none.
     - id: agent-preset-registry

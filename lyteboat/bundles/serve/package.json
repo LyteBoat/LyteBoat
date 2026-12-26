@@ -36,6 +36,9 @@
   "dependencies": {
     "@lyteboat/agent-catalog": "workspace:*",
     "@lyteboat/contracts": "workspace:*",
+    "@lyteboat/datasource-sql": "workspace:*",
+    "@lyteboat/ontology": "workspace:*",
+    "@lyteboat/ontology-store": "workspace:*",
     "@lyteboat/chat-api": "workspace:*",
     "@lyteboat/turn-metrics": "workspace:*",
     "@deepseek-ai/dsh-agent-preset-registry": "catalog:dsh",

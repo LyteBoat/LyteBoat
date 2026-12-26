@@ -4,7 +4,8 @@
  * each reaches the model, its skills with their checks, and its case files,
  * as text and as a {@link LyteboatInspectResult}; an agent that does not mount
  * exits 1 with the reason; no root holding the agent, or a missing flag, is a
- * usage error. No model is called.
+ * usage error; an agent that names an ontology domain mounts with `--ontology`
+ * and is refused without it. No model is called.
  */
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -13,6 +14,8 @@ import { LYTEBOAT_INSPECT_BUNDLES, bootComposition, type CompositionRun } from '
 import { createLyteboatScratch } from '@lyteboat/testkit/scratch'
 
 const AGENTS = fileURLToPath(new URL('./fixtures/agents', import.meta.url))
+const ONTOLOGY_AGENTS = fileURLToPath(new URL('./fixtures/ontology-agents', import.meta.url))
+const ONTOLOGY = fileURLToPath(new URL('./fixtures/ontology', import.meta.url))
 
 describe('lyteboat inspect (in process)', () => {
   const scratch = createLyteboatScratch('inspect')
@@ -72,5 +75,22 @@ describe('lyteboat inspect (in process)', () => {
     expect(unknown.stderr).toContain('nobody')
     expect(unnamed.code).toBe(2)
     expect(unnamed.stderr).toContain('--agent is required')
+  })
+
+  it('mounts an agent that names an ontology domain when --ontology holds the domain', async () => {
+    const run = await inspect(['--agents', ONTOLOGY_AGENTS, '--agent', 'librarian', '--ontology', ONTOLOGY, '--result', 'json'])
+
+    expect(run.code, run.stderr).toBe(0)
+    expect(parsed(run)).toMatchObject({ agent: 'librarian', mounted: true })
+  })
+
+  it('exits 1 naming --ontology when an agent names a domain and no ontology root is given, and 2 when the root is no directory', async () => {
+    const without = await inspect(['--agents', ONTOLOGY_AGENTS, '--agent', 'librarian', '--result', 'json'])
+    const missing = await inspect(['--agents', ONTOLOGY_AGENTS, '--agent', 'librarian', '--ontology', `${ONTOLOGY}/no-such-directory`])
+
+    expect(without.code).toBe(1)
+    expect(parsed(without)).toMatchObject({ agent: 'librarian', mounted: false, failure: expect.stringContaining('no ontology is loaded: give the host an ontology root (--ontology <dir>)') })
+    expect(missing.code).toBe(2)
+    expect(missing.stderr).toContain('error: --ontology directory not found')
   })
 })

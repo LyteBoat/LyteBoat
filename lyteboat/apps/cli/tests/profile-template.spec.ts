@@ -36,9 +36,10 @@ describe('lyteboat profile templates', () => {
 
   test('a business profile is dsh-base, the business base, and one mode bundle', () => {
     const business = Object.entries(LYTEBOAT_PROFILE_TEMPLATES).filter(([, template]) => template.bundles.includes('@lyteboat/base'))
-    expect(business.map(([name]) => name).sort()).toEqual(['eval', 'flywheel', 'inspect', 'serve', 'studio'])
+    expect(business.map(([name]) => name).sort()).toEqual(['eval', 'flywheel', 'inspect', 'ontology', 'serve', 'studio'])
     for (const [name, { bundles }] of business) {
-      expect(bundles, name).toEqual(['@deepseek-ai/dsh-base', '@lyteboat/base', `@lyteboat/${name}`])
+      // The engine's package holds the name @lyteboat/ontology, so the ontology profile's mode bundle is @lyteboat/ontology-cli.
+      expect(bundles, name).toEqual(['@deepseek-ai/dsh-base', '@lyteboat/base', name === 'ontology' ? '@lyteboat/ontology-cli' : `@lyteboat/${name}`])
     }
   })
 
