@@ -16,14 +16,16 @@ import { ONTOLOGY_DISCOVER_TOOL_NAME, ONTOLOGY_EXECUTE_TOOL_NAME } from '@lytebo
 import type { OntologyExecutionResult, OntologyExecutionStatus, OntologyPendingConfirmation } from '@lyteboat/contracts/ontology'
 import type { OntologyActor } from './ontology-actor.ts'
 import type { OntologyExecuteRunner } from './ontology-execute-runner.ts'
-import { ontologyExecutionOutcome, ontologyExecutionResultOf } from './ontology-execution-results.ts'
+import { ontologyExecutionOutcome, ontologyExecutionResultJson, ontologyExecutionResultOf } from './ontology-execution-results.ts'
 import { isOntologyNodeInternal } from './ontology-graph.ts'
 import type { OntologyGraph } from './ontology-graph.ts'
 import { OntologyInternalNames } from './ontology-internal-names.ts'
-import { ontologyResultForModel } from './ontology-result-presenter.ts'
+import type { OntologyResultPresenter } from './ontology-result-presenter.ts'
+import { ONTOLOGY_TOOL_OUTPUT, presentedOntologyToolValue } from './ontology-tool-result.ts'
+import type { OntologyToolLogger, OntologyToolValue } from './ontology-tool-result.ts'
 
 /** Who calls the tool, read from the calling agent's session. */
-export interface OntologyExecuteToolCaller {
+interface OntologyExecuteToolCaller {
   /** The current user; absent when the session names none. */
   readonly actor: OntologyActor | undefined
   readonly sessionId: string
@@ -31,16 +33,17 @@ export interface OntologyExecuteToolCaller {
   readonly requestScope: string
 }
 
-/** What the tool reads from outside the engine. */
-export interface OntologyExecuteToolDeps {
+/** What the execute tool is built on besides the graph and the agent's execute runner. */
+interface OntologyExecuteToolDeps {
   /**
    * @param exec - the tool's run context.
    * @returns who calls.
    */
   callerOf(exec: ToolRunContext): OntologyExecuteToolCaller
+  /** The agent's presenter, if it has one. */
+  presenter?: OntologyResultPresenter
+  logger?: OntologyToolLogger
 }
-
-type OntologyExecuteToolValue = { result: JsonValue; pendingConfirmation: JsonValue }
 
 // With params that failed validation no rule was judged, and the result names only what the caller wrote: replacing a name there would hide which input is missing.
 const STATUSES_NAMING_ONLY_CALLER_INPUT: ReadonlySet<OntologyExecutionStatus> = new Set(['invalid', 'missing_input'])
@@ -62,10 +65,10 @@ interface OntologyExecuteToolArgs {
  * @param graph - the compiled graph.
  * @param runner - the agent's execute runner.
  * @param domains - the domains the agent names.
- * @param deps - how the caller is read.
+ * @param toolDeps - how the caller is read, and the agent's presenter.
  * @returns the tool definition.
  */
-export function createOntologyExecuteTool(graph: OntologyGraph, runner: OntologyExecuteRunner, domains: readonly string[], deps: OntologyExecuteToolDeps): ToolDefinition {
+export function createOntologyExecuteTool(graph: OntologyGraph, runner: OntologyExecuteRunner, domains: readonly string[], toolDeps: OntologyExecuteToolDeps): ToolDefinition {
   const visibleDomains = new Set(domains)
   const internalNames = new OntologyInternalNames(graph, domains)
 
@@ -119,22 +122,18 @@ export function createOntologyExecuteTool(graph: OntologyGraph, runner: Ontology
       params: { type: 'object', additionalProperties: true, description: '动作的输入，键是输入的名字，照目录里这个动作的「输入」填' },
       execution_id: { type: 'string', description: 'status 和 cancel 时必填。submit 交回的 execution_id' },
     },
-    output: {
-      schema: {
-        type: 'object',
-        additionalProperties: false,
-        properties: { result: { type: 'json', required: true }, pendingConfirmation: { type: 'json', required: true } },
-      },
-      render: (_args, value) => [{ type: 'text', text: ontologyResultForModel(value.result) }],
-      presentationMeta: (_args, value): JsonValue => (value.pendingConfirmation === null ? {} : { lyteboat: { pendingConfirmation: value.pendingConfirmation } }),
-    },
-    execute: async (args, exec): Promise<OntologyExecuteToolValue> => {
-      const result = await executed(args, deps.callerOf(exec))
+    output: ONTOLOGY_TOOL_OUTPUT,
+    execute: async (args, exec): Promise<OntologyToolValue> => {
+      const result = await executed(args, toolDeps.callerOf(exec))
       const isWaiting = args.mode === 'submit' && result.status === 'pending_confirmation'
+      const whole = ontologyExecutionResultJson(result)
       // A required internal rule is still judged and its reason stays in `reason`; the model is not shown an internal node's name.
-      const shown = STATUSES_NAMING_ONLY_CALLER_INPUT.has(result.status) ? result : internalNames.withoutInternalNames(result)
-      // The result is the runner's plain JSON; its interface only lacks an index signature.
-      return { result: shown as unknown as JsonValue, pendingConfirmation: isWaiting ? pendingConfirmationOf(result) : null }
+      const shown = STATUSES_NAMING_ONLY_CALLER_INPUT.has(result.status) ? whole : internalNames.withoutInternalNames(whole)
+      return presentedOntologyToolValue(
+        { toolName: ONTOLOGY_EXECUTE_TOOL_NAME, toolArgs: args, exec, presenter: toolDeps.presenter, logger: toolDeps.logger },
+        shown,
+        isWaiting ? { pendingConfirmation: pendingConfirmationOf(result) } : {},
+      )
     },
   })
 }

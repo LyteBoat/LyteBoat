@@ -48,7 +48,7 @@ const ORDER_DOMAIN_MODULES: Readonly<Record<string, Readonly<Record<string, unkn
 }
 
 /** A registry holding the order domain. */
-function orderDomainRegistry(): OntologyRegistry {
+export function orderDomainRegistry(): OntologyRegistry {
   const registry = new OntologyRegistry()
   for (const [moduleName, moduleExports] of Object.entries(ORDER_DOMAIN_MODULES)) registry.registerModule('order', moduleName, moduleExports)
   return registry
@@ -61,7 +61,7 @@ export function orderDomainRunner(registry: OntologyRegistry = orderDomainRegist
 }
 
 /** The graph of the order domain, without a code graph. */
-function orderDomainGraph(registry: OntologyRegistry): OntologyGraph {
+export function orderDomainGraph(registry: OntologyRegistry): OntologyGraph {
   return buildOntologyGraph({
     registry,
     codeGraph: new TsCodeGraph({ nodes: [], edges: [] }),

@@ -23,7 +23,7 @@ const STOPPED_OUTCOMES: ReadonlySet<OntologyRunCheckOutcome> = new Set(['refused
 const SUBJECT_ID_MAX_LENGTH = 255
 
 /** Where the recorder reports a row it could not write. */
-export interface OntologyRunRecorderLog {
+interface OntologyRunRecorderLog {
   warn(message: string): void
 }
 

@@ -11,12 +11,11 @@ import type { JsonValue } from '@lyteboat/contracts'
 import type { OntologyExecutionResult } from '@lyteboat/contracts/ontology'
 import { ontologyActorOf } from '@lyteboat/ontology'
 import { describe, expect, test } from 'vitest'
-import { TsCodeGraph } from '../src/code-graph/ts-code-graph.ts'
 import { OntologyExecuteRunner } from '../src/ontology-execute-runner.ts'
 import { createOntologyExecuteTool } from '../src/ontology-execute-tool.ts'
-import { buildOntologyGraph } from '../src/ontology-graph-builder.ts'
+import type { OntologyToolValue } from '../src/ontology-tool-result.ts'
 import { MemoryExecutionStore } from './fixtures/memory-execution-store.ts'
-import { orderDomainRegistry, orderDomainRunner } from './order-domain-fixture.ts'
+import { orderDomainGraph, orderDomainRegistry, orderDomainRunner } from './order-domain-fixture.ts'
 
 type JsonObject = { [key: string]: JsonValue }
 
@@ -68,14 +67,7 @@ interface OrderDesk {
 
 function orderDesk(): OrderDesk {
   const registry = orderDomainRegistry()
-  const graph = buildOntologyGraph({
-    registry,
-    codeGraph: new TsCodeGraph({ nodes: [], edges: [] }),
-    root: '/ontology',
-    versionId: 'v1',
-    domains: [{ name: 'order', label: '订单', description: '' }],
-    moduleFiles: new Map(),
-  })
+  const graph = orderDomainGraph(registry)
   const gateways = new Map(registry.assets('gateway').map(gateway => [gateway.assetId, Reflect.construct(gateway.declared as new () => object, [])]))
   const runner = new OntologyExecuteRunner({ graph, registry, queryRunner: orderDomainRunner(registry), gateways }, new MemoryExecutionStore())
   let userId = ''
@@ -86,17 +78,17 @@ function orderDesk(): OrderDesk {
       requestScope: GOLDEN_REQUEST_SCOPE,
     }),
   })
-  // The caller is injected above, so the tool reads nothing from its run context.
+  // The caller is injected above and no presenter is given, so the tool reads nothing from its run context.
   const exec = {} as unknown as ToolRunContext
   return {
     tool,
     runner,
     async call(args, asUserId) {
       userId = asUserId
-      const value = await tool.execute(args, exec) as JsonObject
+      const value = await tool.execute(args, exec) as OntologyToolValue
       const [block] = tool.output.render(args, value)
       if (block?.type !== 'text') throw new Error('ontology_execute renders one text block')
-      return { result: value['result'] as JsonObject, forModel: block.text, meta: tool.output.presentationMeta?.(args, value) ?? {} }
+      return { result: value.result as JsonObject, forModel: block.text, meta: tool.output.presentationMeta?.(args, value) ?? {} }
     },
   }
 }
@@ -160,7 +152,7 @@ describe('ontology_execute answers as the reference implementation does on the o
         expect(jsonText(masked(result, executionIds)), `${scenario} / ${step.name} result`).toBe(jsonText(masked(step.content, executionIds)))
         expect(jsonText(masked(JSON.parse(forModel) as JsonValue, executionIds)), `${scenario} / ${step.name} for the model`).toBe(jsonText(JSON.parse(step.for_model)))
         const confirmation = step.events.find(event => event.custom_type === 'ontology_confirmation')?.payload
-        const expectedMeta = confirmation === undefined ? {} : {
+        const expectedMeta = confirmation === undefined ? { lyteboat: {} } : {
           lyteboat: {
             pendingConfirmation: {
               executionId: confirmation['execution_id'],
@@ -243,6 +235,6 @@ describe('where ontology_execute deliberately departs from the reference impleme
     const { result, meta } = await desk.call({ mode: 'status', execution_id: executionId }, 'U001')
 
     expect(result['status']).toBe('pending_confirmation')
-    expect(meta).toEqual({})
+    expect(meta).toEqual({ lyteboat: {} })
   })
 })

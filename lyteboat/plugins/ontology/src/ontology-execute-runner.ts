@@ -38,7 +38,7 @@ import { ontologyDecisionStepOutcome } from './ontology-run-trace.ts'
 import type { OntologyRunTrace } from './ontology-run-trace.ts'
 
 /** What the runner needs of a loaded ontology: the graph, the registry, the query runner, and the gateway instances by asset id. */
-export interface OntologyExecuteRuntime {
+interface OntologyExecuteRuntime {
   readonly graph: OntologyGraph
   readonly registry: OntologyRegistry
   readonly queryRunner: OntologyQueryRunner
@@ -46,19 +46,19 @@ export interface OntologyExecuteRuntime {
 }
 
 /** Where the runner reports a submit function that threw. */
-export interface OntologyExecuteRunnerLog {
+interface OntologyExecuteRunnerLog {
   error(message: string): void
 }
 
 /** Whose executions a runner writes, and where it reports. */
-export interface OntologyExecuteRunnerOwner {
+interface OntologyExecuteRunnerOwner {
   /** The agent the ledger rows belong to. */
   agentId?: string
   log?: OntologyExecuteRunnerLog
 }
 
 /** What a submit names beside the action, the subject, and the params. */
-export interface OntologySubmitRequest {
+interface OntologySubmitRequest {
   /** Calls with the same params inside one scope are one execution. */
   requestScope: string
   sessionId: string

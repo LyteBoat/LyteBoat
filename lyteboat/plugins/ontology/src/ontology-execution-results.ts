@@ -151,3 +151,20 @@ export function ontologyExecutionResultOf(outcome: OntologyExecutionOutcome): On
       : { ref: outcome.receipt.ref, summary: outcome.receipt.summary, changes: [...(outcome.receipt.changes ?? [])] },
   }
 }
+
+/**
+ * An execution result as a plain JSON object, for the places that take any tool's result.
+ * @param result - what the execute runner returned.
+ * @returns the same fields in the same order.
+ */
+export function ontologyExecutionResultJson(result: OntologyExecutionResult): { [key: string]: JsonValue } {
+  return {
+    ...result,
+    notices: [...result.notices],
+    param_errors: result.param_errors.map(paramError => ({ ...paramError })),
+    rules: result.rules.map(rule => ({ ...rule, missing: [...rule.missing] })),
+    missing: [...result.missing],
+    evidence: result.evidence.map(evidence => ({ ...evidence })),
+    receipt: result.receipt === null ? null : { ...result.receipt, changes: [...result.receipt.changes] },
+  }
+}
