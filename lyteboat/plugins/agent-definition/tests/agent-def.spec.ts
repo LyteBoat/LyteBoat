@@ -134,9 +134,10 @@ describe('lyteboatAgentDef', () => {
       skillDirs: [],
       ontology: {
         domains: ['desk'],
-        presenter: () => ({
+        presenter: host => ({
           present: async (outcome) => {
-            presented.push(`${outcome.toolName}:${String(outcome.result['status'])}`)
+            const read = await host.ontology.query('desk.Ticket', { subjectId: 'T2' })
+            presented.push(`${outcome.toolName}:${String(outcome.result['status'])}`, `code:${String(read['status'])}`)
             return { digest: '工单 T1 已读出' }
           },
         }),
@@ -151,7 +152,7 @@ describe('lyteboatAgentDef', () => {
     const [first, second] = adapter.requests
     expect(toolNames(first!)).toEqual(['ontology_discover', 'ontology_execute', 'ontology_query'])
     expect(systemText(first)).toContain('desk.Ticket')
-    expect(presented).toEqual(['ontology_query:found'])
+    expect(presented).toEqual(['ontology_query:found', 'code:found'])
     expect(JSON.stringify(second?.messages.at(-1))).toContain('工单 T1 已读出')
     expect(ctx.ontology.agents().map(declared => [declared.agentId, declared.domains])).toEqual([['desk', ['desk']]])
   })

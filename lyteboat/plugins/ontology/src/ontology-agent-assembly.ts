@@ -86,9 +86,11 @@ interface OntologyAgentAssemblyParts {
   readonly logger?: OntologyEngineLogger | undefined
 }
 
-/** One agent on the ontology: its tools, and the runner its executions go through. */
+/** One agent on the ontology: its tools, the entry its own code queries through, and the runner its executions go through. */
 export interface OntologyAgentAssembly {
   readonly tools: readonly ToolDefinition[]
+  /** For the agent's own code: it finds internal nodes too, and its queries are logged as the code's. */
+  readonly codeQuery: OntologyAgentQuery
   readonly executeRunner: OntologyExecuteRunner
   /** Writes the agent's runs; drained before the process exits. */
   readonly recorder: OntologyRunRecorder
@@ -124,6 +126,7 @@ export function assembleOntologyAgent(engine: OntologyEngine, parts: OntologyAge
       createOntologyQueryTool(agentQuery, { requestContext, ...presenter === undefined ? {} : { presenter }, ...logger === undefined ? {} : { logger } }),
       createOntologyExecuteTool(graph, executeRunner, domains, { callerOf, ...presenter === undefined ? {} : { presenter }, ...logger === undefined ? {} : { logger } }),
     ],
+    codeQuery: new OntologyAgentQuery(engine, domains, { recorder, runSource: 'code' }),
     executeRunner,
     recorder,
   }

@@ -21,7 +21,7 @@ import type { A2uiService, RenderToolOptions } from '@lyteboat/a2ui'
 import type { LyteboatAgentDefIdentity, LyteboatInheritedToolVisibility, LyteboatToolMeta } from '@lyteboat/contracts'
 import type { LyteboatAdmission } from '@lyteboat/request-admission'
 import type { ModelSideCallService } from '@lyteboat/model-side-call'
-import type { OntologyAgentDeclaration, OntologyResultPresenter } from '@lyteboat/ontology'
+import type { OntologyAgentDeclaration, OntologyAgentQuery, OntologyResultPresenter } from '@lyteboat/ontology'
 import type { RequestContextService } from '@lyteboat/request-context'
 import type { SkillRouterSettings } from '@lyteboat/skill-router'
 import type { LyteboatToolPolicy, ToolPolicyService } from '@lyteboat/tool-policy'
@@ -76,6 +76,8 @@ export interface LyteboatAgentHost {
   agentPath(relativePath: string): string
   /** Renders a card from a templates directory. */
   readonly a2ui: Pick<A2uiService, 'renderCard'>
+  /** The ontology as the agent's own code queries it, internal nodes included; the agent must declare `ontology`. */
+  readonly ontology: Pick<OntologyAgentQuery, 'query' | 'readBusinessDictionaryValue'>
   /** Side model calls (an admission classifier), each recorded in the session log. */
   readonly modelSideCall: Pick<ModelSideCallService, 'generate'>
   /** The context of the request a message answers to. */

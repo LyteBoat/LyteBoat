@@ -24,6 +24,7 @@ import type {} from '@lyteboat/tool-policy'
 import { assembleOntologyAgent, loadOntologyEngine } from './ontology-agent-assembly.ts'
 import type { OntologyAgentAssembly, OntologyEngine } from './ontology-agent-assembly.ts'
 import { renderOntologyAgentGuide } from './ontology-agent-guide.ts'
+import type { OntologyAgentQuery } from './ontology-agent-query.ts'
 import { compileOntology, OntologyLoadRefused } from './ontology-compiler.ts'
 import type { OntologyCompilation } from './ontology-compiler.ts'
 import type { OntologyGraph } from './ontology-graph.ts'
@@ -33,6 +34,7 @@ import type { OntologyImpact, OntologySearchHit, OntologySearchOptions } from '.
 
 export { ontologyActorOf } from './ontology-actor.ts'
 export type { OntologyActor } from './ontology-actor.ts'
+export type { OntologyAgentQuery } from './ontology-agent-query.ts'
 export { accept, isOntologyDecision, OntologySubmitRefused, reject, unknown } from './ontology-decision.ts'
 export type { OntologyDecision, OntologyDecisionOutcome, OntologyReceipt } from './ontology-decision.ts'
 export {
@@ -275,6 +277,15 @@ export default class OntologyService extends Service {
    */
   executionsOf(agentId: string): OntologyAgentExecutions | undefined {
     return this.assemblies.get(agentId)?.assembly.executeRunner
+  }
+
+  /**
+   * The entry an agent's own code (a tool, a presenter, a listener) queries the catalog through. Unlike the model's tool it finds internal nodes.
+   * @param agentId - the agent.
+   * @returns its query entry, or `undefined` when the agent names no domain.
+   */
+  queryOf(agentId: string): OntologyAgentQuery | undefined {
+    return this.assemblies.get(agentId)?.assembly.codeQuery
   }
 
   /** Wait for the run-log rows still being written; a command calls it before it exits. */
