@@ -7,7 +7,6 @@
  * returns the receipt, and a second confirmation submits nothing; an order
  * with a shipped parcel is rejected; the session reopens.
  */
-import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { postChat } from '@lyteboat/testkit/chat-client'
@@ -85,16 +84,7 @@ describe('order desk behind /chat (in process, scripted model)', () => {
     home = run.home
     serve = startComposition({
       bundles: LYTEBOAT_SERVE_BUNDLES,
-      // The rows a profile with an ontology adds: the engine rooted at the example domains, and the ledger a submit waits in.
-      patches: [{
-        insert: [
-          { id: 'datasource-sql', name: '@lyteboat/datasource-sql', config: { file: join(run.home, 'db', 'lyteboat.sqlite') } },
-          { id: 'ontology-store', name: '@lyteboat/ontology-store' },
-          { id: 'ontology-store-runs', name: '@lyteboat/ontology-store/runs' },
-          { id: 'ontology', name: '@lyteboat/ontology', config: { root: ONTOLOGY_ROOT } },
-        ],
-      }],
-      args: ['--agents', AGENTS, '--port', '0'],
+      args: ['--agents', AGENTS, '--ontology', ONTOLOGY_ROOT, '--port', '0'],
       cwd: run.workspace,
       home,
       env: scriptedModelEnv(model),

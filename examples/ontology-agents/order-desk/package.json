@@ -26,9 +26,8 @@
   },
   "devDependencies": {
     "@lyteboat/base": "workspace:*",
-    "@lyteboat/datasource-sql": "workspace:*",
+    "@lyteboat/cli": "workspace:*",
     "@lyteboat/ontology": "workspace:*",
-    "@lyteboat/ontology-store": "workspace:*",
     "@lyteboat/serve": "workspace:*",
     "@lyteboat/testkit": "workspace:*"
   }

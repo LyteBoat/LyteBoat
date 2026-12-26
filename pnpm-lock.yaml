@@ -1423,15 +1423,12 @@ importers:
       '@lyteboat/base':
         specifier: workspace:*
         version: link:../../../lyteboat/bundles/base
-      '@lyteboat/datasource-sql':
+      '@lyteboat/cli':
         specifier: workspace:*
-        version: link:../../../lyteboat/plugins/datasource-sql
+        version: link:../../../lyteboat/apps/cli
       '@lyteboat/ontology':
         specifier: workspace:*
         version: link:../../../lyteboat/plugins/ontology
-      '@lyteboat/ontology-store':
-        specifier: workspace:*
-        version: link:../../../lyteboat/plugins/ontology-store
       '@lyteboat/serve':
         specifier: workspace:*
         version: link:../../../lyteboat/bundles/serve

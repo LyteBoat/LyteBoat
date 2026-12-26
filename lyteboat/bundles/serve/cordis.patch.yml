@@ -32,7 +32,9 @@
     # an agent that names a domain fails to mount.
     - id: ontology
       name: '@lyteboat/ontology'
-      inject: [lyteboatServeStartup]
+      # The ledger and the run log come first: an agent takes them when it declares its
+      # domains, and one that mounted before them would answer every submit `disabled`.
+      inject: [lyteboatServeStartup, ontologyStore, ontologyStoreRuns]
       config:
         root: !!js ctx.lyteboatServeStartup.ontologyRoot
 
