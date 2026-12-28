@@ -39,6 +39,8 @@ export interface EvalTurn {
 export interface EvalCase {
   /** Kebab-case; names the case's recorded session. */
   id: string
+  /** The served turn the case was written from; the runner reads it and does nothing with it. */
+  source?: { session_id: string; turn: number }
   /** The first turn's request context, unless the turn brings its own. */
   context?: { [key: string]: JsonValue }
   turns: EvalTurn[]
@@ -63,6 +65,7 @@ const expectSchema = z.strictObject({
 const caseFileSchema = z.strictObject({
   cases: z.array(z.strictObject({
     id: z.string().regex(LYTEBOAT_EVAL_CASE_ID_PATTERN, 'must be kebab-case'),
+    source: z.strictObject({ session_id: z.string().min(1), turn: z.number().int().nonnegative() }).optional(),
     context: jsonObject.optional(),
     turns: z.array(z.strictObject({
       message: z.string().refine((text: string) => text.trim() !== '', 'must not be blank'),

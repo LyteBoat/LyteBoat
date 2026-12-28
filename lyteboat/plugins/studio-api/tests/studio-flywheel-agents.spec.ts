@@ -99,7 +99,7 @@ describe('flywheel/status', () => {
     const answer = await get<StudioFlywheelStatus>(`flywheel/status?agent=alpha&day=${DAY}`)
     const nextDay = await get<StudioFlywheelStatus>('flywheel/status?agent=alpha&day=2026-03-11')
 
-    expect(answer).toEqual({
+    expect(answer).toMatchObject({
       status: 200,
       body: { evaluationEnabled: true, ready: true, served: false, monitoringPaused: true, day: DAY, turnDayCounts: { completed: 1, pending: 1, running: 1, failed: 1 } },
     })

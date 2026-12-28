@@ -54,7 +54,7 @@ export async function readFlywheelInsightFleet(db: Kysely<FlywheelTables>, days:
   const capabilitiesByAgent = await readFlywheelFleetCapabilities(db, agentIds)
   const tallies = new Map<string, FlywheelFleetAgentTally>()
   for (const group of groups) {
-    const tally = tallies.get(group.agent_id) ?? { agent: { agentId: group.agent_id, turnCount: 0, scoreSum: 0, scoredCount: 0, lowCount: 0, newDemandCount: 0, skills: [] }, skills: new Map<string, FlywheelFleetSkill>() }
+    const tally = tallies.get(group.agent_id) ?? { agent: { agentId: group.agent_id, turnCount: 0, scoreSum: 0, scoredCount: 0, lowCount: 0, newDemandCount: 0, issues: { open: 0, confirmed: 0, fixed: 0, awaitingCase: 0, handledInWindow: 0, convertedInWindow: 0 }, skills: [] }, skills: new Map<string, FlywheelFleetSkill>() }
     tallies.set(group.agent_id, tally)
     const counts = { turnCount: Number(group.turns), scoredCount: Number(group.scored), lowCount: Number(group.low ?? 0) }
     tally.agent.turnCount += counts.turnCount

@@ -147,7 +147,7 @@ const judgedAgent = (agentId: string, skills: Record<string, JudgedCounts>, gene
     ...general[0] > 0 ? [{ name: '通用回答', turnCount: general[0], scoredCount: general[0], lowCount: general[1] }] : [],
   ]
   const sum = (pick: (row: typeof rows[number]) => number): number => rows.reduce((total, row) => total + pick(row), 0)
-  return { agentId, turnCount: sum(row => row.turnCount), scoreSum: sum(row => row.scoredCount) * 4, scoredCount: sum(row => row.scoredCount), lowCount: sum(row => row.lowCount), newDemandCount: 0, skills: rows, evaluationEnabled: true }
+  return { agentId, turnCount: sum(row => row.turnCount), scoreSum: sum(row => row.scoredCount) * 4, scoredCount: sum(row => row.scoredCount), lowCount: sum(row => row.lowCount), newDemandCount: 0, skills: rows, evaluationEnabled: true, issues: null }
 }
 const summaryOf = (...agents: StudioFlywheelFleetSummary['agents']): StudioFlywheelFleetSummary => ({ fromDay: '2026-12-15', toDay: '2026-12-21', userCount: 3, agents })
 const scoredModelOf = (fleet: StudioFleetAgentTurns[], summary: StudioFlywheelFleetSummary) => studioRiverModel(fleet, agentId => agentId.toUpperCase(), DAYS, summary)

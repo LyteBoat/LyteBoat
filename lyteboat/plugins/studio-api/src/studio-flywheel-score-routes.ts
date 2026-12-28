@@ -27,6 +27,7 @@ async function flywheelFleetSummary({ agents, insight }: StudioFlywheelScoreServ
     agents: (await agents.list()).map(({ agentId, enabled }) => ({
       ...judged.get(agentId) ?? { agentId, turnCount: 0, scoreSum: 0, scoredCount: 0, lowCount: 0, newDemandCount: 0, skills: [] },
       evaluationEnabled: enabled,
+      issues: null,
     })),
   }
 }

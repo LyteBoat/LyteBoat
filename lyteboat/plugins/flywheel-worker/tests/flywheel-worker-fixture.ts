@@ -2,7 +2,7 @@
  * The flywheel worker on the unit host, with everything it reads and writes
  * mounted, not stubbed: the agent catalog and inspector over the fixture
  * agents, a JSONL session store with the session index, the turn-metrics
- * recorder and reader, and the SQL datasource with the flywheel store's five
+ * recorder and reader, and the SQL datasource with the flywheel store's eight
  * services and the judge over a scratch database. Two scripted models stand at the boundary:
  * one answers the agents' own turns (provider `mock`), one answers the judge
  * (provider `judge`). A turn is run by the real agent loop: the session store
@@ -32,9 +32,12 @@ import LyteboatDistroService from '@lyteboat/distro'
 import FlywheelJudgeService from '@lyteboat/flywheel-judge'
 import FlywheelStoreService from '@lyteboat/flywheel-store'
 import FlywheelStoreAgentsService from '@lyteboat/flywheel-store/agents'
+import FlywheelStoreCasesService from '@lyteboat/flywheel-store/cases'
 import FlywheelStoreInsightService from '@lyteboat/flywheel-store/insight'
+import FlywheelStoreIssuesService from '@lyteboat/flywheel-store/issues'
 import FlywheelStoreJobsService from '@lyteboat/flywheel-store/jobs'
 import FlywheelStoreReportsService, { type FlywheelDailyReportReading } from '@lyteboat/flywheel-store/reports'
+import FlywheelStoreReviewsService from '@lyteboat/flywheel-store/reviews'
 import FlywheelWorkerService, { type FlywheelWorkerConfig } from '@lyteboat/flywheel-worker'
 import ModelSideCallService from '@lyteboat/model-side-call'
 import SessionIndexService from '@lyteboat/session-index'
@@ -170,6 +173,9 @@ export async function workerFixture(script: { agents?: ModelScript; judge?: Mode
   await ctx.plugin(FlywheelStoreJobsService)
   await ctx.plugin(FlywheelStoreInsightService)
   await ctx.plugin(FlywheelStoreReportsService)
+  await ctx.plugin(FlywheelStoreReviewsService)
+  await ctx.plugin(FlywheelStoreIssuesService)
+  await ctx.plugin(FlywheelStoreCasesService)
   await ctx.plugin(FlywheelJudgeService)
   await ctx.agentCatalog.whenReady()
 

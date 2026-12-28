@@ -1,6 +1,7 @@
 /**
  * What a flywheel endpoint's call names: the agent, a day, a span of days, a
- * month. An agent the flywheel's store does not know is `not_found`; a
+ * month; and whether a scoring process would do what a call asks for. An
+ * agent the flywheel's store does not know is `not_found`; a
  * malformed day or month, a span that runs backwards, and one longer than
  * {@link STUDIO_FLYWHEEL_MAX_DAYS} are `invalid_request`. A day is a calendar
  * name only; which instants it covers, and which day a time falls on, is for
@@ -35,6 +36,22 @@ export async function studioFlywheelAgentOf(agents: FlywheelStoreAgents, agentId
  */
 export function isStudioFlywheelAgentServed(agent: FlywheelAgentState, now: number, workerStaleMs: number): boolean {
   return agent.heartbeatAt !== undefined && now - agent.heartbeatAt < workerStaleMs
+}
+
+/**
+ * Refuse a request for work only a scoring process does (a deep review, an
+ * eval case draft, scoring a day again) when nothing would do it.
+ * @param agent - an agent's scoring state.
+ * @param now - the time.
+ * @param workerStaleMs - how old a scoring process's heartbeat may be.
+ * @throws `precondition_failed` when the agent's scoring is turned off, the agent cannot be judged, or no scoring process serves it.
+ */
+export function assertStudioFlywheelAgentScorable(agent: FlywheelAgentState, now: number, workerStaleMs: number): void {
+  if (!agent.enabled) throw new StudioApiError('precondition_failed', `scoring is turned off for agent ${agent.agentId}; turn it on first`)
+  if (agent.blockedReason !== undefined) throw new StudioApiError('precondition_failed', `agent ${agent.agentId} cannot be judged: ${agent.blockedReason}`)
+  if (!isStudioFlywheelAgentServed(agent, now, workerStaleMs)) {
+    throw new StudioApiError('precondition_failed', `no scoring process serves agent ${agent.agentId}, so nothing would do the work; start lyteboat flywheel with this agent`)
+  }
 }
 
 /**

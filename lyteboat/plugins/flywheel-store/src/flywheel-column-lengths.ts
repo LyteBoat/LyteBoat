@@ -26,6 +26,12 @@ export const FLYWHEEL_COLUMN_LENGTHS = {
     status: 16, worker_id: 255, error_code: 64,
   },
   flywheel_daily_reports: { agent_id: 64, day: 10, status: 16, error: 1024, error_code: 64, coverage: 512, model: 255, prompt_version: 32 },
+  flywheel_reviews: { id: 64, agent_id: 64, kind: 16, name: 255, status: 16, created_by: 255 },
+  flywheel_issues: {
+    id: 64, review_id: 64, agent_id: 64, session_id: 128, user_id: 255, skill: 255, judge_status: 16, judge_error_code: 64, judge_error: 1024,
+    verdict: 16, next_turn_signal: 16, failure_category: 32, category_override: 32, confirm_state: 16, confirmed_by: 255, status: 16,
+    case_id: 64, fix_version: 64,
+  },
 } as const satisfies { readonly [Table in keyof FlywheelTables]: Readonly<Partial<Record<keyof FlywheelTables[Table], number>>> }
 
 /**

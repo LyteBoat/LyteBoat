@@ -1,10 +1,10 @@
 /**
- * The Studio's frame: the top bar (brand, 概览, 轻舟, 评测, 业务洞察, 山海图,
- * theme, system drawer, account), the agent rail on the left of the pages that
- * work on one agent, the page, and, under `/agents`, the dock on the right for
- * whoever may talk to an agent. `/users` and `/system` open the system drawer
- * over the overview. 业务洞察 is listed only while the Studio shows the
- * flywheel. Pages read the agents, the Studio's time zone, whether the
+ * The Studio's frame: the top bar (brand, 概览, 轻舟, 评测, 飞轮, 业务洞察,
+ * 山海图, theme, system drawer, account), the agent rail on the left of the
+ * pages that work on one agent, the page, and, under `/agents`, the dock on
+ * the right for whoever may talk to an agent. `/users` and `/system` open the
+ * system drawer over the overview. 飞轮 and 业务洞察 are listed only while the
+ * Studio shows the flywheel. Pages read the agents, the Studio's time zone, whether the
  * flywheel is shown, and the dock's opener through {@link useStudioShell}.
  * @module @lyteboat/studio-web/client/studio-shell
  */
@@ -14,13 +14,14 @@ import { Link, Outlet, useLocation, useNavigate, useParams } from 'react-router-
 import type { StudioAgent, StudioAgentFailure } from '@lyteboat/contracts/studio'
 import { StudioAccountMenu } from './studio-account-menu.tsx'
 import { studioApi } from './studio-api-client.ts'
-import { canManageStudioUsers, canTestStudioAgents, useStudioAuth } from './studio-auth-context.tsx'
+import { canEditStudioFlywheel, canManageStudioUsers, canTestStudioAgents, useStudioAuth } from './studio-auth-context.tsx'
 import { useStudioReading } from './studio-call-state.ts'
 import { StudioChatConversationsProvider } from './studio-chat-conversations.tsx'
 import { StudioChatDock } from './studio-chat-dock.tsx'
 import { StudioCollapsedRail, StudioRailToggle, useStudioRailCollapse } from './studio-collapsible-rail.tsx'
 import { useStudioDockWidth } from './studio-dock-width.ts'
 import { isStudioFlywheelShown } from './studio-flywheel-score-gate.ts'
+import { STUDIO_FLYWHEEL_PATH, studioFlywheelDaysSearch, studioFlywheelPath, studioFlywheelTabOf } from './studio-flywheel-workspace.ts'
 import { ChatIcon, GearIcon, LyteboatMarkIcon, RefreshIcon, SearchIcon } from './studio-icons.tsx'
 import { STUDIO_INSIGHT_PATH, STUDIO_INSIGHT_TABS, studioInsightPath, studioInsightTabOf } from './studio-insight-workspace.ts'
 import { keepStudioLastAgentId } from './studio-last-agent.ts'
@@ -76,6 +77,7 @@ const STUDIO_TOP_NAV: readonly { label: string; to: string; isActive(pathname: s
   { label: '概览', to: '/', isActive: pathname => ['/', '/system', '/users'].includes(pathname) },
   { label: '轻舟', to: '/agents', isActive: pathname => isStudioPathUnder('/agents', pathname) },
   { label: '评测', to: '/evals', isActive: pathname => isStudioPathUnder('/evals', pathname) },
+  { label: '飞轮', to: STUDIO_FLYWHEEL_PATH, isActive: pathname => isStudioPathUnder(STUDIO_FLYWHEEL_PATH, pathname), flywheel: true },
   { label: '业务洞察', to: STUDIO_INSIGHT_PATH, isActive: pathname => isStudioPathUnder(STUDIO_INSIGHT_PATH, pathname), flywheel: true },
   { label: '山海图', to: '/ontology', isActive: pathname => pathname === '/ontology' },
 ]
@@ -265,7 +267,8 @@ export function StudioShell() {
   const onAgents = isStudioPathUnder('/agents', pathname)
   const onEvals = isStudioPathUnder('/evals', pathname)
   const onInsight = isStudioPathUnder(STUDIO_INSIGHT_PATH, pathname)
-  const rail = !onAgents && !onEvals && !onInsight ? 'none' : railCollapsed ? 'collapsed' : 'open'
+  const onFlywheel = isStudioPathUnder(STUDIO_FLYWHEEL_PATH, pathname)
+  const rail = !onAgents && !onEvals && !onInsight && !onFlywheel ? 'none' : railCollapsed ? 'collapsed' : 'open'
   const dockState = !onAgents || !canTestStudioAgents(user?.role) ? 'none' : dock.open ? 'open' : 'collapsed'
   const pathDrawerTab = studioDrawerTabAt(pathname)
   const drawerShown = drawerOpen || pathDrawerTab !== null
@@ -281,8 +284,10 @@ export function StudioShell() {
   }), [agents, failures, agentsLoading, agentsError, refreshAgents, selectedAgent, activeSection, openDock, timeZone, zone.error, readTimeZone, flywheelShown])
   const mainStyle: StudioMainStyle = { '--decision-dock-width': `${String(dock.width)}px` }
 
-  // Picking another agent keeps the page: the same tab and the same days under 业务洞察, the datasets under 评测, the same section under 轻舟.
+  // Picking another agent keeps the page: the same tab and the same days under 业务洞察 and 飞轮 (not 对话明细's conditions, which name the
+  // first agent's capabilities), the datasets under 评测, the same section under 轻舟.
   function railAgentPath(id: string): string {
+    if (onFlywheel) return studioFlywheelPath(id, studioFlywheelTabOf(tabSegment, canEditStudioFlywheel(user?.role)), studioFlywheelDaysSearch(search))
     if (onInsight) return studioInsightPath(id, studioInsightTabOf(tabSegment) ?? STUDIO_INSIGHT_TABS[0].id, search)
     return onEvals ? `/evals/${id}/datasets` : `/agents/${id}/${activeSection}`
   }

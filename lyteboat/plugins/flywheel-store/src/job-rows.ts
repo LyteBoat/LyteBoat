@@ -3,7 +3,8 @@
  * how a row reads back as a job, and how an attempt under a lease ends. Every
  * write that names a lease checks its fence; the tokens an attempt reports
  * are counted whether or not its lease still owns the job, since they were
- * spent either way.
+ * spent either way. A `review` or `draft` job that ends without its result
+ * leaves its mark on what it worked on, in the transaction that ends it.
  * @module @lyteboat/flywheel-store/job-rows
  */
 
@@ -13,25 +14,31 @@ import { z } from 'zod'
 import { FLYWHEEL_JOB_KINDS, FLYWHEEL_JOB_STATUSES } from '@lyteboat/contracts/flywheel'
 import type { FlywheelJob, FlywheelJobClaim, FlywheelJobKind, FlywheelJobStatus, FlywheelJobTarget } from '@lyteboat/contracts/flywheel'
 import type { FlywheelJobsTable, FlywheelTables } from './flywheel-tables.ts'
+import { markFlywheelDraftJobEnded } from './draft-job-ends.ts'
+import { markFlywheelReviewJobEnded } from './review-job-ends.ts'
 import { chargeFlywheelTokens } from './token-budget.ts'
 
-/** Deep-review jobs run before reports, reports before scoring jobs. */
-const JOB_PRIORITIES: Readonly<Record<FlywheelJobKind, number>> = { review: 0, report: 1, evaluate: 2 }
+/** What a person asked for and waits for, a deep review and an eval case draft, runs before reports, reports before scoring jobs. */
+const JOB_PRIORITIES: Readonly<Record<FlywheelJobKind, number>> = { draft: 0, review: 0, report: 1, evaluate: 2 }
 
 const jobKindSchema = z.enum(FLYWHEEL_JOB_KINDS)
 const jobStatusSchema = z.enum(FLYWHEEL_JOB_STATUSES)
+
+function dedupePartsOf(target: FlywheelJobTarget): (string | number)[] {
+  switch (target.kind) {
+    case 'report': return [target.kind, target.agentId, target.day, target.revision]
+    case 'review': return [target.kind, target.reviewId, target.sessionId, target.turn]
+    case 'draft': return [target.kind, target.reviewId, target.sessionId, target.turn, target.batch]
+    case 'evaluate': return [target.kind, target.agentId, target.sessionId, target.turn, ...(target.batch === undefined ? [] : [target.batch])]
+  }
+}
 
 /**
  * @param target - what a job works on.
  * @returns the key no two jobs share: what makes a target unique, as the contract lists it per kind, hashed, since the parts together outgrow an indexable column.
  */
 export function flywheelJobDedupeKey(target: FlywheelJobTarget): string {
-  const parts: (string | number)[] = target.kind === 'report'
-    ? [target.kind, target.agentId, target.day, target.revision]
-    : target.kind === 'review'
-      ? [target.kind, target.reviewId, target.sessionId, target.turn]
-      : [target.kind, target.agentId, target.sessionId, target.turn, ...(target.batch === undefined ? [] : [target.batch])]
-  return createHash('sha256').update(JSON.stringify(parts)).digest('hex')
+  return createHash('sha256').update(JSON.stringify(dedupePartsOf(target))).digest('hex')
 }
 
 /**
@@ -46,11 +53,11 @@ export function flywheelJobRow(target: FlywheelJobTarget, now: number, position:
     dedupe_key: flywheelJobDedupeKey(target),
     kind: target.kind,
     agent_id: target.agentId,
-    batch: target.kind === 'evaluate' ? target.batch ?? null : null,
+    batch: target.kind === 'evaluate' || target.kind === 'draft' ? target.batch ?? null : null,
     day: target.kind === 'report' ? target.day : null,
     session_id: target.kind === 'report' ? null : target.sessionId,
     turn: target.kind === 'report' ? null : target.turn,
-    review_id: target.kind === 'review' ? target.reviewId : null,
+    review_id: target.kind === 'review' || target.kind === 'draft' ? target.reviewId : null,
     report_revision: target.kind === 'report' ? target.revision : null,
     status: 'queued',
     priority: JOB_PRIORITIES[target.kind],
@@ -78,8 +85,10 @@ function jobTargetOf(row: FlywheelJobsTable): FlywheelJobTarget {
   if (row.session_id === null || row.turn === null) throw new Error(`lyteboat flywheel store: the ${kind} job ${row.id} names no turn`)
   const turn = { agentId: row.agent_id, sessionId: row.session_id, turn: row.turn }
   if (kind === 'evaluate') return { kind, ...turn, ...(row.batch === null ? {} : { batch: row.batch }) }
-  if (row.review_id === null) throw new Error(`lyteboat flywheel store: the review job ${row.id} names no review`)
-  return { kind, ...turn, reviewId: row.review_id }
+  if (row.review_id === null) throw new Error(`lyteboat flywheel store: the ${kind} job ${row.id} names no review`)
+  if (kind === 'review') return { kind, ...turn, reviewId: row.review_id }
+  if (row.batch === null) throw new Error(`lyteboat flywheel store: the draft job ${row.id} names no batch`)
+  return { kind, ...turn, reviewId: row.review_id, batch: row.batch }
 }
 
 /**
@@ -137,10 +146,29 @@ export async function chargeFlywheelJobAttempt(trx: Kysely<FlywheelTables>, clai
   await chargeFlywheelTokens(trx, claim.job.target.agentId, usedTokens, now)
 }
 
+/** The code a job that ended without a result and without a code of its own leaves on what it worked on. */
+const FLYWHEEL_JOB_ENDED_ERROR_CODE = 'job_ended'
+
+/**
+ * Leave the mark of a job that ended `failed` or `cancelled` on what it
+ * worked on: a review's turn becomes an error turn, an issue's eval case
+ * draft a failed one. Scoring and report jobs leave none. After the
+ * transaction committed, the caller settles the review of a `review` job.
+ * @param trx - the transaction that ends the job.
+ * @param target - the job's target.
+ * @param errorCode - the code the job ended with, when it has one.
+ * @param now - the time.
+ */
+export async function markFlywheelJobTargetEnded(trx: Kysely<FlywheelTables>, target: FlywheelJobTarget, errorCode: string | undefined, now: number): Promise<void> {
+  if (target.kind === 'review') await markFlywheelReviewJobEnded(trx, target, errorCode ?? FLYWHEEL_JOB_ENDED_ERROR_CODE, now)
+  if (target.kind === 'draft') await markFlywheelDraftJobEnded(trx, target, errorCode ?? FLYWHEEL_JOB_ENDED_ERROR_CODE, now)
+}
+
 /**
  * End an attempt in the caller's transaction: its tokens are counted, and
  * when its lease still owns the job, the job takes its next state and gives
- * its reservation back.
+ * its reservation back; a job that ends `failed` or `cancelled` leaves its
+ * mark as {@link markFlywheelJobTargetEnded} says.
  * @param trx - a transaction.
  * @param claim - the attempt's lease.
  * @param end - the job's next state and what the attempt used.
@@ -165,5 +193,6 @@ export async function endFlywheelJobAttempt(trx: Kysely<FlywheelTables>, claim: 
     }))
     .where('id', '=', claim.job.id)
     .execute()
+  if (end.status === 'failed' || end.status === 'cancelled') await markFlywheelJobTargetEnded(trx, claim.job.target, end.errorCode, end.now)
   return true
 }

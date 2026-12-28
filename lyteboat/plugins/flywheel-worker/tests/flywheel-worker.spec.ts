@@ -223,17 +223,6 @@ describe('the flywheel worker', () => {
     expect(fixture.judgeModel.requests).toHaveLength(0)
   })
 
-  it('leaves a deep-review job queued and untouched, since it leases only the kind it runs', async () => {
-    const fixture = await workerFixture({ agents: [textResponse('It ships on Monday.')], judge: [judgeAnswer()] })
-    await fixture.startWorker({ model: JUDGE_MODEL })
-    await fixture.ctx.flywheelStoreJobs.enqueue([{ kind: 'review', agentId: 'desk', sessionId: 's-1', turn: 1, reviewId: 'review-1' }], Date.now())
-
-    await fixture.ask('s-1', 'When does order 17 ship?')
-    await vi.waitFor(async () => { expect((await fixture.jobs()).filter(job => job.target.kind === 'evaluate').map(job => job.status)).toEqual(['done']) })
-
-    expect((await fixture.jobs()).filter(job => job.target.kind === 'review')).toEqual([expect.objectContaining({ status: 'queued', attempts: 0 })])
-  })
-
   it('judges an agent with the model it declares, and leaves an agent without one blocked with its jobs queued', async () => {
     const fixture = await workerFixture({ agents: [textResponse('Aisle four.'), textResponse('It ships on Monday.')], judge: [judgeAnswer()] })
     await fixture.startWorker()
@@ -390,7 +379,7 @@ describe('the flywheel worker', () => {
     useMovableClock(Date.parse('2026-03-01T10:00:00+08:00'))
     const fixture = await workerFixture({ agents: [textResponse('It ships on Monday.'), textResponse('Returns take five days.')], judge: [judgeAnswer('order-status'), judgeAnswer('returns-help')] })
     // One judging uses more than 200 tokens, so after the first no reservation of 100 fits under 300.
-    await fixture.startWorker({ model: JUDGE_MODEL, reserveTokensPerJob: 100, reserveTokensPerReport: 100, dailyTokenLimit: 300 })
+    await fixture.startWorker({ model: JUDGE_MODEL, reserveTokensPerJob: 100, reserveTokensPerReport: 100, reserveTokensPerReview: 100, reserveTokensPerDraft: 100, dailyTokenLimit: 300 })
     await fixture.ask('s-1', 'When does order 17 ship?')
     await vi.waitFor(async () => { expect((await fixture.jobs()).map(job => job.status)).toEqual(['done']) })
 
@@ -517,6 +506,8 @@ describe('the flywheel worker', () => {
     ['a reservation over the per-minute token budget of the highest rate tier', { reserveTokensPerJob: 401, minuteTokenLimit: 100 }, 'minuteTokenLimit'],
     ['a retention shorter than the lookback', { retentionDays: 1, lookbackMs: DAY + 1 }, 'retentionDays'],
     ['a report reservation over the daily token budget', { reserveTokensPerReport: 500, dailyTokenLimit: 499, reserveTokensPerJob: 100 }, 'reserveTokensPerReport'],
+    ['a review reservation over the daily token budget', { reserveTokensPerReview: 500, dailyTokenLimit: 499, reserveTokensPerJob: 100, reserveTokensPerReport: 100 }, 'reserveTokensPerReview'],
+    ['a draft reservation over the per-minute token budget of the highest rate tier', { reserveTokensPerDraft: 401, minuteTokenLimit: 100, reserveTokensPerJob: 100, reserveTokensPerReport: 100, reserveTokensPerReview: 100 }, 'reserveTokensPerDraft'],
     ['a report time that is not a time of day', { reportAfter: '0:05' }, 'reportAfter'],
     ['a report deadline before the time the report is first asked for', { reportAfter: '02:00', reportDeadline: '01:59' }, 'reportDeadline'],
     ['a key it does not know, as the time zone it once had', { timeZone: 'America/New_York' }, 'unknown config key "timeZone"'],
@@ -529,7 +520,7 @@ describe('the flywheel worker', () => {
   it('loads with a reservation only the highest rate tier has room for, and a retention as long as the lookback', async () => {
     const fixture = await workerFixture({})
 
-    await fixture.mountWorker({ reserveTokensPerJob: 400, reserveTokensPerReport: 400, minuteTokenLimit: 100, retentionDays: 1, lookbackMs: DAY })
+    await fixture.mountWorker({ reserveTokensPerJob: 400, reserveTokensPerReport: 400, reserveTokensPerReview: 400, reserveTokensPerDraft: 400, minuteTokenLimit: 100, retentionDays: 1, lookbackMs: DAY })
 
     expect(fixture.ctx.flywheelWorker.served().map(agent => agent.agentId)).toEqual(['depot', 'desk'])
   })

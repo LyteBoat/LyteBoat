@@ -1,17 +1,21 @@
 /**
  * What the flywheel store's tests share: a host with the datasource and the
- * store's five services on one database file, and sample judgings.
+ * store's eight services on one database file, sample judgings, and a sample
+ * deep review.
  */
 import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { sql } from 'kysely'
-import type { FlywheelEvaluationRecord, FlywheelTurnEvaluation, FlywheelTurnJudging } from '@lyteboat/contracts/flywheel'
+import type { FlywheelEvaluationRecord, FlywheelJobClaim, FlywheelReviewJudging, FlywheelTurnEvaluation, FlywheelTurnJudging, FlywheelTurnReview } from '@lyteboat/contracts/flywheel'
 import DatasourceSqlService from '@lyteboat/datasource-sql'
 import FlywheelStoreService, { type Config as FlywheelStoreConfig } from '@lyteboat/flywheel-store'
 import FlywheelStoreAgentsService from '@lyteboat/flywheel-store/agents'
+import FlywheelStoreCasesService from '@lyteboat/flywheel-store/cases'
 import FlywheelStoreInsightService from '@lyteboat/flywheel-store/insight'
+import FlywheelStoreIssuesService from '@lyteboat/flywheel-store/issues'
 import FlywheelStoreJobsService from '@lyteboat/flywheel-store/jobs'
 import FlywheelStoreReportsService from '@lyteboat/flywheel-store/reports'
+import FlywheelStoreReviewsService, { type FlywheelReviewCreation } from '@lyteboat/flywheel-store/reviews'
 import { MockAdapter, createLyteboatUnitHost } from '@lyteboat/testkit'
 import { lyteboatTempDir } from '@lyteboat/testkit/scratch'
 import { FLYWHEEL_TABLES_OWNER, flywheelMigrations } from '../../src/flywheel-migrations.ts'
@@ -27,7 +31,7 @@ export function flywheelDatabaseFile(): string {
 }
 
 /**
- * Mount the datasource and the store's five services, as one process has them.
+ * Mount the datasource and the store's eight services, as one process has them.
  * @param file - the database file.
  * @param storeConfig - the store's settings; a scoring process (`migrate: true`) in Asia/Shanghai when absent.
  * @returns the host.
@@ -40,6 +44,9 @@ export async function mountFlywheelStore(file: string, storeConfig: FlywheelStor
   await ctx.plugin(FlywheelStoreJobsService)
   await ctx.plugin(FlywheelStoreInsightService)
   await ctx.plugin(FlywheelStoreReportsService)
+  await ctx.plugin(FlywheelStoreReviewsService)
+  await ctx.plugin(FlywheelStoreIssuesService)
+  await ctx.plugin(FlywheelStoreCasesService)
   return ctx
 }
 
@@ -121,4 +128,62 @@ export const HELPER_SKILLS = [
  */
 export async function syncHelper(ctx: Context, agentId = 'helper'): Promise<void> {
   await ctx.flywheelStoreAgents.sync({ agentId, skills: HELPER_SKILLS, now: MORNING })
+}
+
+/**
+ * @param review - what differs from a `bad` verdict on an answer that did not resolve the question.
+ * @param usedTokens - what the judging cost.
+ * @returns a deep review's judging of one turn.
+ */
+export function sampleReviewJudging(review: Partial<FlywheelTurnReview> = {}, usedTokens = 0): FlywheelReviewJudging {
+  return {
+    review: {
+      route: 'quality',
+      verdict: 'bad',
+      score: 2.1,
+      dimensions: [
+        { dimension: 'task_resolution', score: 2, rationale: 'The question stayed open.', evidence: ['Here is the answer.'] },
+        { dimension: 'skill_compliance', score: null, rationale: 'The turn had no skill.', evidence: [] },
+      ],
+      failureCategory: 'answer_quality',
+      summary: 'The agent answered another question.',
+      nextTurnSignal: 'absent',
+      reusedEvaluation: false,
+      ...review,
+    },
+    stamp: { model: 'mock/judge', rubricVersion: '1', promptVersion: '1' },
+    modelCalls: usedTokens > 0 ? 2 : 0,
+    usedTokens,
+    rawOutputs: ['{"skill_compliance":"unknown"}'],
+  }
+}
+
+/**
+ * @param turns - the turn numbers in session `s1` of agent `helper`, each asked `turn` minutes after {@link MORNING}.
+ * @param creation - what differs from a review of hand-picked turns started by `root`.
+ * @returns what a deep review of those turns is created with.
+ */
+export function sampleReviewCreation(turns: number[], creation: Partial<FlywheelReviewCreation> = {}): FlywheelReviewCreation {
+  return {
+    agentId: 'helper',
+    kind: 'selected',
+    name: 'Picked turns',
+    scope: { requestedTurns: turns.length, turnLimit: turns.length },
+    createdBy: 'root',
+    turns: turns.map(turn => ({ sessionId: 's1', turn, askedAt: MORNING + turn * MINUTE_MS, userId: 'u1', questionExcerpt: `question ${String(turn)}` })),
+    ...creation,
+  }
+}
+
+/**
+ * Lease the next `review` job, as a scoring process with a wide budget does.
+ * @param ctx - the host.
+ * @param now - the time.
+ * @returns the lease.
+ * @throws when no review job is runnable.
+ */
+export async function claimReviewJob(ctx: Context, now = MORNING): Promise<FlywheelJobClaim> {
+  const claim = await ctx.flywheelStoreJobs.claim({ workerId: 'w1', now, leaseMs: 120_000, reserveTokens: 20_000, dailyTokenLimit: 1_000_000, minuteTokenLimit: 200_000, kinds: ['review'] })
+  if (claim === undefined) throw new Error('no review job was claimed')
+  return claim
 }

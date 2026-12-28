@@ -139,6 +139,74 @@ export interface FlywheelDailyReportsTable {
   generated_at: number | null
 }
 
+/**
+ * One deep review. `scope` is JSON (what it was started with); `summary` is
+ * JSON and null while the review runs: its counts are then read from its
+ * turns. Retention removes no review; a person deletes one.
+ */
+export interface FlywheelReviewsTable {
+  id: string
+  agent_id: string
+  kind: string
+  name: string
+  scope: string
+  status: string
+  summary: string | null
+  created_by: string
+  created_at: number
+  updated_at: number
+  ended_at: number | null
+}
+
+/**
+ * One turn of one deep review, and, once its verdict is `bad`, `fair`, or
+ * `uncertain`, one issue. `judgment` is JSON (the review's conclusion, what
+ * made it, and the model's raw outputs) and `case_draft` is JSON (where the
+ * model's eval case draft stands); both, and `question_excerpt`, are cleared
+ * once their retention ran out, unless a person confirmed the issue and it
+ * is not fixed yet. `root_cause` is a person's text and always stays.
+ * `review_id` stays after the review is deleted.
+ */
+export interface FlywheelIssuesTable {
+  id: string
+  review_id: string
+  agent_id: string
+  session_id: string
+  turn: number
+  user_id: string | null
+  asked_at: number
+  question_excerpt: string | null
+  skill: string | null
+  judge_status: string
+  judge_error_code: string | null
+  judge_error: string | null
+  verdict: string | null
+  score_task_resolution: number | null
+  score_groundedness: number | null
+  score_skill_match: number | null
+  score_skill_compliance: number | null
+  score: number | null
+  judgment: string | null
+  next_turn_signal: string | null
+  failure_category: string | null
+  category_override: string | null
+  confirm_state: string
+  confirmed_by: string | null
+  root_cause: string | null
+  status: string
+  case_id: string | null
+  case_draft: string | null
+  fix_version: string | null
+  model_calls: number
+  used_tokens: number
+  judged_at: number | null
+  confirmed_at: number | null
+  converted_at: number | null
+  fixed_at: number | null
+  verified_at: number | null
+  updated_at: number
+}
+
 /** Every table of the flywheel. */
 export interface FlywheelTables {
   flywheel_agents: FlywheelAgentsTable
@@ -147,4 +215,6 @@ export interface FlywheelTables {
   flywheel_turn_evidence: FlywheelTurnEvidenceTable
   flywheel_jobs: FlywheelJobsTable
   flywheel_daily_reports: FlywheelDailyReportsTable
+  flywheel_reviews: FlywheelReviewsTable
+  flywheel_issues: FlywheelIssuesTable
 }

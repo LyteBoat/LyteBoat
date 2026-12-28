@@ -6,15 +6,17 @@
  * scoring and deep review: each dimension is a whole score 0 to
  * {@link FLYWHEEL_MAX_SCORE}, the verdict comes from the boundary call and the
  * dimensions, and the weighted total only orders turns. Beside them: what the
- * store answers about a span of days (the `FlywheelInsight*` types), and an
- * agent's daily report. Types, constants, and schemas; no other runtime
- * behavior.
+ * store answers about a span of days (the `FlywheelInsight*` types), an
+ * agent's daily report, and what a person starts from a judged turn: a deep
+ * review, the issue a reviewed turn becomes, and the eval case drafted from
+ * an issue. Types, constants, and schemas; no other runtime behavior.
  * @module @lyteboat/contracts/flywheel
  */
 
 import { z } from 'zod'
 import { LYTEBOAT_TURN_OUTCOME_KINDS, lyteboatJsonValueSchema, lyteboatRequestOwnerSchema } from './index.ts'
 import type { JsonValue, LyteboatRequestOwner, LyteboatTurnOutcomeKind } from './index.ts'
+import { studioEvalExpectSchema, type StudioEvalExpect } from './studio.ts'
 
 /** The rubric's dimensions, in the order every surface lists them. */
 export const FLYWHEEL_DIMENSIONS = ['task_resolution', 'groundedness', 'skill_match', 'skill_compliance'] as const
@@ -430,8 +432,8 @@ export type FlywheelJudgeTurnRequest = {
   model: FlywheelJudgeModel
 }
 
-/** What background work the flywheel queues: scoring one turn, one turn of a deep review, one agent's daily report. */
-export const FLYWHEEL_JOB_KINDS = ['evaluate', 'review', 'report'] as const
+/** What background work the flywheel queues: scoring one turn, one turn of a deep review, one agent's daily report, the eval case draft of one issue. */
+export const FLYWHEEL_JOB_KINDS = ['evaluate', 'review', 'report', 'draft'] as const
 
 /** One of {@link FLYWHEEL_JOB_KINDS}. */
 export type FlywheelJobKind = typeof FLYWHEEL_JOB_KINDS[number]
@@ -439,11 +441,14 @@ export type FlywheelJobKind = typeof FLYWHEEL_JOB_KINDS[number]
 /**
  * What one job works on, which is also what makes it unique: a second job for
  * the same target is not queued. An `evaluate` job with a `batch` re-scores a
- * turn already scored, and its result replaces the earlier one.
+ * turn already scored, and its result replaces the earlier one. A `draft` job
+ * names the issue by its review and turn; each request for drafts has its own
+ * `batch`, so an issue's draft can be written again.
  */
 export type FlywheelJobTarget =
   | (FlywheelTurnRef & { kind: 'evaluate'; batch?: string })
   | (FlywheelTurnRef & { kind: 'review'; reviewId: string })
+  | (FlywheelTurnRef & { kind: 'draft'; reviewId: string; batch: string })
   | { kind: 'report'; agentId: string; /** `YYYY-MM-DD` in the agent's time zone. */ day: string; revision: number }
 
 /** A job's states: `queued` (waiting, or waiting again after a deferral), `running` (leased), and the three it ends in. */
@@ -502,7 +507,11 @@ export type FlywheelAgentState = {
   agentId: string
   /** Whether the agent's turns are scored at all. */
   enabled: boolean
-  /** Scoring is held for now; jobs keep queueing. */
+  /**
+   * Automatic scoring and the daily report are held for now: their jobs keep
+   * queueing and none is leased. A deep review and an eval case draft, which a
+   * person asked for, run all the same.
+   */
   paused: boolean
   /** Why the agent cannot be scored (it declares no model and none was given, …); absent when it can. */
   blockedReason?: string
@@ -886,6 +895,8 @@ export type FlywheelInsightFleetAgent = {
   newDemandCount: number
   /** Per primary capability; `skill` is absent for the general answer and for candidates. */
   skills: { skill?: string; name: string; turnCount: number; scoredCount: number; lowCount: number }[]
+  /** The agent's issues, the span's days being the window. */
+  issues: FlywheelIssueFlow
 }
 
 /** Every agent's judged turns over a span of days. */
@@ -1004,4 +1015,446 @@ export type FlywheelDailyReportWriting = {
 /** What a judge answers for a daily report: the writing, or why there is none. */
 export type FlywheelJudgeReportOutcome =
   | { ok: true; report: FlywheelDailyReportWriting }
+  | { ok: false; failure: FlywheelJudgeFailure }
+
+/** How a judged turn's score reads: at or above {@link FLYWHEEL_GOOD_MIN_SCORE} (`high`), below {@link FLYWHEEL_LOW_SCORE_BELOW} (`low`), between them (`medium`), or no score that counts (`unscored`). */
+export const FLYWHEEL_TURN_QUALITIES = ['high', 'medium', 'low', 'unscored'] as const
+
+/** One of {@link FLYWHEEL_TURN_QUALITIES}. */
+export type FlywheelTurnQuality = typeof FLYWHEEL_TURN_QUALITIES[number]
+
+/** The one place {@link FlywheelInsightFunnel} puts a judged turn, in the order it tries them. */
+export const FLYWHEEL_FUNNEL_STAGES = ['rejected', 'run_error', 'new_demand', 'unmatched', 'context_loss', 'clarifying', 'low_score', 'delivered'] as const
+
+/** One of {@link FLYWHEEL_FUNNEL_STAGES}. */
+export type FlywheelFunnelStage = typeof FLYWHEEL_FUNNEL_STAGES[number]
+
+/**
+ * What a list of judged turns is narrowed to by deep review: the verdict of
+ * the turn's latest judged review turn (`bad`, `fair`, `uncertain`, `good`),
+ * `pending` (that verdict is not `good`, and nobody confirmed or rejected
+ * it), or `none` (no review judged the turn).
+ */
+export const FLYWHEEL_REVIEW_LINK_FILTERS = ['bad', 'fair', 'uncertain', 'good', 'pending', 'none'] as const
+
+/** One of {@link FLYWHEEL_REVIEW_LINK_FILTERS}. */
+export type FlywheelReviewLinkFilter = typeof FLYWHEEL_REVIEW_LINK_FILTERS[number]
+
+/**
+ * The conditions a list of judged turns, a filtered deep review, and a link
+ * into such a list share. Every field narrows, and a turn must meet all that
+ * are given. `stage`, `anomaly`, and `quality` are the funnel's, the
+ * anomalies', and the score lines' own rules, so a figure of the statistics
+ * equals the count of the list it opens.
+ */
+export type FlywheelTurnFilter = {
+  /** The primary capability, the one before it in the session, and the candidate a new demand counts under, each after merges. */
+  capabilityId?: string
+  priorCapabilityId?: string
+  demandCapabilityId?: string
+  quality?: FlywheelTurnQuality
+  stage?: FlywheelFunnelStage
+  clarification?: true
+  contextLoss?: true
+  newDemand?: true
+  /** The turn was turned away and its reply matched a handoff. */
+  handoff?: true
+  outcome?: 'rejected' | 'run_error'
+  /** The session's first turn that is not imported history, or a later one. */
+  position?: 'first' | 'followup'
+  anomaly?: FlywheelInsightAnomaly['key']
+  notAnomaly?: FlywheelInsightAnomaly['key']
+  verification?: FlywheelVerification
+  review?: FlywheelReviewLinkFilter
+  /** Text looked for in the session id and the question excerpt. */
+  search?: string
+}
+
+const flywheelAnomalyKeySchema = z.enum(['boundary_violation', 'system_error', 'false_rejection', 'tool_error', 'verification_failed'])
+
+/** The fields of {@link flywheelTurnFilterSchema}, for a schema that carries a filter's fields among its own. */
+export const flywheelTurnFilterShape = {
+  capabilityId: z.string().min(1).exactOptional(),
+  priorCapabilityId: z.string().min(1).exactOptional(),
+  demandCapabilityId: z.string().min(1).exactOptional(),
+  quality: z.enum(FLYWHEEL_TURN_QUALITIES).exactOptional(),
+  stage: z.enum(FLYWHEEL_FUNNEL_STAGES).exactOptional(),
+  clarification: z.literal(true).exactOptional(),
+  contextLoss: z.literal(true).exactOptional(),
+  newDemand: z.literal(true).exactOptional(),
+  handoff: z.literal(true).exactOptional(),
+  outcome: z.enum(['rejected', 'run_error']).exactOptional(),
+  position: z.enum(['first', 'followup']).exactOptional(),
+  anomaly: flywheelAnomalyKeySchema.exactOptional(),
+  notAnomaly: flywheelAnomalyKeySchema.exactOptional(),
+  verification: z.enum(FLYWHEEL_VERIFICATIONS).exactOptional(),
+  review: z.enum(FLYWHEEL_REVIEW_LINK_FILTERS).exactOptional(),
+  search: z.string().min(1).exactOptional(),
+}
+
+/** The schema of {@link FlywheelTurnFilter}; strict. */
+export const flywheelTurnFilterSchema: z.ZodType<FlywheelTurnFilter> = z.strictObject(flywheelTurnFilterShape)
+
+/** How a deep review's turns were chosen: picked by a person (`selected`), the lowest-scored turns a filter matched (`filtered`), or the turns asked since issues were marked fixed (`recheck`). */
+export const FLYWHEEL_REVIEW_KINDS = ['selected', 'filtered', 'recheck'] as const
+
+/** One of {@link FLYWHEEL_REVIEW_KINDS}. */
+export type FlywheelReviewKind = typeof FLYWHEEL_REVIEW_KINDS[number]
+
+/**
+ * A deep review's states: `running` while a turn of it waits for its
+ * judgment, then `completed`, or `cancelled` when a person stopped it. A turn
+ * that could not be judged is an `error` turn inside a `completed` review.
+ */
+export const FLYWHEEL_REVIEW_STATUSES = ['running', 'completed', 'cancelled'] as const
+
+/** One of {@link FLYWHEEL_REVIEW_STATUSES}. */
+export type FlywheelReviewStatus = typeof FLYWHEEL_REVIEW_STATUSES[number]
+
+/** The most turns one deep review holds; checked where a review is created. */
+export const FLYWHEEL_REVIEW_MAX_TURNS = 200
+
+/** A review turn's judging states: `pending` (its job waits or runs), `done`, `error` (its job failed), `skipped` (the turn's log is gone, or the review was cancelled first). */
+export const FLYWHEEL_REVIEW_JUDGE_STATUSES = ['pending', 'done', 'error', 'skipped'] as const
+
+/** One of {@link FLYWHEEL_REVIEW_JUDGE_STATUSES}. */
+export type FlywheelReviewJudgeStatus = typeof FLYWHEEL_REVIEW_JUDGE_STATUSES[number]
+
+/** What the user's next message says about the reviewed reply: it objects or asks again (`negative`), it goes on (`neutral`), or the session has none (`absent`). */
+export const FLYWHEEL_NEXT_TURN_SIGNALS = ['negative', 'neutral', 'absent'] as const
+
+/** One of {@link FLYWHEEL_NEXT_TURN_SIGNALS}. */
+export type FlywheelNextTurnSignal = typeof FLYWHEEL_NEXT_TURN_SIGNALS[number]
+
+/** What kind of fault a reviewed turn shows, as a deep review names it and a person may correct it. */
+export const FLYWHEEL_FAILURE_CATEGORIES = [
+  'skill_selection',
+  'tool_misuse',
+  'tool_arguments',
+  'answer_quality',
+  'constraint_violation',
+  'state_mismatch',
+  'admission',
+  'loop_runaway',
+  'run_failure',
+  'ungrounded',
+  'other',
+] as const
+
+/** One of {@link FLYWHEEL_FAILURE_CATEGORIES}. */
+export type FlywheelFailureCategory = typeof FLYWHEEL_FAILURE_CATEGORIES[number]
+
+/** What a person decided about a review turn's verdict: nothing yet (`pending`), it is a problem (`confirmed`), it is not (`rejected`). */
+export const FLYWHEEL_CONFIRM_STATES = ['pending', 'confirmed', 'rejected'] as const
+
+/** One of {@link FLYWHEEL_CONFIRM_STATES}. */
+export type FlywheelConfirmState = typeof FLYWHEEL_CONFIRM_STATES[number]
+
+/**
+ * An issue's states. A review turn starts `open`; confirming it makes it
+ * `confirmed`, rejecting it `dismissed`, and undoing either `open` again.
+ * Writing its eval case makes a `confirmed` issue `converted`; marking it
+ * fixed makes it `fixed`; from there a person marks it `verified` or
+ * `reopened`. No state changes by itself: a recheck only reviews new turns.
+ * A turn judged `good` stays `open` and is no issue.
+ */
+export const FLYWHEEL_ISSUE_STATUSES = ['open', 'confirmed', 'converted', 'fixed', 'verified', 'reopened', 'dismissed'] as const
+
+/** One of {@link FLYWHEEL_ISSUE_STATUSES}. */
+export type FlywheelIssueStatus = typeof FLYWHEEL_ISSUE_STATUSES[number]
+
+/**
+ * Which statuses allow which action on an issue: writing its eval case
+ * (`convert`), marking it fixed (`fix`), reviewing the turns asked since the
+ * fix (`recheck`), and marking it verified (`verify`) or reopened (`reopen`).
+ * An action on several issues is refused whole when one of them is in a
+ * status outside its list. The store, the routes, and the pages' buttons all
+ * read this table.
+ */
+export const FLYWHEEL_ISSUE_ACTION_STATUSES = {
+  convert: ['confirmed', 'reopened'],
+  fix: ['confirmed', 'converted', 'reopened'],
+  recheck: ['fixed'],
+  verify: ['fixed'],
+  reopen: ['fixed', 'verified'],
+} as const satisfies Readonly<Record<string, readonly FlywheelIssueStatus[]>>
+
+/** One of the actions of {@link FLYWHEEL_ISSUE_ACTION_STATUSES}. */
+export type FlywheelIssueAction = keyof typeof FLYWHEEL_ISSUE_ACTION_STATUSES
+
+/** The version of the deep review's prompts, stamped on every review turn's judgment; a change to them bumps it. */
+export const FLYWHEEL_REVIEW_PROMPT_VERSION = '1'
+
+/** The version of the eval case draft's prompt; a change to it bumps it. */
+export const FLYWHEEL_CASE_DRAFT_PROMPT_VERSION = '1'
+
+/** How many earlier questions of the session an eval case draft carries before the target turn. */
+export const FLYWHEEL_CASE_PRIOR_TURNS = 3
+
+const flywheelJudgeModelSchema: z.ZodType<FlywheelJudgeModel> = z.strictObject({ provider: z.string().min(1), model: z.string().min(1) })
+
+/** What a deep review was started with. */
+export type FlywheelReviewScope = {
+  /** How many turns were asked for, before those a person had already decided on were left out. */
+  requestedTurns: number
+  /** The most turns the review was to hold; at most {@link FLYWHEEL_REVIEW_MAX_TURNS}. */
+  turnLimit: number
+  /** The day a filtered review read, `YYYY-MM-DD` in the agent's time zone. */
+  day?: string
+  filter?: FlywheelTurnFilter
+  /** The fix versions a recheck follows. */
+  fixVersions?: string[]
+  /** The model a person picked for this review, in place of the agent's judging model. */
+  judgeModel?: FlywheelJudgeModel
+}
+
+/** The schema of {@link FlywheelReviewScope}. */
+export const flywheelReviewScopeSchema: z.ZodType<FlywheelReviewScope> = z.strictObject({
+  requestedTurns: z.number().int().min(0),
+  turnLimit: z.number().int().min(1).max(FLYWHEEL_REVIEW_MAX_TURNS),
+  day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u).exactOptional(),
+  filter: flywheelTurnFilterSchema.exactOptional(),
+  fixVersions: z.array(z.string().min(1)).exactOptional(),
+  judgeModel: flywheelJudgeModelSchema.exactOptional(),
+})
+
+/** A deep review's turns by how their judging stands, and what the judgments cost. */
+export type FlywheelReviewSummary = {
+  turns: number
+  /** Turns with a judgment. */
+  judged: number
+  /** Turns whose job failed. */
+  errored: number
+  /** The judged turns by verdict. */
+  verdicts: Record<FlywheelVerdict, number>
+  modelCalls: number
+  usedTokens: number
+}
+
+/** The schema of {@link FlywheelReviewSummary}. */
+export const flywheelReviewSummarySchema: z.ZodType<FlywheelReviewSummary> = z.strictObject({
+  turns: z.number().int().min(0),
+  judged: z.number().int().min(0),
+  errored: z.number().int().min(0),
+  verdicts: z.strictObject({ good: z.number().int().min(0), fair: z.number().int().min(0), bad: z.number().int().min(0), uncertain: z.number().int().min(0) }),
+  modelCalls: z.number().int().min(0),
+  usedTokens: z.number().int().min(0),
+})
+
+/** One deep review: a set of turns a person had judged again, each as one job of the scoring process. */
+export type FlywheelReview = {
+  /** 32 hex characters, random. */
+  id: string
+  agentId: string
+  kind: FlywheelReviewKind
+  name: string
+  scope: FlywheelReviewScope
+  status: FlywheelReviewStatus
+  /** Stored once the review ended; counted from its turns while it runs. */
+  summary: FlywheelReviewSummary
+  /** The Studio account that started it. */
+  createdBy: string
+  createdAt: number
+  endedAt?: number
+}
+
+/**
+ * What a deep review concludes about one turn. A turn the admission turned
+ * away is judged on whether that was right (`rejection`), one that failed to
+ * run is `bad` without a model (`run_error`), and any other is judged three
+ * times (`quality`): on the question and the answer alone, against the active
+ * skill's own text, and by the user's next message.
+ */
+export type FlywheelTurnReview = {
+  route: 'quality' | 'rejection' | 'run_error'
+  verdict: FlywheelVerdict
+  /** The weighted total over the judged dimensions; null when none was judged. */
+  score: number | null
+  /** One entry per dimension the review judged or tried to; `score` is null when it could not be judged, and `evidence` quotes the turn. */
+  dimensions: { dimension: FlywheelDimension; score: number | null; rationale: string; evidence: string[] }[]
+  /** Absent for a `good` turn. */
+  failureCategory?: FlywheelFailureCategory
+  /** One or two sentences on what happened. */
+  summary: string
+  nextTurnSignal: FlywheelNextTurnSignal
+  /** The first judgment is the turn's stored automatic evaluation, not a new model call. */
+  reusedEvaluation: boolean
+}
+
+/** The schema of {@link FlywheelTurnReview}. */
+export const flywheelTurnReviewSchema: z.ZodType<FlywheelTurnReview> = z.strictObject({
+  route: z.enum(['quality', 'rejection', 'run_error']),
+  verdict: z.enum(FLYWHEEL_VERDICTS),
+  score: z.number().min(0).max(FLYWHEEL_MAX_SCORE).nullable(),
+  dimensions: z.array(z.strictObject({
+    dimension: z.enum(FLYWHEEL_DIMENSIONS),
+    score: z.number().int().min(0).max(FLYWHEEL_MAX_SCORE).nullable(),
+    rationale: z.string(),
+    evidence: z.array(z.string()),
+  })),
+  failureCategory: z.enum(FLYWHEEL_FAILURE_CATEGORIES).exactOptional(),
+  summary: z.string(),
+  nextTurnSignal: z.enum(FLYWHEEL_NEXT_TURN_SIGNALS),
+  reusedEvaluation: z.boolean(),
+})
+
+/** One deep-review judging of one turn, as a judge hands it to whoever stores it. */
+export type FlywheelReviewJudging = {
+  review: FlywheelTurnReview
+  /** `promptVersion` is {@link FLYWHEEL_REVIEW_PROMPT_VERSION}; `model` is `none` when no model was asked. */
+  stamp: FlywheelJudgeStamp
+  /** Model calls made, failed attempts included; a reused evaluation adds none. */
+  modelCalls: number
+  usedTokens: number
+  /** Each call's raw output, in order. */
+  rawOutputs: string[]
+}
+
+/** What a judge answers for a deep review of one turn: a judging, or why there is none. */
+export type FlywheelJudgeReviewOutcome =
+  | { ok: true; judging: FlywheelReviewJudging }
+  | { ok: false; failure: FlywheelJudgeFailure }
+
+/** What a judge is asked for a deep review of one turn. */
+export type FlywheelJudgeReviewRequest = {
+  /** The turn's material, read with the next turn's question. */
+  material: FlywheelTurnMaterial
+  profile?: FlywheelAgentProfile
+  /** The agent's capabilities the judge may name; candidates included, merged ones left out. */
+  capabilities: FlywheelCapability[]
+  /** The active skill's own text, when the turn had one. */
+  skillText?: string
+  /** The turn's stored automatic evaluation with its long text, when it has one of the current rubric version. */
+  evaluation?: FlywheelStoredEvaluation
+  model: FlywheelJudgeModel
+}
+
+/**
+ * An eval case draft: the questions that reproduce a problem, and what the
+ * last of them must show. The turns are earlier questions of the session, in
+ * order, then the target turn, which is last and the only one that carries
+ * expectations. `contextKeys` names the request context the case needs; a
+ * draft never holds a context value.
+ */
+export type FlywheelCaseDraft = {
+  contextKeys: string[]
+  turns: { message: string }[]
+  /** What the target turn must show. */
+  expect: StudioEvalExpect
+  /** Whether a model wrote the turns and the expectations, or they were read off the log. */
+  writtenByModel: boolean
+}
+
+/** The schema of {@link FlywheelCaseDraft}. */
+export const flywheelCaseDraftSchema: z.ZodType<FlywheelCaseDraft> = z.strictObject({
+  contextKeys: z.array(z.string()),
+  turns: z.array(z.strictObject({ message: z.string() })).min(1),
+  expect: studioEvalExpectSchema,
+  writtenByModel: z.boolean(),
+})
+
+/** Where the model's draft of an issue's eval case stands: asked for and not yet written (`queued`), written (`ready`), or given up with the code its job ended with (`failed`). */
+export type FlywheelCaseDraftState =
+  | { status: 'queued' }
+  | { status: 'ready'; draft: FlywheelCaseDraft }
+  | { status: 'failed'; errorCode: string }
+
+/** The schema of {@link FlywheelCaseDraftState}. */
+export const flywheelCaseDraftStateSchema: z.ZodType<FlywheelCaseDraftState> = z.discriminatedUnion('status', [
+  z.strictObject({ status: z.literal('queued') }),
+  z.strictObject({ status: z.literal('ready'), draft: flywheelCaseDraftSchema }),
+  z.strictObject({ status: z.literal('failed'), errorCode: z.string() }),
+])
+
+/**
+ * One turn of one deep review, and, once its verdict is `bad`, `fair`, or
+ * `uncertain`, one issue: what the review concluded, what a person decided
+ * about it, and how far its fix has come.
+ */
+export type FlywheelIssue = FlywheelTurnRef & {
+  /** The same for one turn of one review, whenever it is judged. */
+  id: string
+  /** The review the turn belongs to; it stays after the review is deleted. */
+  reviewId: string
+  userId?: string
+  /** When the turn started (epoch ms). */
+  askedAt: number
+  /** The head of the question; absent once its retention ran out. */
+  questionExcerpt?: string
+  /** The skill active when the turn ended. */
+  skill?: string
+  judgeStatus: FlywheelReviewJudgeStatus
+  /** Why the turn has no judgment (`error`). */
+  judgeError?: { code: string; message: string }
+  /** The judgment and what made it; absent until judged and once their retention ran out. */
+  review?: FlywheelTurnReview
+  stamp?: FlywheelJudgeStamp
+  /** The judgment's verdict, total, and category, which outlive its long text. */
+  verdict?: FlywheelVerdict
+  score?: number
+  failureCategory?: FlywheelFailureCategory
+  confirmState: FlywheelConfirmState
+  /** The Studio account that confirmed or rejected it. */
+  confirmedBy?: string
+  /** The category a person set in place of the review's. */
+  categoryOverride?: FlywheelFailureCategory
+  /** Why it went wrong, as a person wrote it; never purged. */
+  rootCause?: string
+  status: FlywheelIssueStatus
+  /** The id of the eval case written from it. */
+  caseId?: string
+  /** The model's draft of its eval case, while one is asked for or kept. */
+  caseDraft?: FlywheelCaseDraftState
+  fixVersion?: string
+  judgedAt?: number
+  confirmedAt?: number
+  convertedAt?: number
+  fixedAt?: number
+  verifiedAt?: number
+}
+
+/** The latest judged review turn of a judged turn, as a list of turns links to it. */
+export type FlywheelTurnReviewLink = {
+  issueId: string
+  verdict: FlywheelVerdict
+  confirmState: FlywheelConfirmState
+}
+
+/**
+ * One agent's issues, counted for the overview. `open`, `confirmed`, and
+ * `fixed` (fixed or verified) are as of now; `awaitingCase` is the confirmed
+ * ones with no eval case; `handledInWindow` and `convertedInWindow` count
+ * what was confirmed or fixed, and what got its eval case, inside the span
+ * of days asked for.
+ */
+export type FlywheelIssueFlow = {
+  open: number
+  confirmed: number
+  fixed: number
+  awaitingCase: number
+  handledInWindow: number
+  convertedInWindow: number
+}
+
+/** What a judge is asked for the eval case draft of one issue. */
+export type FlywheelJudgeCaseDraftRequest = {
+  /** The issue's turn, read with the earlier exchanges a draft may carry. */
+  material: FlywheelTurnMaterial
+  issue: FlywheelIssue
+  /** The names of the agent's skills and tools; an expectation may name no other. */
+  skills: string[]
+  tools: string[]
+  model: FlywheelJudgeModel
+}
+
+/** An eval case draft as a judge hands it to whoever stores it. */
+export type FlywheelCaseDrafting = {
+  draft: FlywheelCaseDraft
+  modelCalls: number
+  usedTokens: number
+}
+
+/** What a judge answers for an eval case draft: the draft, or why there is none. */
+export type FlywheelJudgeCaseDraftOutcome =
+  | { ok: true; drafting: FlywheelCaseDrafting }
   | { ok: false; failure: FlywheelJudgeFailure }

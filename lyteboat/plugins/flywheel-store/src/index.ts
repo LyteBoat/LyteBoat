@@ -1,10 +1,14 @@
 /**
- * @lyteboat/flywheel-store — the flywheel's tables, behind five services:
+ * @lyteboat/flywheel-store — the flywheel's tables, behind eight services:
  * `flywheelStore` (this module: judged turns), `flywheelStoreAgents`
  * (`./agents`: each agent's scoring state, capabilities, and token budget),
  * `flywheelStoreJobs` (`./jobs`: the job queue), `flywheelStoreInsight`
- * (`./insight`: the statistics over a span of days), and
- * `flywheelStoreReports` (`./reports`: the daily reports). Every query on the
+ * (`./insight`: the statistics over a span of days),
+ * `flywheelStoreReports` (`./reports`: the daily reports),
+ * `flywheelStoreReviews` (`./reviews`: the deep reviews),
+ * `flywheelStoreIssues` (`./issues`: the issue ledger), and
+ * `flywheelStoreCases` (`./cases`: the eval case drafts and case links of
+ * issues). Every query on the
  * flywheel's tables is in this package; table types do not leave it. Every
  * write is one transaction, and no method calls a model or reads a file.
  * @module @lyteboat/flywheel-store
@@ -12,12 +16,13 @@
 
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import type { FlywheelEvaluationRecord, FlywheelJobClaim, FlywheelStoredEvaluation, FlywheelTurnRef, FlywheelVerdict } from '@lyteboat/contracts/flywheel'
+import type { FlywheelDayRange, FlywheelEvaluationRecord, FlywheelJobClaim, FlywheelStoredEvaluation, FlywheelTurnFilter, FlywheelTurnRef, FlywheelTurnReviewLink, FlywheelVerdict } from '@lyteboat/contracts/flywheel'
 import type {} from '@lyteboat/datasource-sql'
 import { FlywheelDatabase, flywheelDatabase } from './flywheel-database.ts'
 import { FLYWHEEL_TABLES_OWNER, flywheelMigrations } from './flywheel-migrations.ts'
 import { flywheelDayOf } from './flywheel-day.ts'
 import type { FlywheelTurnEvidenceTable } from './flywheel-tables.ts'
+import { flywheelScoreAggregates } from './insight-score-summary.ts'
 import { chargeFlywheelJobAttempt, endFlywheelJobAttempt, isFlywheelJobClaimCurrent } from './job-rows.ts'
 import { flywheelEvaluationId, storedFlywheelEvaluationOf, writeFlywheelEvaluation } from './turn-evaluation-rows.ts'
 
@@ -43,20 +48,39 @@ export type FlywheelStoreAvailability =
     message: string
   }
 
-/** Which evaluations a listing covers, newest question first. */
+/** Which evaluations a listing covers. */
 export interface FlywheelEvaluationQuery {
   agentId: string
   /** Only turns asked at or after this time, and before `until` (epoch ms). */
   since?: number
   until?: number
+  /** Only turns of these days, both included, in the agent's time zone. */
+  days?: FlywheelDayRange
   sessionId?: string
   verdicts?: FlywheelVerdict[]
   capabilityId?: string
+  /** The conditions a list of judged turns shares with the statistics; a turn must meet all that are given. */
+  filter?: FlywheelTurnFilter
+  /** Newest question first (`asked`, the default), or lowest score first with the turns that have no score that counts last (`score`). */
+  order?: 'asked' | 'score'
   /** Page size and how many to skip. */
   limit: number
   offset?: number
   /** Read each evaluation's long text too. */
   withEvidence?: boolean
+  /** Read each evaluation's latest judged review turn too. */
+  withReviews?: true
+}
+
+/** One page of evaluations, and what all that match add up to. */
+export interface FlywheelEvaluationPage {
+  /** The page; `review` is the turn's latest judged review turn, read only when the query asks for reviews. */
+  evaluations: (FlywheelStoredEvaluation & { review?: FlywheelTurnReviewLink })[]
+  /** How many match. */
+  total: number
+  /** How many of them have a score that counts, and the sum of those scores. */
+  scored: number
+  scoreSum: number
 }
 
 /** How a judged turn is written. */
@@ -74,6 +98,8 @@ export interface FlywheelPurgeCounts {
   jobs: number
   /** Daily report attempts whose text and quotes, or failure reason, were cleared; the rows stay. */
   reports: number
+  /** Review turns whose question, judgment, and eval case draft were cleared; the rows stay. */
+  issues: number
 }
 
 /** The `flywheelStore` service. */
@@ -105,9 +131,9 @@ export interface FlywheelStore {
   recordEvaluation(record: FlywheelEvaluationRecord, write: FlywheelEvaluationWrite): Promise<boolean>
   /**
    * @param query - which evaluations.
-   * @returns one page and the count of all that match.
+   * @returns one page, and the count and scores of all that match.
    */
-  listEvaluations(query: FlywheelEvaluationQuery): Promise<{ evaluations: FlywheelStoredEvaluation[]; total: number }>
+  listEvaluations(query: FlywheelEvaluationQuery): Promise<FlywheelEvaluationPage>
   /**
    * @param turn - the turn.
    * @returns its current evaluation with its long text, or undefined when it was never judged.
@@ -115,10 +141,13 @@ export interface FlywheelStore {
   readEvaluation(turn: FlywheelTurnRef): Promise<FlywheelStoredEvaluation | undefined>
   /**
    * Remove what outlived its retention: evaluations' long text, ended jobs,
-   * and daily reports' text, quotes, and failure reasons; the evaluation rows
-   * stay, and so do each report's day, revision, and coverage. A report's
-   * retention counts from the end of the day it is about, whenever it was
-   * written, so its text does not outlive the long text of the turns it quotes.
+   * daily reports' text, quotes, and failure reasons, and review turns'
+   * question, judgment, and eval case draft; the evaluation rows stay, and so
+   * do each report's day, revision, and coverage. A report's retention counts
+   * from the end of the day it is about, whenever it was written, so its text
+   * does not outlive the long text of the turns it quotes. A review turn's
+   * counts from when its turn was asked; an issue a person confirmed keeps
+   * its long text until it is fixed, and what a person wrote always stays.
    * @param now - the time (epoch ms).
    * @param retentionDays - how many days long text is kept.
    * @returns how many rows of each table were removed or cleared.
@@ -209,17 +238,20 @@ export default class FlywheelStoreService extends Service implements FlywheelSto
     })
   }
 
-  async listEvaluations(query: FlywheelEvaluationQuery): Promise<{ evaluations: FlywheelStoredEvaluation[]; total: number }> {
+  async listEvaluations(query: FlywheelEvaluationQuery): Promise<FlywheelEvaluationPage> {
+    if (query.days !== undefined || query.filter !== undefined || query.order !== undefined || query.withReviews !== undefined) throw new Error('not implemented')
     const db = this[flywheelDatabase].handle()
     // No dialect agrees on an empty `in ()`; no verdict matches none.
-    if (query.verdicts?.length === 0) return { evaluations: [], total: 0 }
+    if (query.verdicts?.length === 0) return { evaluations: [], total: 0, scored: 0, scoreSum: 0 }
     let matching = db.selectFrom('flywheel_turn_evaluations').where('agent_id', '=', query.agentId)
     if (query.since !== undefined) matching = matching.where('asked_at', '>=', query.since)
     if (query.until !== undefined) matching = matching.where('asked_at', '<', query.until)
     if (query.sessionId !== undefined) matching = matching.where('session_id', '=', query.sessionId)
     if (query.verdicts !== undefined) matching = matching.where('verdict', 'in', query.verdicts)
     if (query.capabilityId !== undefined) matching = matching.where('capability_id', '=', query.capabilityId)
-    const { total } = await matching.select(({ fn }) => fn.countAll<number>().as('total')).executeTakeFirstOrThrow()
+    const { total, scored, score_sum: scoreSum } = await matching
+      .select(({ fn }) => [fn.countAll<number>().as('total'), flywheelScoreAggregates.scoredCount.as('scored'), flywheelScoreAggregates.scoreSum.as('score_sum')])
+      .executeTakeFirstOrThrow()
     const rows = await matching.selectAll()
       .orderBy('asked_at', 'desc').orderBy('session_id').orderBy('turn', 'desc')
       .limit(query.limit).offset(query.offset ?? 0)
@@ -229,7 +261,7 @@ export default class FlywheelStoreService extends Service implements FlywheelSto
       const kept = await db.selectFrom('flywheel_turn_evidence').selectAll().where('evaluation_id', 'in', rows.map(row => row.id)).execute()
       for (const row of kept) evidence.set(row.evaluation_id, row)
     }
-    return { evaluations: rows.map(row => storedFlywheelEvaluationOf(row, evidence.get(row.id))), total: Number(total) }
+    return { evaluations: rows.map(row => storedFlywheelEvaluationOf(row, evidence.get(row.id))), total: Number(total), scored: Number(scored), scoreSum: Number(scoreSum ?? 0) }
   }
 
   async readEvaluation(turn: FlywheelTurnRef): Promise<FlywheelStoredEvaluation | undefined> {
@@ -256,7 +288,7 @@ export default class FlywheelStoreService extends Service implements FlywheelSto
         .where('day', '<', firstKeptDay)
         .where(({ eb, or }) => or([eb('markdown', 'is not', null), eb('error', 'is not', null)]))
         .executeTakeFirst()
-      return { evidence: Number(evidence.numDeletedRows), jobs: Number(jobs.numDeletedRows), reports: Number(reports.numUpdatedRows) }
+      return { evidence: Number(evidence.numDeletedRows), jobs: Number(jobs.numDeletedRows), reports: Number(reports.numUpdatedRows), issues: 0 }
     })
   }
 }

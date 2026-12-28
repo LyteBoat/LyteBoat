@@ -116,20 +116,21 @@ describe('flywheelStoreInsight.fleetSummary', () => {
 
     const fleet = await ctx.flywheelStoreInsight.fleetSummary({ fromDay: TODAY, toDay: TOMORROW })
 
+    const noIssues = { open: 0, confirmed: 0, fixed: 0, awaitingCase: 0, handledInWindow: 0, convertedInWindow: 0 }
     expect(fleet).toEqual({
       fromDay: TODAY,
       toDay: TOMORROW,
       userCount: 3,
       agents: [
         {
-          agentId: 'aide', turnCount: 3, scoreSum: 12, scoredCount: 3, lowCount: 0, newDemandCount: 0,
+          agentId: 'aide', turnCount: 3, scoreSum: 12, scoredCount: 3, lowCount: 0, newDemandCount: 0, issues: noIssues,
           skills: [
             { name: 'General answer', turnCount: 1, scoredCount: 1, lowCount: 0 },
             { skill: 'orders', name: 'Order lookup', turnCount: 1, scoredCount: 1, lowCount: 0 },
           ],
         },
         {
-          agentId: 'helper', turnCount: 6, scoreSum: 16, scoredCount: 5, lowCount: 2, newDemandCount: 1,
+          agentId: 'helper', turnCount: 6, scoreSum: 16, scoredCount: 5, lowCount: 2, newDemandCount: 1, issues: noIssues,
           skills: [
             { skill: 'orders', name: 'Order lookup', turnCount: 3, scoredCount: 2, lowCount: 1 },
             { name: 'Gift cards', turnCount: 1, scoredCount: 1, lowCount: 0 },

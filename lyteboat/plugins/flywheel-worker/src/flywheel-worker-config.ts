@@ -1,9 +1,9 @@
 /**
  * The flywheel worker's settings: the judging model, how often it looks for
  * ended turns and for jobs, the lease and the token budgets a claim is made
- * within, how a failed attempt is retried, when a waiting job is given up,
- * when yesterday's report is asked for and what it reads, and what is purged
- * when. It holds no time zone: the worker reads days and times of day in the
+ * within (each kind of job with its own estimate), how a failed attempt is
+ * retried, when a waiting job is given up, when yesterday's report is asked
+ * for and what it reads, and what is purged when. It holds no time zone: the worker reads days and times of day in the
  * time zones the flywheel store records.
  * @module @lyteboat/flywheel-worker/flywheel-worker-config
  */
@@ -57,7 +57,10 @@ export interface FlywheelWorkerConfig {
   reportSampleLimit: number
   /** Tokens set aside from the agent's budget when a report job is claimed: an estimate, settled in full when the job ends, as for a scoring job. */
   reserveTokensPerReport: number
-  /** How many days an evaluation's long text, a report's text, and ended jobs are kept. */
+  /** Tokens set aside from the agent's budget when a deep review's job is claimed, and when an eval case draft's is: estimates, settled in full when the job ends, as for a scoring job. */
+  reserveTokensPerReview: number
+  reserveTokensPerDraft: number
+  /** How many days an evaluation's long text, a report's text, a review turn's long text, and ended jobs are kept. */
   retentionDays: number
   /** The time of day (`HH:MM` in the time zone the database's days are cut in) after which the daily purge runs. */
   purgeAfter: string
@@ -90,6 +93,10 @@ export const flywheelWorkerConfigSchema: z<Partial<FlywheelWorkerConfig>, Flywhe
   reportSampleLimit: z.natural().default(30),
   // One call: the day's material (32,000 characters by the judge's default) and the report it writes.
   reserveTokensPerReport: z.natural().default(40_000),
+  // A scoring job's estimate, for a turn without a stored evaluation, and two more calls with a repair of each: against the skill's text, and on the next question.
+  reserveTokensPerReview: z.natural().default(44_000),
+  // One call and its repair: the turn with its earlier exchanges, and the case it writes.
+  reserveTokensPerDraft: z.natural().default(12_000),
   retentionDays: z.natural().default(90),
   purgeAfter: z.string().pattern(TIME_OF_DAY).default('23:30'),
 })
@@ -108,7 +115,7 @@ export function assertFlywheelWorkerConfigCoherent(flywheelWorkerConfig: Flywhee
   if (unknown.length > 0) throw new Error(`lyteboat flywheel worker: unknown config key ${unknown.map(key => JSON.stringify(key)).join(', ')}; allowed: ${known.join(', ')}`)
   const { dailyTokenLimit, minuteTokenLimit, retentionDays, lookbackMs, reportAfter, reportDeadline } = flywheelWorkerConfig
   const highestMinuteLimit = minuteTokenLimit * Math.max(...Object.values(FLYWHEEL_RATE_TIER_FACTORS))
-  for (const reservation of ['reserveTokensPerJob', 'reserveTokensPerReport'] as const) {
+  for (const reservation of ['reserveTokensPerJob', 'reserveTokensPerReport', 'reserveTokensPerReview', 'reserveTokensPerDraft'] as const) {
     const reserved = flywheelWorkerConfig[reservation]
     if (reserved > dailyTokenLimit) {
       throw new Error(`lyteboat flywheel worker: ${reservation} (${String(reserved)}) is more than dailyTokenLimit (${String(dailyTokenLimit)}), so no job could ever be claimed`)

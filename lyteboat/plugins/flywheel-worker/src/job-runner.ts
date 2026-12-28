@@ -6,10 +6,13 @@
  * that cannot finish is put back in the queue or ends the job with a code. A
  * report job has the day's report written and ends with the report's attempt:
  * completed with the turns the text cites, or failed with the judge's reason.
- * A failure another try can get past puts either kind back with a doubling
- * wait, a report until its job was leased `maxAttempts` times. Each kind sets
- * aside its own estimate of tokens, and a report is leased before a scoring
- * job, as the queue orders them.
+ * A review job has one turn of a deep review judged and stores the judgment
+ * on the review's turn; a draft job has an issue's eval case drafted and
+ * stores the draft on the issue. A failure another try can get past puts any
+ * kind back with a doubling wait, a report until its job was leased
+ * `maxAttempts` times. Each kind sets aside its own estimate of tokens, and
+ * what a person waits for is leased first: a draft, then a review turn, then
+ * a report, then a scoring job.
  *
  * A running job's lease is renewed at a third of its length. When a renewal
  * is refused (a later lease owns the job) the attempt's model call is aborted
@@ -25,7 +28,9 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {
   FlywheelAgentProfile,
   FlywheelJobClaim,
+  FlywheelJobKind,
   FlywheelJobTarget,
+  FlywheelJudgeFailure,
   FlywheelTurnJudging,
   FlywheelTurnMaterial,
   FlywheelTurnRef,
@@ -33,13 +38,17 @@ import type {
 import type {} from '@lyteboat/flywheel-judge'
 import type {} from '@lyteboat/flywheel-store'
 import type {} from '@lyteboat/flywheel-store/agents'
+import type {} from '@lyteboat/flywheel-store/cases'
 import type {} from '@lyteboat/flywheel-store/jobs'
 import type { FlywheelDailyReportEnd } from '@lyteboat/flywheel-store/reports'
+import type {} from '@lyteboat/flywheel-store/reviews'
 import type {} from '@lyteboat/session-index'
 import { abortableDelay } from './abortable-delay.ts'
+import type { FlywheelDraftJob } from './draft-job.ts'
 import { flywheelEvaluationRecordOf } from './evaluation-record.ts'
 import type { FlywheelWorkerConfig } from './flywheel-worker-config.ts'
 import type { FlywheelReportJob } from './report-job.ts'
+import type { FlywheelReviewJob } from './review-job.ts'
 import type { FlywheelServedAgents } from './served-agents.ts'
 
 /** One leased job while its attempt runs. */
@@ -66,6 +75,21 @@ interface FlywheelJobPutBack {
 /** How a report's attempt ends, before the time and the duration its write adds. */
 type FlywheelReportEnding = FlywheelDailyReportEnd extends infer End ? End extends unknown ? Omit<End, 'now' | 'durationMs'> : never : never
 
+/** What each kind of job, beside scoring, does with its target; the runner leases the job and writes its end. */
+interface FlywheelJobKinds {
+  reports: FlywheelReportJob
+  reviews: FlywheelReviewJob
+  drafts: FlywheelDraftJob
+}
+
+/** The order kinds are leased in, each with the config field that holds its estimate of tokens. */
+const CLAIM_ORDER: readonly { kind: FlywheelJobKind; reservation: 'reserveTokensPerDraft' | 'reserveTokensPerReview' | 'reserveTokensPerReport' | 'reserveTokensPerJob' }[] = [
+  { kind: 'draft', reservation: 'reserveTokensPerDraft' },
+  { kind: 'review', reservation: 'reserveTokensPerReview' },
+  { kind: 'report', reservation: 'reserveTokensPerReport' },
+  { kind: 'evaluate', reservation: 'reserveTokensPerJob' },
+]
+
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
 /** The worker's job slots. */
@@ -74,7 +98,7 @@ export class FlywheelJobRunner {
     private readonly ctx: Context,
     private readonly runnerConfig: FlywheelWorkerConfig,
     private readonly agents: FlywheelServedAgents,
-    private readonly reports: FlywheelReportJob,
+    private readonly kinds: FlywheelJobKinds,
     private readonly workerId: string,
   ) {}
 
@@ -125,21 +149,26 @@ export class FlywheelJobRunner {
     }, Math.max(1, Math.floor(leaseMs / 3)))
     try {
       const { target } = claim.job
-      if (target.kind === 'review') throw new Error(`lyteboat flywheel worker: leased a ${target.kind} job, which it did not ask for`)
-      if (target.kind === 'report') await this.report(attempt, target)
-      else await this.evaluate(attempt, target)
+      switch (target.kind) {
+        case 'draft': await this.draft(attempt, target); break
+        case 'review': await this.review(attempt, target); break
+        case 'report': await this.report(attempt, target); break
+        case 'evaluate': await this.evaluate(attempt, target); break
+      }
     } finally {
       clearInterval(renewal)
     }
     return true
   }
 
-  /** Lease the next report job, else the next scoring job: a claim sets aside one amount, and the two kinds are estimated apart. */
+  /** Lease the next job, kind by kind in the order a person waits for them: a claim sets aside one amount, and each kind is estimated apart. */
   private async claimNext(agentIds: string[]): Promise<FlywheelJobClaim | undefined> {
-    const { leaseMs, reserveTokensPerJob, reserveTokensPerReport, dailyTokenLimit, minuteTokenLimit } = this.runnerConfig
-    const within = { workerId: this.workerId, leaseMs, dailyTokenLimit, minuteTokenLimit, agentIds }
-    return await this.ctx.flywheelStoreJobs.claim({ ...within, now: Date.now(), reserveTokens: reserveTokensPerReport, kinds: ['report'] })
-      ?? await this.ctx.flywheelStoreJobs.claim({ ...within, now: Date.now(), reserveTokens: reserveTokensPerJob, kinds: ['evaluate'] })
+    const { leaseMs, dailyTokenLimit, minuteTokenLimit } = this.runnerConfig
+    for (const { kind, reservation } of CLAIM_ORDER) {
+      const claim = await this.ctx.flywheelStoreJobs.claim({ workerId: this.workerId, leaseMs, dailyTokenLimit, minuteTokenLimit, agentIds, now: Date.now(), reserveTokens: this.runnerConfig[reservation], kinds: [kind] })
+      if (claim !== undefined) return claim
+    }
+    return undefined
   }
 
   private async renewLease(attempt: FlywheelJobAttempt, leaseLost: AbortController): Promise<void> {
@@ -178,9 +207,44 @@ export class FlywheelJobRunner {
     const capabilities = (await this.ctx.flywheelStoreAgents.capabilities(turn.agentId)).filter(capability => capability.enabled && capability.mergedInto === undefined)
     const outcome = await this.ctx.flywheelJudge.evaluateTurn({ material, capabilities, ...profile === undefined ? {} : { profile }, model: agent.model }, attempt.signal)
     if (outcome.ok) return this.record(attempt, material, outcome.judging)
-    const { failure } = outcome
+    await this.judgeFailed(attempt, outcome.failure)
+  }
+
+  private async review(attempt: FlywheelJobAttempt, target: Extract<FlywheelJobTarget, { kind: 'review' }>): Promise<void> {
+    const { maxAttempts, scanIntervalMs } = this.runnerConfig
+    if (attempt.claim.job.attempts > maxAttempts) return this.fail(attempt, 'attempts_exhausted')
+    const agent = this.agents.get(target.agentId)
+    if (agent?.model === undefined) return this.putBack(attempt, { delayMs: scanIntervalMs, errorCode: 'agent_not_served', countsAsAttempt: false })
+    const outcome = await this.kinds.reviews.run(target, { ...agent, model: agent.model }, attempt.signal)
+    switch (outcome.kind) {
+      case 'judged': {
+        const { judging, skill } = outcome
+        return this.write(attempt, 'storing its review turn', (claim, now) => this.ctx.flywheelStoreReviews.recordTurn(claim, { kind: 'judged', judging, ...skill === undefined ? {} : { skill } }, now, now - attempt.startedAt))
+      }
+      case 'skipped': return this.write(attempt, 'skipping its review turn', (claim, now) => this.ctx.flywheelStoreReviews.recordTurn(claim, { kind: 'skipped' }, now, now - attempt.startedAt))
+      case 'failed': return this.judgeFailed(attempt, outcome.failure)
+      case 'unrunnable': return this.fail(attempt, outcome.errorCode)
+    }
+  }
+
+  private async draft(attempt: FlywheelJobAttempt, target: Extract<FlywheelJobTarget, { kind: 'draft' }>): Promise<void> {
+    const { maxAttempts, scanIntervalMs } = this.runnerConfig
+    if (attempt.claim.job.attempts > maxAttempts) return this.fail(attempt, 'attempts_exhausted')
+    const agent = this.agents.get(target.agentId)
+    if (agent?.model === undefined) return this.putBack(attempt, { delayMs: scanIntervalMs, errorCode: 'agent_not_served', countsAsAttempt: false })
+    const outcome = await this.kinds.drafts.run(target, { ...agent, model: agent.model }, attempt.signal)
+    switch (outcome.kind) {
+      case 'drafted': return this.write(attempt, 'storing its eval case draft', (claim, now) => this.ctx.flywheelStoreCases.recordDraft(claim, outcome.drafting, now, now - attempt.startedAt))
+      case 'failed': return this.judgeFailed(attempt, outcome.failure)
+      case 'unrunnable': return this.fail(attempt, outcome.errorCode)
+    }
+  }
+
+  /** End an attempt the judge gave nothing for: a failure another try can get past puts the job back, any other fails it; an aborted attempt lost its lease or its worker. */
+  private async judgeFailed(attempt: FlywheelJobAttempt, failure: FlywheelJudgeFailure): Promise<void> {
+    const { job } = attempt.claim
     if (failure.code === 'aborted') return this.settleLostAttempt(attempt, failure.usedTokens)
-    this.ctx.logger.warn(`lyteboat flywheel worker: job ${job.id} of agent ${turn.agentId}: the judge failed (${failure.code}, ${failure.retryable ? 'to be retried' : 'final'})`)
+    this.ctx.logger.warn(`lyteboat flywheel worker: job ${job.id} of agent ${job.target.agentId}: the judge failed (${failure.code}, ${failure.retryable ? 'to be retried' : 'final'})`)
     // The message may quote the model's output, which stays out of the standing log.
     this.ctx.logger.debug(`lyteboat flywheel worker: job ${job.id}: the judge's failure: ${failure.message}`)
     if (!failure.retryable) return this.fail(attempt, failure.code, failure.usedTokens)
@@ -194,7 +258,7 @@ export class FlywheelJobRunner {
     if (job.attempts > maxAttempts) return this.endReport(attempt, { status: 'failed', error: `the report's job was leased ${String(job.attempts)} times without a result`, errorCode: 'attempts_exhausted', usedTokens: 0 })
     const agent = this.agents.get(target.agentId)
     if (agent?.model === undefined) return this.putBack(attempt, { delayMs: scanIntervalMs, errorCode: 'agent_not_served', countsAsAttempt: false })
-    const outcome = await this.reports.write(target, agent.model, attempt.signal)
+    const outcome = await this.kinds.reports.write(target, agent.model, attempt.signal)
     if (outcome.kind === 'written') {
       const { markdown, references, coverage, stamp, usedTokens } = outcome
       return this.endReport(attempt, { status: 'completed', markdown, references, coverage, stamp, usedTokens })

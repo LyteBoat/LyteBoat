@@ -45,7 +45,7 @@ async function flywheelStatus({ agents, jobs, workerStaleMs }: StudioFlywheelAge
   const agent = await studioFlywheelAgentOf(agents, agentId, now)
   const { startedAt, endedAt } = new StudioCalendar(agent.timeZone).span(day, day)
   const { done, queued, running, failed } = (await jobs.counts(agentId, { since: startedAt, until: endedAt })).evaluate
-  return { ...scoringStateOf(agent, now, workerStaleMs), day, turnDayCounts: { completed: done, pending: queued, running, failed } }
+  return { ...scoringStateOf(agent, now, workerStaleMs), day, turnDayCounts: { completed: done, pending: queued, running, failed }, usedTokensToday: agent.usedTokensToday, rateTier: agent.rateTier, openIssues: null }
 }
 
 /**

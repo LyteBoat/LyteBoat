@@ -7,7 +7,7 @@ const DAYS = '?day=2026-12-21&from=2026-12-15'
 type FleetScores = StudioFlywheelFleetSummary['agents'][number]
 
 const judgedAgent = (agentId: string, counts: Partial<Omit<FleetScores, 'agentId' | 'skills'>> = {}): FleetScores => ({
-  agentId, turnCount: 0, scoreSum: 0, scoredCount: 0, lowCount: 0, newDemandCount: 0, skills: [], evaluationEnabled: true, ...counts,
+  agentId, turnCount: 0, scoreSum: 0, scoredCount: 0, lowCount: 0, newDemandCount: 0, skills: [], evaluationEnabled: true, issues: null, ...counts,
 })
 const stopOf = (userCount: number, ...agents: FleetScores[]) => studioFlywheelInsightStop({ fromDay: '2026-12-15', toDay: '2026-12-21', userCount, agents }, DAYS)
 
