@@ -304,19 +304,21 @@ function DividerLeaf({ props }: { props: StudioA2uiObject }) {
     return <div style={{ display: 'inline-block', alignSelf: 'stretch', borderLeft: line, margin: typeof props['margin'] === 'number' ? `0 ${String(props['margin'])}px` : text(props['margin']) }} />
   }
   const margin = typeof props['margin'] === 'number' ? `${String(props['margin'])}px 0` : text(props['margin']) ?? '4px 0'
+  // Named only when set: an unset side clears the one `margin` gave, and an `hr`'s own is `auto`, which leaves it no width in a column.
   const inset = text(props['inset'])
+  const sides: CSSProperties = inset === undefined ? {} : { marginLeft: inset, marginRight: inset }
   const description = text(props['description'])
   if (description !== undefined) {
     const half: CSSProperties = { flex: 1, borderTop: line }
     return (
-      <div style={{ display: 'flex', alignItems: 'center', margin, marginLeft: inset, marginRight: inset }}>
+      <div style={{ display: 'flex', alignItems: 'center', margin, ...sides }}>
         <div style={half} />
         <span style={{ fontSize: '12px', color: studioA2uiInk(text(props['color'])) ?? 'var(--ink-subtle)', padding: `0 ${studioA2uiLength(props['padding']) ?? '8px'}` }}>{description}</span>
         <div style={half} />
       </div>
     )
   }
-  return <hr style={{ border: 'none', borderTop: line, margin, marginLeft: inset, marginRight: inset }} />
+  return <hr style={{ border: 'none', borderTop: line, margin, ...sides }} />
 }
 
 function TagLeaf({ props, scope }: { props: StudioA2uiObject; scope: StudioA2uiObject | null }) {
