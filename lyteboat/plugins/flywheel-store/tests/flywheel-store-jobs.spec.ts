@@ -521,6 +521,20 @@ describe('flywheelStoreJobs.list and counts', () => {
     expect(await jobs.list({ kinds: [], limit: 10 })).toEqual({ jobs: [], total: 0 })
   })
 
+  test('lists only the jobs queued at or after a time when asked, and counts only those', async () => {
+    const ctx = await hostWithHelper()
+    const jobs = ctx.flywheelStoreJobs
+    await jobs.enqueue([evaluate(1)], MORNING)
+    await jobs.enqueue([evaluate(2)], MORNING + MINUTE_MS)
+    await jobs.enqueue([evaluate(3)], MORNING + 2 * MINUTE_MS)
+
+    const since = await jobs.list({ agentId: 'helper', kinds: ['evaluate'], statuses: ['queued', 'running'], createdSince: MORNING + MINUTE_MS, limit: 1 })
+    const later = await jobs.list({ createdSince: MORNING + 2 * MINUTE_MS + 1, limit: 10 })
+
+    expect({ targets: since.jobs.map(job => job.target), total: since.total }).toEqual({ targets: [evaluate(3)], total: 2 })
+    expect(later).toEqual({ jobs: [], total: 0 })
+  })
+
   test('counts jobs by kind and status, for one agent or all', async () => {
     const ctx = await hostWithJobs()
     const none = { queued: 0, running: 0, done: 0, failed: 0, cancelled: 0 }

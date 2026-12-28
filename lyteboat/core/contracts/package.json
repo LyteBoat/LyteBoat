@@ -31,6 +31,11 @@
       "types": "./lib/flywheel.d.ts",
       "default": "./lib/flywheel.js"
     },
+    "./studio-flywheel": {
+      "@lyteboat/source": "./src/studio-flywheel.ts",
+      "types": "./lib/studio-flywheel.d.ts",
+      "default": "./lib/studio-flywheel.js"
+    },
     "./ontology": {
       "@lyteboat/source": "./src/ontology.ts",
       "types": "./lib/ontology.d.ts",

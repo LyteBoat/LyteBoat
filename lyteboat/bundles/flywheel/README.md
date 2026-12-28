@@ -1,5 +1,5 @@
 # @lyteboat/flywheel
 
-Lyteboat's flywheel bundle over dsh-base: the scoring process behind `lyteboat flywheel`, with its status, score, and db export commands.
+Lyteboat's flywheel bundle over dsh-base: the scoring process behind `lyteboat flywheel`, with its status, score, and db export commands. It mounts the flywheel store's five services, the judge, and the worker, which scores ended turns and writes each agent's daily report. The runner has the store create the database and migrate its tables (`flywheelStore.migrate()`) for the standing process and for `score --save`, so the store's row carries no config and a patch may set its `timeZone` alone. When the tables are still not usable, the standing process starts nothing and exits 1 with the reason and what to do. `flywheel status` says "no scoring process serves it" of an agent without a heartbeat.
 
 Part of [lyteboat](https://github.com/lyteboat/lyteboat), an agent harness for business agents built on DeepSeek Harness. Its source is [`lyteboat/bundles/flywheel`](https://github.com/lyteboat/lyteboat/tree/master/lyteboat/bundles/flywheel); the repository README explains how the packages fit together and how a project outside the repository installs them.

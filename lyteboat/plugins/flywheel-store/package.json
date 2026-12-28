@@ -2,7 +2,7 @@
   "name": "@lyteboat/flywheel-store",
   "version": "0.1.1",
   "license": "MIT",
-  "description": "lyteboat's flywheel store: the flywheel's tables and migrations, and every query on them, behind the flywheelStore services: evaluations, agents and their token budgets, and the job queue",
+  "description": "lyteboat's flywheel store: the flywheel's tables and migrations, and every query on them, behind the flywheelStore services: evaluations, agents and their token budgets, the job queue, the statistics over a span of days, and the daily reports",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/lyteboat/lyteboat.git",
@@ -25,6 +25,16 @@
       "@lyteboat/source": "./src/jobs.ts",
       "types": "./lib/jobs.d.ts",
       "default": "./lib/jobs.js"
+    },
+    "./insight": {
+      "@lyteboat/source": "./src/insight.ts",
+      "types": "./lib/insight.d.ts",
+      "default": "./lib/insight.js"
+    },
+    "./reports": {
+      "@lyteboat/source": "./src/reports.ts",
+      "types": "./lib/reports.d.ts",
+      "default": "./lib/reports.js"
     }
   },
   "files": [

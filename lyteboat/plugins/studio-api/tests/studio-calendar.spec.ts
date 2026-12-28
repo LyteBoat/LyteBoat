@@ -3,7 +3,7 @@
  * long it lasts in a time zone, the days the clocks change included.
  */
 import { describe, expect, it } from 'vitest'
-import { StudioCalendar, isStudioDay, studioDayCount, studioHoursOf } from '../src/studio-calendar.ts'
+import { StudioCalendar, isStudioDay, studioDayAfter, studioDayCount, studioDayNames, studioHoursOf } from '../src/studio-calendar.ts'
 
 const HOUR = 3_600_000
 const iso = (time: number): string => new Date(time).toISOString()
@@ -18,7 +18,29 @@ describe('isStudioDay', () => {
   })
 })
 
+describe('studioDayAfter and studioDayNames', () => {
+  it('count days across a month\'s and a leap day\'s end, forwards and backwards', () => {
+    expect(studioDayAfter('2024-02-28', 2)).toBe('2024-03-01')
+    expect(studioDayAfter('2026-03-01', -1)).toBe('2026-02-28')
+    expect(studioDayAfter('2026-03-10', 0)).toBe('2026-03-10')
+  })
+
+  it('name each day of a range oldest first, and none of a range that runs backwards', () => {
+    expect(studioDayNames('2026-12-30', '2027-01-02')).toEqual(['2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02'])
+    expect(studioDayNames('2026-03-10', '2026-03-10')).toEqual(['2026-03-10'])
+    expect(studioDayNames('2026-03-10', '2026-03-09')).toEqual([])
+  })
+})
+
 describe('StudioCalendar', () => {
+  it('names the day a time falls on in its zone, up to the last instant before the zone\'s midnight', () => {
+    const shanghai = new StudioCalendar('Asia/Shanghai')
+    const midnight = Date.UTC(2026, 8, 19, 16)
+
+    expect([shanghai.dayAt(midnight - 1), shanghai.dayAt(midnight)]).toEqual(['2026-09-19', '2026-09-20'])
+    expect(new StudioCalendar('America/New_York').dayAt(midnight)).toBe('2026-09-19')
+  })
+
   it('starts a day at the zone\'s midnight and ends a range with the last day', () => {
     const { startedAt, endedAt } = new StudioCalendar('Asia/Shanghai').span('2026-09-20', '2026-09-21')
 

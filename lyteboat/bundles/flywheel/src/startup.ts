@@ -34,7 +34,7 @@ export interface LyteboatFlywheelStartupValues {
   ontologyRoot?: string
   /** The model every judging is made with, in place of each agent's declared one. */
   model?: FlywheelJudgeModel
-  /** Whether this process creates the database and migrates its tables: the scoring process, and a `score` that stores. */
+  /** Whether this process creates the database and migrates its tables: the scoring process, and a `score` that stores. The runner asks the store to. */
   migrate: boolean
   result: 'text' | 'json'
 }

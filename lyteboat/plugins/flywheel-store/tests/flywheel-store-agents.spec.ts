@@ -171,6 +171,36 @@ describe('flywheelStoreAgents.heartbeat', () => {
 
     expect(await ctx.flywheelStoreAgents.list()).toEqual([])
   })
+
+  test('ends the heartbeat of every agent a stopped process served last, and leaves the scan position', async () => {
+    const ctx = await mountFlywheelStore(flywheelDatabaseFile())
+    const agents = ctx.flywheelStoreAgents
+    await syncHelper(ctx)
+    await syncHelper(ctx, 'second')
+    await agents.heartbeat('helper', { workerId: 'w1', now: MORNING + MINUTE_MS, scannedTo: MORNING + MINUTE_MS })
+    await agents.heartbeat('second', { workerId: 'w1', now: MORNING + MINUTE_MS })
+
+    await agents.endHeartbeat('w1', MORNING + 2 * MINUTE_MS)
+
+    const states = await agents.list()
+    expect(states.map(state => [state.agentId, state.scannedTo])).toEqual([['helper', MORNING + MINUTE_MS], ['second', MORNING]])
+    for (const state of states) {
+      expect(state).not.toHaveProperty('heartbeatAt')
+      expect(state).not.toHaveProperty('workerId')
+    }
+  })
+
+  test('keeps the heartbeat of an agent another process has served since', async () => {
+    const ctx = await mountFlywheelStore(flywheelDatabaseFile())
+    const agents = ctx.flywheelStoreAgents
+    await syncHelper(ctx)
+    await agents.heartbeat('helper', { workerId: 'w1', now: MORNING + MINUTE_MS })
+    await agents.heartbeat('helper', { workerId: 'w2', now: MORNING + 2 * MINUTE_MS })
+
+    await agents.endHeartbeat('w1', MORNING + 3 * MINUTE_MS)
+
+    expect(await agents.list()).toMatchObject([{ agentId: 'helper', workerId: 'w2', heartbeatAt: MORNING + 2 * MINUTE_MS }])
+  })
 })
 
 describe('flywheelStoreAgents.list', () => {
