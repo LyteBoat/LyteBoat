@@ -167,6 +167,16 @@ export function studioA2uiLength(value: JsonValue | undefined, numberUnit: '%' |
   return typeof value === 'string' ? value : undefined
 }
 
+/**
+ * A CSS padding or margin from a prop: one length, or four that a card writes as top, bottom, left, right.
+ * @param value - the prop.
+ */
+export function studioA2uiSpacing(value: JsonValue | undefined): string | undefined {
+  // CSS takes the four as top, right, bottom, left.
+  if (Array.isArray(value) && value.length === 4) return [value[0], value[3], value[1], value[2]].map(side => studioA2uiLength(side) ?? '0').join(' ')
+  return studioA2uiLength(value)
+}
+
 /** The reference's named radii. */
 const STUDIO_A2UI_RADII: Readonly<Record<string, string>> = { small: '4px', middle: '8px', big: '12px' }
 

@@ -149,6 +149,8 @@
 }
 .ontology-band { cursor: pointer; outline: none; }
 .ontology-band-road { fill: none; stroke: var(--ink-subtle); stroke-linecap: round; opacity: 0.28; transition: opacity 0.15s; }
+.ontology-band-smooth .ontology-band-road { stroke: var(--ontology-logic); opacity: 0.55; }
+.ontology-band-idle { cursor: inherit; }
 .ontology-band-slow .ontology-band-road { stroke: var(--warn); opacity: 0.8; }
 .ontology-band-broken .ontology-band-road { stroke: var(--err); opacity: 0.62; }
 .ontology-band-reach { fill: none; stroke: transparent; pointer-events: stroke; }
@@ -167,7 +169,7 @@
 }
 
 /* 详情 */
-.ontology-detail { flex: none; width: 360px; overflow: auto; padding: 16px 24px max(32px, var(--meta-dock-space)); border-left: 1px solid var(--line); font-size: var(--fs-base); line-height: var(--lh-base); }
+.ontology-detail { flex: none; width: 360px; overflow: auto; padding: 16px 24px max(32px, var(--corner-dock-space)); border-left: 1px solid var(--line); font-size: var(--fs-base); line-height: var(--lh-base); }
 .ontology-detail-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 .ontology-detail-head h2 { margin: 0; font-size: var(--fs-lg); line-height: var(--lh-lg); font-weight: 600; overflow-wrap: anywhere; }
 .ontology-detail .ontology-mono { overflow-wrap: anywhere; }
@@ -194,7 +196,7 @@ button.ontology-detail-row .ontology-detail-name { white-space: nowrap; }
 .ontology-detail-tail { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); line-height: var(--lh-sm); color: var(--ink-subtle); }
 
 /* 校验 */
-.ontology-issues { flex: 1; min-height: 0; margin: 0; padding: 0 var(--page-pad) max(32px, var(--meta-dock-space)); overflow: auto; list-style: none; font-size: var(--fs-base); line-height: var(--lh-base); }
+.ontology-issues { flex: 1; min-height: 0; margin: 0; padding: 0 var(--page-pad) max(32px, var(--corner-dock-space)); overflow: auto; list-style: none; font-size: var(--fs-base); line-height: var(--lh-base); }
 .ontology-issues li { display: flex; align-items: flex-start; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .ontology-issue-text { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .ontology-issue-where { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }

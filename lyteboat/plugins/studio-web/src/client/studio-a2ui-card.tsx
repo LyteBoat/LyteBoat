@@ -14,14 +14,17 @@
  * are ported. Differences: RichText shows its
  * text without markup (the Studio does not insert a model's HTML); an image
  * from another site does not load under the Studio's CSP, so only `data:` and
- * same-site images draw; of the actions, `query` sends its message and
- * `openPopup` / `closePopup` show and hide a popup of the card, and the rest
- * do nothing here. A card wider than the dock is scaled down as a whole.
+ * same-site images draw; of the actions, `query` sends its message,
+ * `ontologyExecutionDecision` confirms or cancels a waiting execution, and
+ * `openPopup` / `closePopup` show and hide a popup of the card; a click that
+ * asks only for others gets a line under the card naming them. A card wider
+ * than the dock is scaled down as a whole.
  * @module @lyteboat/studio-web/client/studio-a2ui-card
  */
 
-import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
+import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import type { JsonValue } from '@lyteboat/contracts'
+import { runStudioA2uiActions } from './studio-a2ui-actions.ts'
 import {
   isStudioA2uiObject,
   studioA2uiChildIds,
@@ -30,6 +33,7 @@ import {
   studioA2uiListItems,
   studioA2uiRadius,
   studioA2uiRowScope,
+  studioA2uiSpacing,
   studioA2uiSurface,
   studioA2uiText,
   studioA2uiTextSize,
@@ -38,7 +42,7 @@ import {
   type StudioA2uiSurface,
 } from './studio-a2ui-binding.ts'
 import { studioA2uiFill, studioA2uiInk } from './studio-a2ui-colour.ts'
-import { STUDIO_EXECUTION_DECISION_ACTION, studioExecutionDecisionIn, type StudioExecutionDecisionRequest } from './studio-chat-execution-decisions.ts'
+import type { StudioExecutionDecisionRequest } from './studio-chat-execution-decisions.ts'
 import { STUDIO_AGENT_NO_CARD_COMPONENTS, type StudioAgentCardApi, type StudioAgentCardComponents, type StudioAgentCardDraw } from './studio-agent-card-components.ts'
 
 /** What every component of one card reads. */
@@ -46,8 +50,8 @@ interface StudioA2uiCardScope {
   surface: StudioA2uiSurface
   openPopups: ReadonlySet<string>
   setPopup(id: string, open: boolean): void
-  onQuery(message: string): void
-  onDecide(request: StudioExecutionDecisionRequest): Promise<boolean>
+  /** Run a component's `action`, one or a list. */
+  act(action: JsonValue | undefined): void
   agentComponents: StudioAgentCardComponents
 }
 
@@ -95,11 +99,6 @@ function text(value: JsonValue | undefined): string | undefined {
   return typeof value === 'string' && value !== '' ? value : undefined
 }
 
-function spacing(value: JsonValue | undefined): string | undefined {
-  if (Array.isArray(value) && value.length === 4) return value.map(side => studioA2uiLength(side) ?? '0').join(' ')
-  return studioA2uiLength(value)
-}
-
 function borderOf(value: JsonValue | undefined): CSSProperties {
   const side = (border: JsonValue | undefined): string | undefined => {
     if (!isStudioA2uiObject(border)) return undefined
@@ -127,8 +126,8 @@ function commonStyle(props: StudioA2uiObject, scope: StudioA2uiObject | null, da
     height: studioA2uiLength(props['height'], '%'),
     minWidth: studioA2uiLength(props['minWidth']),
     minHeight: studioA2uiLength(props['minHeight']),
-    padding: spacing(props['padding']),
-    margin: spacing(props['margin']),
+    padding: studioA2uiSpacing(props['padding']),
+    margin: studioA2uiSpacing(props['margin']),
     marginTop: studioA2uiLength(props['marginTop']),
     marginBottom: studioA2uiLength(props['marginBottom']),
     marginLeft: studioA2uiLength(props['marginLeft']),
@@ -149,38 +148,14 @@ function gapOf(props: StudioA2uiObject): string | undefined {
   return studioA2uiLength(props['gap'])
 }
 
-function runActions(action: JsonValue | undefined, card: StudioA2uiCardScope): void {
-  const actions: readonly (JsonValue | undefined)[] = Array.isArray(action) ? action : [action]
-  for (const [index, one] of actions.entries()) {
-    if (!isStudioA2uiObject(one)) continue
-    const args = studioA2uiValue(one['args'], null, card.surface.data)
-    switch (one['name']) {
-      case 'query': {
-        const message = typeof args === 'string' ? args : isStudioA2uiObject(args) ? text(args['queryMsg']) ?? '' : ''
-        // `__detail__:` and `__channel_step__:` are one client's own commands, not messages.
-        if (message !== '' && !message.startsWith('__')) card.onQuery(message)
-        break
-      }
-      case STUDIO_EXECUTION_DECISION_ACTION: {
-        // The actions after a decision wait for it, and are dropped when it did not go through.
-        const request = studioExecutionDecisionIn(args)
-        const rest = actions.slice(index + 1).filter(later => later !== undefined)
-        if (request !== null) void card.onDecide(request).then((done) => { if (done) runActions(rest, card) })
-        return
-      }
-      case 'openPopup':
-      case 'closePopup':
-        if (isStudioA2uiObject(args) && typeof args['popupComponentId'] === 'string') card.setPopup(args['popupComponentId'], one['name'] === 'openPopup')
-        break
-      default:
-        break
-    }
-  }
-}
-
-function clickOf(props: StudioA2uiObject, card: StudioA2uiCardScope): (() => void) | undefined {
+/** Runs a component's own action and keeps the click from the clickable components around it; undefined when it has none. */
+function clickOf(props: StudioA2uiObject, card: StudioA2uiCardScope): ((event: MouseEvent) => void) | undefined {
   const action = props['action']
-  return action === undefined ? undefined : () => runActions(action, card)
+  if (action === undefined) return undefined
+  return (event) => {
+    event.stopPropagation()
+    card.act(action)
+  }
 }
 
 function Children({ props, scope }: { props: StudioA2uiObject; scope: StudioA2uiObject | null }) {
@@ -224,7 +199,9 @@ function CardBox({ props, scope }: { props: StudioA2uiObject; scope: StudioA2uiO
 }
 
 function TextLeaf({ props, scope }: { props: StudioA2uiObject; scope: StudioA2uiObject | null }) {
-  const { surface } = useCardScope()
+  const card = useCardScope()
+  const { surface } = card
+  const onClick = clickOf(props, card)
   const hint = text(props['usageHint'])
   const lines = typeof props['numberOfLines'] === 'number' ? props['numberOfLines'] : undefined
   const style: CSSProperties = {
@@ -237,10 +214,11 @@ function TextLeaf({ props, scope }: { props: StudioA2uiObject; scope: StudioA2ui
     lineHeight: text(props['lineHeight']) ?? '1.6',
     fontFamily: text(props['fontFamily']),
     textAlign: text(props['textAlign']) as CSSProperties['textAlign'],
+    cursor: onClick === undefined ? undefined : 'pointer',
     ...lines === undefined ? {} : { display: '-webkit-box', WebkitLineClamp: lines, WebkitBoxOrient: 'vertical', overflow: 'hidden' },
     ...commonStyle(props, scope, surface.data),
   }
-  return <div style={style}>{studioA2uiText(props['text'], scope, surface.data)}</div>
+  return <div onClick={onClick} style={style}>{studioA2uiText(props['text'], scope, surface.data)}</div>
 }
 
 function RichTextLeaf({ props, scope }: { props: StudioA2uiObject; scope: StudioA2uiObject | null }) {
@@ -272,9 +250,10 @@ function ButtonLeaf({ props, scope }: { props: StudioA2uiObject; scope: StudioA2
   const kind = text(props['type']) ?? 'primary'
   const [spent, setSpent] = useState(false)
   const disabled = props['disabled'] === true || spent
-  const onClick = (): void => {
+  const act = clickOf(props, card)
+  const onClick = (event: MouseEvent): void => {
     if (props['once'] === true) setSpent(true)
-    runActions(props['action'], card)
+    act?.(event)
   }
   const overrides: CSSProperties = {
     color: studioA2uiInk(text(props['color'])),
@@ -441,7 +420,7 @@ function CollapseListBox({ props, scope }: { props: StudioA2uiObject; scope: Stu
   const toggles = rowCount > limit && !(expanded && props['hideBottomButtonWhenExpand'] === true)
   const style: CSSProperties = {
     display: 'flex', flexDirection: 'column', gap: gapOf(props),
-    padding: spacing(props['padding']), backgroundColor: studioA2uiFill(text(props['backgroundColor'])), borderRadius: studioA2uiRadius(props['borderRadius']),
+    padding: studioA2uiSpacing(props['padding']), backgroundColor: studioA2uiFill(text(props['backgroundColor'])), borderRadius: studioA2uiRadius(props['borderRadius']),
     width: studioA2uiLength(props['width'], '%'),
     ...borderOf(props['border']),
   }
@@ -518,7 +497,7 @@ function PopupBox({ id, props, scope }: { id: string; props: StudioA2uiObject; s
           display: 'flex', flexDirection: 'column', position: 'relative', maxHeight: '80%', overflow: 'auto',
           backgroundColor: studioA2uiFill(text(props['backgroundColor'])) ?? 'var(--surface)',
           borderRadius: studioA2uiRadius(props['borderRadius']),
-          padding: spacing(props['padding']),
+          padding: studioA2uiSpacing(props['padding']),
           width: studioA2uiLength(props['width'], '%') ?? (place === 'bottom' || place === 'top' ? '100%' : undefined),
           height: studioA2uiLength(props['height'], '%'),
         }}
@@ -553,7 +532,7 @@ function AgentComponentLeaf({ type, draw, props, scope }: { type: string; draw: 
       text: binding => studioA2uiText(binding, scope, data),
       value: binding => studioA2uiValue(binding, scope, data),
       applyCommonProps: (target, targetProps) => { Object.assign(target.style, commonStyle(targetProps, scope, data)) },
-      act: action => runActions(action, latest.current),
+      act: action => latest.current.act(action),
     }
     let drawn: unknown
     try {
@@ -647,19 +626,20 @@ export function StudioA2uiCard({ payload, onQuery, onDecide, agentComponents = S
   // The same props objects from render to render, so an agent's component is drawn once per payload.
   const surface = useMemo(() => studioA2uiSurface(payload), [payload])
   const [openPopups, setOpenPopups] = useState<ReadonlySet<string>>(() => new Set())
+  const [undone, setUndone] = useState<readonly string[]>([])
   const fit = useStudioCardFit()
   if (surface === null) return <div className="studio-dock-card-missing">无法显示的卡片</div>
+  const setPopup = (id: string, open: boolean): void => setOpenPopups((current) => {
+    const next = new Set(current)
+    if (open) next.add(id)
+    else next.delete(id)
+    return next
+  })
   const scope: StudioA2uiCardScope = {
     surface,
     openPopups,
-    setPopup: (id, open) => setOpenPopups((current) => {
-      const next = new Set(current)
-      if (open) next.add(id)
-      else next.delete(id)
-      return next
-    }),
-    onQuery,
-    onDecide,
+    setPopup,
+    act: (action) => { void runStudioA2uiActions(action, surface.data, { setPopup, onQuery, onDecide }).then(setUndone) },
     agentComponents,
   }
   // A `Card` at the root draws its own frame.
@@ -673,6 +653,7 @@ export function StudioA2uiCard({ payload, onQuery, onDecide, agentComponents = S
           </div>
         </div>
       </div>
+      {undone.length > 0 && <p className="studio-dock-card-notice" role="status">这里办不了这个动作：{undone.join('、')}</p>}
     </StudioA2uiCardContext.Provider>
   )
 }
