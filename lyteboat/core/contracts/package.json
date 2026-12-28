@@ -30,6 +30,11 @@
       "@lyteboat/source": "./src/flywheel.ts",
       "types": "./lib/flywheel.d.ts",
       "default": "./lib/flywheel.js"
+    },
+    "./studio-flywheel": {
+      "@lyteboat/source": "./src/studio-flywheel.ts",
+      "types": "./lib/studio-flywheel.d.ts",
+      "default": "./lib/studio-flywheel.js"
     }
   },
   "files": [

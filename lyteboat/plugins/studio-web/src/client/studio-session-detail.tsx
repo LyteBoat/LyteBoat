@@ -1,8 +1,9 @@
 /**
  * One session's detail: its head (the title, who and how big, and the buttons
  * for the session's facts, its stored log, and every row at once), the stored
- * log when asked for, and the timeline. Mounted per session, so what is opened
- * starts fresh with each.
+ * log when asked for, and the timeline, with the flywheel's score on each
+ * judged turn while the Studio shows the flywheel. Mounted per session, so
+ * what is opened starts fresh with each.
  * @module @lyteboat/studio-web/client/studio-session-detail
  */
 
@@ -12,6 +13,7 @@ import type { StudioSessionDetail } from '@lyteboat/contracts/studio'
 import { studioApi } from './studio-api-client.ts'
 import { useStudioCall } from './studio-call-state.ts'
 import { StudioCopyButton } from './studio-code-body.tsx'
+import { useStudioFlywheelSessionScores } from './studio-flywheel-score-reading.ts'
 import { CollapseAllIcon, ExpandAllIcon, InfoIcon, RawRecordIcon } from './studio-icons.tsx'
 import { StudioSessionInfoDrawer } from './studio-session-info-drawer.tsx'
 import { StudioSessionOwnerBadge } from './studio-session-owner.tsx'
@@ -94,6 +96,7 @@ export function StudioSessionPane({ agentId, selection, traceTemplate, rawOpen, 
   const rawText = useMemo(() => raw.answer === null ? '' : studioSessionJsonl(raw.answer), [raw.answer])
   const rows = useMemo(() => studioSessionRowsOf(detail?.items ?? []), [detail])
   const figures = useMemo(() => studioSessionFiguresOf(detail?.items ?? []), [detail])
+  const scores = useStudioFlywheelSessionScores(agentId, sessionId)
   const openable = useMemo(() => rows.flatMap((row, index) => studioSessionRowOpens(row) ? [index] : []), [rows])
   const { expanded, allExpanded, toggle, toggleAll } = useStudioSessionExpansion(openable)
   const [infoOpen, setInfoOpen] = useState(false)
@@ -125,7 +128,15 @@ export function StudioSessionPane({ agentId, selection, traceTemplate, rawOpen, 
         {rawOpen && <StudioSessionRawPanel sessionId={sessionId} text={rawText} />}
         {loading && <div className="empty-surface">载入中…</div>}
         {detail !== null && (
-          <StudioSessionTimeline expanded={expanded} linkedTurn={selection.linkedTurn} onOpenRecord={setRecordIndex} onToggle={toggle} rows={rows} traceTemplate={traceTemplate} />
+          <StudioSessionTimeline
+            expanded={expanded}
+            linkedTurn={selection.linkedTurn}
+            onOpenRecord={setRecordIndex}
+            onToggle={toggle}
+            rows={rows}
+            scores={scores}
+            traceTemplate={traceTemplate}
+          />
         )}
       </div>
       {infoOpen && detail !== null && <StudioSessionInfoDrawer detail={detail} figures={figures} onClose={() => setInfoOpen(false)} />}

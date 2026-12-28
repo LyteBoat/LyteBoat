@@ -17,7 +17,14 @@
 # services) and chat-api without its routes: studio-api's chat route runs each
 # turn under the editor's account as an operator, into the store serve writes.
 # Studio serves no /chat, no dsh /api (studio-api answers it 404), and no
-# /api/remote.mux. The last row reports the listener once the catalog is ready.
+# /api/remote.mux. The SQL datasource and the flywheel store's rows read the
+# database the scoring process (`lyteboat flywheel`) makes: the Studio never
+# creates or migrates it, and while it is missing or unreadable the store says
+# so and studio-api's flywheel endpoints refuse, so the pages show no flywheel
+# entry. The store's `timeZone` must be the scoring process's. The Studio
+# mounts no judge: a daily report it asks for is queued, and the scoring
+# process writes it. The last row reports the listener once the catalog is
+# ready.
 
 - insert:
     - id: lyteboat-studio-startup
@@ -60,6 +67,26 @@
 
     - id: eval-records
       name: '@lyteboat/eval-runner/records'
+
+    - id: datasource-sql
+      name: '@lyteboat/datasource-sql'
+
+    - id: flywheel-store
+      name: '@lyteboat/flywheel-store'
+      config:
+        migrate: false
+
+    - id: flywheel-store-agents
+      name: '@lyteboat/flywheel-store/agents'
+
+    - id: flywheel-store-jobs
+      name: '@lyteboat/flywheel-store/jobs'
+
+    - id: flywheel-store-insight
+      name: '@lyteboat/flywheel-store/insight'
+
+    - id: flywheel-store-reports
+      name: '@lyteboat/flywheel-store/reports'
 
     - id: webserver
       name: '@deepseek-ai/dsh-host-webserver'

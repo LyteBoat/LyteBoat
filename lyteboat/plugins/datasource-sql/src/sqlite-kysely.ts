@@ -83,11 +83,17 @@ class ImmediateSqliteDialect extends SqliteDialect {
  * @param file - the database file.
  * @param lockWaitMs - how long a statement waits for another connection's lock.
  * @returns the connection and its Kysely handle.
+ * @throws when the database stayed locked for `lockWaitMs`; the connection is closed then.
  */
-export function openSqliteKysely(file: string, lockWaitMs: number): SqliteKyselyConnection {
+export async function openSqliteKysely(file: string, lockWaitMs: number): Promise<SqliteKyselyConnection> {
   const raw = new DatabaseSync(file, { timeout: SQLITE_BUSY_TIMEOUT_MS })
-  // The setting belongs to the connection and takes no lock; WAL keeps a commit durable without syncing each one.
-  raw.exec('pragma synchronous = normal')
+  try {
+    // WAL keeps a commit durable without syncing each one. The setting belongs to the connection, but SQLite reads the database before it takes it, so it waits like any statement while another process has the file to itself.
+    await retryWhileSqliteBusy(() => raw.exec('pragma synchronous = normal'), lockWaitMs)
+  } catch (error) {
+    raw.close()
+    throw error
+  }
   const kysely = new Kysely<unknown>({ dialect: new ImmediateSqliteDialect(kyselySqliteDatabase(raw), lockWaitMs) })
   return { raw, kysely }
 }

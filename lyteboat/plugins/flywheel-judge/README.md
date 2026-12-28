@@ -1,5 +1,5 @@
 # @lyteboat/flywheel-judge
 
-Lyteboat's flywheel judge: the scoring rubric, the versioned prompts, the model calls, and the validation of what the model returns, behind the flywheelJudge service; it reads no database.
+Lyteboat's flywheel judge: the scoring rubric, the versioned prompts, the model calls, and the validation of what the model returns, behind the flywheelJudge service; it reads no database. `writeDailyReport` writes one day's report from the material the worker hands it, in one model call, and answers it with the model and the prompt version that wrote it (`FlywheelDailyReportStamp`). A report the model stopped writing at its output limit is kept and ends with a fixed line that says so (`FLYWHEEL_REPORT_CUT_OFF_NOTICE`). Config for that call: `reportMaterialMaxChars` (32,000; over it, sample turns are left out from the end, the statistics never), `reportMaxOutputTokens` (8,192), and `reportCallTimeoutMs` (300,000).
 
 Part of [lyteboat](https://github.com/lyteboat/lyteboat), an agent harness for business agents built on DeepSeek Harness. Its source is [`lyteboat/plugins/flywheel-judge`](https://github.com/lyteboat/lyteboat/tree/master/lyteboat/plugins/flywheel-judge); the repository README explains how the packages fit together and how a project outside the repository installs them.

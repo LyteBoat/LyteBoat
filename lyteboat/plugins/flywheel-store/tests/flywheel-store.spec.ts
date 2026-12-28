@@ -5,14 +5,15 @@
  */
 import { existsSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
+import type { FlywheelJobClaim } from '@lyteboat/contracts/flywheel'
 import { FLYWHEEL_TABLES_OWNER, flywheelMigrations } from '../src/flywheel-migrations.ts'
 import { DAY_MS, HELPER_SKILLS, MINUTE_MS, MORNING, flywheelDatabaseFile, mountFlywheelStore, runOnFlywheelTables, sampleJudging, sampleRecord, scoredCapability, syncHelper } from './fixtures/flywheel-store-host.ts'
 
 describe('flywheelStore.availability', () => {
-  test('a process that migrates creates the tables and reports their last migration', async () => {
+  test('a process that migrates creates the tables and reports their last migration and the time zone their days are cut in', async () => {
     const ctx = await mountFlywheelStore(flywheelDatabaseFile())
 
-    expect(ctx.flywheelStore.availability()).toEqual({ available: true, schemaVersion: '0005' })
+    expect(ctx.flywheelStore.availability()).toEqual({ available: true, schemaVersion: '0006', timeZone: 'Asia/Shanghai' })
   })
 
   test('a process that does not migrate reports missing, creates nothing, and refuses every query when there is no database', async () => {
@@ -30,8 +31,29 @@ describe('flywheelStore.availability', () => {
 
     await mountFlywheelStore(file)
 
-    await expect.poll(() => studio.flywheelStore.availability(), { timeout: 5000 }).toEqual({ available: true, schemaVersion: '0005' })
+    await expect.poll(() => studio.flywheelStore.availability(), { timeout: 5000 }).toEqual({ available: true, schemaVersion: '0006', timeZone: 'Asia/Shanghai' })
     expect(await studio.flywheelStoreAgents.list()).toEqual([])
+  })
+
+  test('a process that mounted without migrating creates the tables once it is told to migrate', async () => {
+    const file = flywheelDatabaseFile()
+    const ctx = await mountFlywheelStore(file, { timeZone: 'Asia/Kolkata' })
+    const mounted = ctx.flywheelStore.availability()
+
+    const migrated = await ctx.flywheelStore.migrate()
+
+    expect(mounted).toMatchObject({ available: false, reason: 'missing' })
+    expect(migrated).toEqual({ available: true, schemaVersion: '0006', timeZone: 'Asia/Kolkata' })
+    expect(ctx.flywheelStore.availability()).toEqual(migrated)
+    expect((await ctx.flywheelStoreAgents.sync({ agentId: 'helper', skills: HELPER_SKILLS, now: MORNING })).timeZone).toBe('Asia/Kolkata')
+  })
+
+  test('a process told to migrate is refused, with what to set, when the database records another time zone', async () => {
+    const file = flywheelDatabaseFile()
+    await syncHelper(await mountFlywheelStore(file))
+    const berlin = await mountFlywheelStore(file, { timeZone: 'Europe/Berlin' })
+
+    await expect(berlin.flywheelStore.migrate()).rejects.toThrow('the database cuts days in Asia/Shanghai, and this process is configured for Europe/Berlin; set the flywheel store\'s `timeZone` to Asia/Shanghai')
   })
 
   test('a process configured for another time zone than the database records cannot use the tables', async () => {
@@ -58,7 +80,7 @@ describe('flywheelStore.availability', () => {
     const studio = await mountFlywheelStore(file, { migrate: false })
 
     expect(studio.flywheelStore.availability()).toMatchObject({ available: false, reason: 'newer', message: expect.stringContaining('0099') })
-    await expect(mountFlywheelStore(file)).rejects.toThrow('have migration 0099, which this build does not have (its last is 0005)')
+    await expect(mountFlywheelStore(file)).rejects.toThrow('have migration 0099, which this build does not have (its last is 0006)')
   })
 
   test('tables an earlier build migrated are reported older until a process that migrates brings them up', async () => {
@@ -70,7 +92,7 @@ describe('flywheelStore.availability', () => {
 
     await mountFlywheelStore(file)
 
-    await expect.poll(() => studio.flywheelStore.availability(), { timeout: 5000 }).toEqual({ available: true, schemaVersion: '0005' })
+    await expect.poll(() => studio.flywheelStore.availability(), { timeout: 5000 }).toEqual({ available: true, schemaVersion: '0006', timeZone: 'Asia/Shanghai' })
   })
 })
 
@@ -367,17 +389,45 @@ describe('flywheelStore.purgeExpired', () => {
 
     const purged = await ctx.flywheelStore.purgeExpired(MORNING + 90 * DAY_MS + 1, 90)
 
-    expect(purged).toEqual({ evidence: 1, jobs: 1 })
+    expect(purged).toEqual({ evidence: 1, jobs: 1, reports: 0 })
     expect(await ctx.flywheelStore.readEvaluation(sampleRecord(1))).toMatchObject({ verdict: 'good', revision: 1 })
     expect(await ctx.flywheelStore.readEvaluation(sampleRecord(1))).not.toHaveProperty('evidence')
     expect(await ctx.flywheelStore.readEvaluation(sampleRecord(2))).toHaveProperty('evidence')
     expect((await jobs.list({ limit: 10 })).jobs.map(job => [job.status, job.target.kind === 'evaluate' ? job.target.turn : undefined])).toEqual([['queued', 3], ['done', 2]])
   })
 
+  test('clears a report by the day it is about, however lately it was written, and a failed attempt\'s reason with it', async () => {
+    const ctx = await mountFlywheelStore(flywheelDatabaseFile())
+    await syncHelper(ctx)
+    const reports = ctx.flywheelStoreReports
+    const writtenLate = MORNING + 89 * DAY_MS
+    const attemptOf = async (day: string): Promise<FlywheelJobClaim> => {
+      await reports.begin({ agentId: 'helper', day, expectedRevision: 0, now: writtenLate })
+      const claim = await ctx.flywheelStoreJobs.claim({ workerId: 'w1', now: writtenLate, leaseMs: 120_000, reserveTokens: 0, dailyTokenLimit: 1_000_000, minuteTokenLimit: 200_000, kinds: ['report'] })
+      if (claim === undefined) throw new Error('nothing was claimed')
+      return claim
+    }
+    const coverage = { requestCount: 1, evaluatedTurns: 1, scoredTurns: 1, unfinishedTurns: 0 }
+    await reports.finish(await attemptOf('2026-03-09'), { status: 'completed', now: writtenLate, durationMs: 1, usedTokens: 0, markdown: 'Orders went well.', references: [], coverage, stamp: { model: 'mock/judge', promptVersion: '1' } })
+    await reports.finish(await attemptOf('2026-03-10'), { status: 'failed', now: writtenLate, durationMs: 1, usedTokens: 0, error: 'the provider said: quota', errorCode: 'provider_error' })
+    const HOUR_MS = 60 * MINUTE_MS
+
+    // In Asia/Shanghai, 2026-03-09 ends 9 hours before MORNING and 2026-03-10 ends 15 hours after it.
+    const bothKept = await ctx.flywheelStore.purgeExpired(MORNING + 90 * DAY_MS - 10 * HOUR_MS, 90)
+    const firstDayOutlived = await ctx.flywheelStore.purgeExpired(MORNING + 90 * DAY_MS - 9 * HOUR_MS, 90)
+    const failedBefore = (await reports.read('helper', '2026-03-10')).attempt
+    const secondDayOutlived = await ctx.flywheelStore.purgeExpired(MORNING + 90 * DAY_MS + 15 * HOUR_MS, 90)
+
+    expect([bothKept.reports, firstDayOutlived.reports, secondDayOutlived.reports]).toEqual([0, 1, 1])
+    expect((await reports.read('helper', '2026-03-09')).report).toEqual({ agentId: 'helper', day: '2026-03-09', revision: 1, status: 'completed', references: [], coverage, stamp: { model: 'mock/judge', promptVersion: '1' }, createdAt: writtenLate, generatedAt: writtenLate })
+    expect(failedBefore).toMatchObject({ status: 'failed', error: 'the provider said: quota' })
+    expect((await reports.read('helper', '2026-03-10')).attempt).toEqual({ agentId: 'helper', day: '2026-03-10', revision: 1, status: 'failed', errorCode: 'provider_error', references: [], createdAt: writtenLate, generatedAt: writtenLate })
+  })
+
   test('removes nothing when nothing outlived the retention', async () => {
     const ctx = await mountFlywheelStore(flywheelDatabaseFile())
     await ctx.flywheelStore.recordEvaluation(sampleRecord(1), { now: MORNING })
 
-    expect(await ctx.flywheelStore.purgeExpired(MORNING + 90 * DAY_MS, 90)).toEqual({ evidence: 0, jobs: 0 })
+    expect(await ctx.flywheelStore.purgeExpired(MORNING + 90 * DAY_MS, 90)).toEqual({ evidence: 0, jobs: 0, reports: 0 })
   })
 })

@@ -146,6 +146,8 @@ describe('the flywheel worker', () => {
 
     await vi.waitFor(async () => { expect((await fixture.jobs()).filter(secondTurn)).toEqual([expect.objectContaining({ status: 'done', attempts: 1 })]) })
     expect(await fixture.ctx.flywheelStore.readEvaluation({ agentId: 'desk', sessionId: 's-late', turn: 2 })).toMatchObject({ firstTurn: false })
+    // The first turn's job can have waited for its own turn as well, and then ends after the second's.
+    await vi.waitFor(async () => { expect((await fixture.jobs()).map(job => job.status)).toEqual(['done', 'done']) })
     expect(fixture.judgeModel.requests).toHaveLength(2)
   })
 
@@ -326,7 +328,7 @@ describe('the flywheel worker', () => {
     expect(debugLines.filter(line => line.includes('upstream quoted'))).toHaveLength(1)
   })
 
-  it('aborts its running model call and stops scanning when it is disposed, leaving the job to its lease', async () => {
+  it('aborts its running model call, stops scanning, and ends its heartbeat when it is disposed, leaving the job to its lease', async () => {
     const fixture = await workerFixture({ agents: [textResponse('It ships on Monday.'), textResponse('Returns take five days.')], judge: ['hang'] })
     const stopWorker = await fixture.startWorker({ model: JUDGE_MODEL })
     await fixture.ask('s-1', 'When does order 17 ship?')
@@ -335,11 +337,13 @@ describe('the flywheel worker', () => {
     await stopWorker()
 
     expect(fixture.judgeModel.requests[0]?.signal?.aborted).toBe(true)
-    const { heartbeatAt } = await fixture.agentState()
+    const stopped = await fixture.agentState()
+    expect(stopped).not.toHaveProperty('heartbeatAt')
+    expect(stopped).not.toHaveProperty('workerId')
     await fixture.ask('s-2', 'How long do returns take?')
     await vi.waitFor(async () => { expect(await fixture.ctx.turnMetricsReader.records(Date.now() - DAY, Date.now(), 'desk')).toHaveLength(2) })
     await new Promise(resolve => setTimeout(resolve, 100))
-    expect((await fixture.agentState()).heartbeatAt).toBe(heartbeatAt)
+    expect(await fixture.agentState()).toEqual(stopped)
     expect(await fixture.jobs()).toEqual([expect.objectContaining({ status: 'running', attempts: 1, target: expect.objectContaining({ sessionId: 's-1' }) })])
     expect(await fixture.ctx.flywheelStore.readEvaluation({ agentId: 'desk', sessionId: 's-1', turn: 1 })).toBeUndefined()
   })
@@ -386,7 +390,7 @@ describe('the flywheel worker', () => {
     useMovableClock(Date.parse('2026-03-01T10:00:00+08:00'))
     const fixture = await workerFixture({ agents: [textResponse('It ships on Monday.'), textResponse('Returns take five days.')], judge: [judgeAnswer('order-status'), judgeAnswer('returns-help')] })
     // One judging uses more than 200 tokens, so after the first no reservation of 100 fits under 300.
-    await fixture.startWorker({ model: JUDGE_MODEL, reserveTokensPerJob: 100, dailyTokenLimit: 300 })
+    await fixture.startWorker({ model: JUDGE_MODEL, reserveTokensPerJob: 100, reserveTokensPerReport: 100, dailyTokenLimit: 300 })
     await fixture.ask('s-1', 'When does order 17 ship?')
     await vi.waitFor(async () => { expect((await fixture.jobs()).map(job => job.status)).toEqual(['done']) })
 
@@ -460,10 +464,29 @@ describe('the flywheel worker', () => {
     expect(afterMoreFailures).toBe(scannedTo)
   })
 
+  it('purges by the clock of the time zone the store cuts days in', async () => {
+    useMovableClock(Date.parse('2026-03-01T10:00:00+08:00'))
+    const fixture = await workerFixture({ agents: [textResponse('It ships on Monday.')], judge: [judgeAnswer('order-status')] }, ['desk'], 'America/New_York')
+    await fixture.startWorker({ model: JUDGE_MODEL, retentionDays: 1, purgeAfter: '23:30' })
+    const hasText = async (): Promise<boolean> => (await fixture.ctx.flywheelStore.readEvaluation({ agentId: 'desk', sessionId: 's-1', turn: 1 }))?.evidence !== undefined
+    await fixture.ask('s-1', 'When does order 17 ship?')
+    await vi.waitFor(async () => { expect(await hasText()).toBe(true) })
+
+    // 23:40 on 3 March in Shanghai is 10:40 in New York: the purge time has not come there.
+    const shanghaiNight = Date.parse('2026-03-03T23:40:00+08:00')
+    vi.setSystemTime(shanghaiNight)
+    await fixture.scanCompletedAfter(shanghaiNight)
+    const afterShanghaiNight = await hasText()
+    vi.setSystemTime(Date.parse('2026-03-03T23:30:00-05:00'))
+
+    await vi.waitFor(async () => { expect(await hasText()).toBe(false) })
+    expect(afterShanghaiNight).toBe(true)
+  })
+
   it('purges once a day, the first scan after the purge time', async () => {
     useMovableClock(Date.parse('2026-03-01T10:00:00+08:00'))
     const fixture = await workerFixture({ agents: [textResponse('It ships on Monday.'), textResponse('Returns take five days.')], judge: [judgeAnswer('order-status'), judgeAnswer('returns-help')] })
-    await fixture.startWorker({ model: JUDGE_MODEL, retentionDays: 1, purgeAfter: '23:30', timeZone: 'Asia/Shanghai' })
+    await fixture.startWorker({ model: JUDGE_MODEL, retentionDays: 1, purgeAfter: '23:30' })
     const hasText = async (sessionId: string): Promise<boolean> => (await fixture.ctx.flywheelStore.readEvaluation({ agentId: 'desk', sessionId, turn: 1 }))?.evidence !== undefined
     const scannedAt = async (time: string): Promise<void> => {
       vi.setSystemTime(Date.parse(time))
@@ -486,7 +509,6 @@ describe('the flywheel worker', () => {
   })
 
   it.each([
-    ['a time zone the runtime does not know', { timeZone: 'Mars/Olympus' }, 'not an IANA time zone'],
     ['a purge time that is not a time of day', { purgeAfter: '24:00' }, 'purgeAfter'],
     ['no job slot', { concurrency: 0 }, 'concurrency'],
     ['half a model', { model: { provider: 'judge' } }, 'model'],
@@ -494,6 +516,10 @@ describe('the flywheel worker', () => {
     ['a reservation over the daily token budget', { reserveTokensPerJob: 500, dailyTokenLimit: 499 }, 'dailyTokenLimit'],
     ['a reservation over the per-minute token budget of the highest rate tier', { reserveTokensPerJob: 401, minuteTokenLimit: 100 }, 'minuteTokenLimit'],
     ['a retention shorter than the lookback', { retentionDays: 1, lookbackMs: DAY + 1 }, 'retentionDays'],
+    ['a report reservation over the daily token budget', { reserveTokensPerReport: 500, dailyTokenLimit: 499, reserveTokensPerJob: 100 }, 'reserveTokensPerReport'],
+    ['a report time that is not a time of day', { reportAfter: '0:05' }, 'reportAfter'],
+    ['a report deadline before the time the report is first asked for', { reportAfter: '02:00', reportDeadline: '01:59' }, 'reportDeadline'],
+    ['a key it does not know, as the time zone it once had', { timeZone: 'America/New_York' }, 'unknown config key "timeZone"'],
   ])('refuses %s when it loads', async (_what, config, problem) => {
     const fixture = await workerFixture({})
 
@@ -503,7 +529,7 @@ describe('the flywheel worker', () => {
   it('loads with a reservation only the highest rate tier has room for, and a retention as long as the lookback', async () => {
     const fixture = await workerFixture({})
 
-    await fixture.mountWorker({ reserveTokensPerJob: 400, minuteTokenLimit: 100, retentionDays: 1, lookbackMs: DAY })
+    await fixture.mountWorker({ reserveTokensPerJob: 400, reserveTokensPerReport: 400, minuteTokenLimit: 100, retentionDays: 1, lookbackMs: DAY })
 
     expect(fixture.ctx.flywheelWorker.served().map(agent => agent.agentId)).toEqual(['depot', 'desk'])
   })

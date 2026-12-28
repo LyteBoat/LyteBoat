@@ -3,8 +3,11 @@
  * over dsh-base and the business base (@lyteboat/base): it declares the
  * agents, opens the database, and mounts the flywheel's store, judge, and
  * worker. This row runs once the tree has settled. For `lyteboat flywheel` it
- * starts the worker's standing work, reports which agents are scored and with
- * which model, and stays while the worker works. For a command it prints the answer and exits: `status` 0 when
+ * has the store create the database and migrate its tables, starts the
+ * worker's standing work, reports which agents are scored and with which
+ * model, and stays while the worker works; when the tables are not usable it
+ * starts nothing and exits 1 with the reason and what to do. A `score --save`
+ * migrates the same way. For a command it prints the answer and exits: `status` 0 when
  * the database is usable and 1 when it is not; `score` 0 when the turn was
  * judged and 1 when it was not; `db export` 0; 2 on any other failure.
  * @module @lyteboat/flywheel
@@ -17,7 +20,7 @@ import type {} from '@lyteboat/agent-catalog'
 import type { LyteboatFlywheelStatus } from '@lyteboat/contracts/cli'
 import { FLYWHEEL_DIMENSIONS, FLYWHEEL_JOB_KINDS, FLYWHEEL_JOB_STATUSES } from '@lyteboat/contracts/flywheel'
 import type { FlywheelAgentState, FlywheelJudgeModel, FlywheelTurnRef } from '@lyteboat/contracts/flywheel'
-import type {} from '@lyteboat/flywheel-store'
+import type { FlywheelStoreAvailability } from '@lyteboat/flywheel-store'
 import type {} from '@lyteboat/flywheel-store/agents'
 import type {} from '@lyteboat/flywheel-store/jobs'
 import type { FlywheelTurnScoring } from '@lyteboat/flywheel-worker'
@@ -38,7 +41,7 @@ async function statusOf(ctx: Context): Promise<LyteboatFlywheelStatus> {
 
 function agentLine(agent: FlywheelAgentState): string {
   const state = agent.blockedReason !== undefined ? `not scored: ${agent.blockedReason}` : !agent.enabled ? 'off' : agent.paused ? 'paused' : 'scored'
-  const heartbeat = agent.heartbeatAt === undefined ? 'no scoring process yet' : `last served ${new Date(agent.heartbeatAt).toISOString()}`
+  const heartbeat = agent.heartbeatAt === undefined ? 'no scoring process serves it' : `last served ${new Date(agent.heartbeatAt).toISOString()}`
   return `  ${agent.agentId}  ${state}  scanned to ${new Date(agent.scannedTo).toISOString()}  ${String(agent.usedTokensToday)} tokens today  ${heartbeat}`
 }
 
@@ -73,6 +76,25 @@ function scoringText(turn: FlywheelTurnRef, scoring: FlywheelTurnScoring): strin
   return `${lines.join('\n')}\n`
 }
 
+/** What an operator does about tables a process that migrates still cannot use. */
+const DATABASE_REMEDIES: Readonly<Record<Extract<FlywheelStoreAvailability, { available: false }>['reason'], string>> = {
+  missing: 'check that the database\'s directory can be written',
+  older: 'check that the database file can be written, so its tables can be migrated',
+  newer: 'run the build that migrated the database, or give this build a database of its own',
+  read_only: 'make the database file writable for this process',
+  time_zone: 'set the flywheel-store row\'s `timeZone` to the time zone the database records',
+}
+
+/**
+ * Create the database and migrate the flywheel's tables.
+ * @param ctx - the context carrying the store.
+ * @throws with the reason and what to do, when the tables are not usable afterwards: nothing could be scored or stored.
+ */
+async function bringUpDatabase(ctx: Context): Promise<void> {
+  const database = await ctx.flywheelStore.migrate()
+  if (!database.available) throw new Error(`the flywheel's database is not usable (${database.reason}): ${database.message}; nothing can be scored, so nothing is started: ${DATABASE_REMEDIES[database.reason]}`)
+}
+
 async function answerOf(ctx: Context, command: Exclude<LyteboatFlywheelCommand, { kind: 'run' }>, request: { stopping: AbortSignal; model?: FlywheelJudgeModel }): Promise<CommandAnswer> {
   if (command.kind === 'status') {
     const status = await statusOf(ctx)
@@ -101,8 +123,9 @@ export default class LyteboatFlywheelRunner {
     ctx.effect(() => () => { stopping.abort() }, 'lyteboat-flywheel: abort a command under way')
     void (async () => {
       await ctx.get('loader')?.await()
-      const { command, model, result: format } = ctx.lyteboatFlywheelStartup
+      const { command, model, migrate, result: format } = ctx.lyteboatFlywheelStartup
       try {
+        if (migrate) await bringUpDatabase(ctx)
         if (command.kind !== 'run') {
           const answer = await answerOf(ctx, command, { stopping: stopping.signal, ...model === undefined ? {} : { model } })
           process.stdout.write(format === 'json' ? `${JSON.stringify(answer.json)}\n` : answer.text)

@@ -1,6 +1,6 @@
 /**
  * What the flywheel store's tests share: a host with the datasource and the
- * store's three services on one database file, and sample judgings.
+ * store's five services on one database file, and sample judgings.
  */
 import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
@@ -9,7 +9,9 @@ import type { FlywheelEvaluationRecord, FlywheelTurnEvaluation, FlywheelTurnJudg
 import DatasourceSqlService from '@lyteboat/datasource-sql'
 import FlywheelStoreService, { type Config as FlywheelStoreConfig } from '@lyteboat/flywheel-store'
 import FlywheelStoreAgentsService from '@lyteboat/flywheel-store/agents'
+import FlywheelStoreInsightService from '@lyteboat/flywheel-store/insight'
 import FlywheelStoreJobsService from '@lyteboat/flywheel-store/jobs'
+import FlywheelStoreReportsService from '@lyteboat/flywheel-store/reports'
 import { MockAdapter, createLyteboatUnitHost } from '@lyteboat/testkit'
 import { lyteboatTempDir } from '@lyteboat/testkit/scratch'
 import { FLYWHEEL_TABLES_OWNER, flywheelMigrations } from '../../src/flywheel-migrations.ts'
@@ -25,7 +27,7 @@ export function flywheelDatabaseFile(): string {
 }
 
 /**
- * Mount the datasource and the store's three services, as one process has them.
+ * Mount the datasource and the store's five services, as one process has them.
  * @param file - the database file.
  * @param storeConfig - the store's settings; a scoring process (`migrate: true`) in Asia/Shanghai when absent.
  * @returns the host.
@@ -36,6 +38,8 @@ export async function mountFlywheelStore(file: string, storeConfig: FlywheelStor
   await ctx.plugin(FlywheelStoreService, storeConfig)
   await ctx.plugin(FlywheelStoreAgentsService)
   await ctx.plugin(FlywheelStoreJobsService)
+  await ctx.plugin(FlywheelStoreInsightService)
+  await ctx.plugin(FlywheelStoreReportsService)
   return ctx
 }
 

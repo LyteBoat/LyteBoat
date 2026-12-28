@@ -11,6 +11,7 @@
     { "path": "../agent-inspector" },
     { "path": "../chat-api" },
     { "path": "../eval-runner" },
+    { "path": "../flywheel-store" },
     { "path": "../session-index" },
     { "path": "../studio-auth" },
     { "path": "../turn-metrics" }

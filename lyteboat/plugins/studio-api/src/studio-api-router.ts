@@ -114,6 +114,11 @@ export function studioValueOf<T>(result: StudioAuthResult<T>): T {
 
 const ROLE_RANK: Readonly<Record<StudioRole, number>> = { viewer: 0, editor: 1, admin: 2 }
 
+/** Whether a role may do what `least` may: an admin what an editor may, an editor what a viewer may. */
+export function isStudioRoleAtLeast(role: StudioRole, least: StudioRole): boolean {
+  return ROLE_RANK[role] >= ROLE_RANK[least]
+}
+
 // Every answer is data for the Studio page's own script: never sniffed, framed, cached, or run.
 const STUDIO_API_SAFETY_HEADERS = {
   'cache-control': 'no-store',
@@ -243,7 +248,7 @@ export class StudioApiRouter {
     if (matched === undefined) throw new StudioApiError('invalid_request', `use ${matching.map(({ route }) => route.method).join(' or ')}`, 405)
     const { route, params } = matched
     const principal = route.access === 'public' ? undefined : studioValueOf(await this.options.principal(request.headers))
-    if (principal !== undefined && route.access !== 'public' && ROLE_RANK[principal.role] < ROLE_RANK[route.access]) {
+    if (principal !== undefined && route.access !== 'public' && !isStudioRoleAtLeast(principal.role, route.access)) {
       throw new StudioApiError('forbidden', `this needs the ${route.access} role; ${principal.userId} is ${principal.role}`)
     }
     return {
