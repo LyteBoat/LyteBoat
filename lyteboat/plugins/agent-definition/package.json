@@ -24,6 +24,7 @@
     "@lyteboat/a2ui": "workspace:*",
     "@lyteboat/contracts": "workspace:*",
     "@lyteboat/model-side-call": "workspace:*",
+    "@lyteboat/ontology": "workspace:*",
     "@lyteboat/request-admission": "workspace:*",
     "@lyteboat/request-context": "workspace:*",
     "@lyteboat/skill-router": "workspace:*",

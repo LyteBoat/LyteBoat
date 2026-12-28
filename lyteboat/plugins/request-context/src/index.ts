@@ -20,7 +20,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { createUserMessage, type UserMessage } from '@deepseek-ai/dsh-llm'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { lyteboatRequestSchema } from '@lyteboat/contracts'
-import type { JsonValue, LyteboatIntakeVerdict, LyteboatRequest, LyteboatRequestState } from '@lyteboat/contracts'
+import type { JsonValue, LyteboatIntakeVerdict, LyteboatRequest, LyteboatRequestOwner, LyteboatRequestState } from '@lyteboat/contracts'
 import { lyteboatRequestOf, lyteboatRequestProjectionDefinition } from './request-projection.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -87,6 +87,16 @@ export class RequestContextService extends Service {
   withIntake(message: UserMessage, intake: LyteboatIntakeVerdict): UserMessage {
     const request = lyteboatRequestSchema.parse({ ...this.requestOf(message), intake })
     return { ...message, source: { ...message.source, kind: 'user', lyteboatRequest: request } }
+  }
+
+  /** The session's owner: the first a request named, null before any did. */
+  ownerOf(agent: Agent): LyteboatRequestOwner | null {
+    return this.requestHandle.stateOf(agent.session).owner
+  }
+
+  /** How many requests the session has taken: the latest request's number in its session, 0 before any. */
+  requestCountOf(agent: Agent): number {
+    return this.requestHandle.stateOf(agent.session).requests
   }
 
   /** The session's request context: the latest a request carried, empty before any. */

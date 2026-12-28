@@ -14,10 +14,10 @@ lyteboat 不改从 lyteboat-nano 来的样式，自己的样式另放文件。�
 
 | 文件 | 内容 | 能不能改 |
 |---|---|---|
-| `nano/index.css`、`nano/overview.css`、`nano/agentOverview.css`、`nano/evals.css`、`nano/flywheel.css` | 颜色变量、字号、组件和各页的样式；`flywheel.css` 是业务洞察页的，类名都以 `flywheel-` 开头 | 不能。五个文件和 lyteboat-nano 逐字节相同 |
+| `nano/index.css`、`nano/overview.css`、`nano/agentOverview.css`、`nano/evals.css`、`nano/flywheel.css`、`nano/ontology.css` | 颜色变量、字号、组件和各页的样式；`flywheel.css` 是业务洞察页的，类名都以 `flywheel-` 开头；`ontology.css` 是山海图页的 | 不能。六个文件和 lyteboat-nano 逐字节相同 |
 | `studio-lyteboat-<页>.css` | 只有 lyteboat 才有的元素，现有 `agent`、`chat`、`evals`、`session`、`shell` 五个 | 能 |
 
-- `studio-main.tsx` 按 `index`、`overview`、`agentOverview`、`evals`、`flywheel` 的顺序导入五个 nano 文件，顺序就是层叠的先后。
+- `studio-main.tsx` 按 `index`、`overview`、`agentOverview`、`evals`、`flywheel` 的顺序导入五个 nano 文件，顺序就是层叠的先后；`ontology.css` 由山海图页自己导入。
 - `studio-lyteboat-<页>.css` 由用到它的组件导入。
 
 ### 1.1 lyteboat 自己的样式怎么写
@@ -33,8 +33,8 @@ lyteboat 不改从 lyteboat-nano 来的样式，自己的样式另放文件。�
 
 ### 1.2 同步 lyteboat-nano 的新样式
 
-1. 把五个文件从 lyteboat-nano 的 `src/lyteboat_nano/plugins/` 原样复制过来，不改一个字节。`index.css`、`overview.css`、`agentOverview.css` 来自 `studio/frontend/src/`，`evals.css` 来自 `evals/ui/`，`flywheel.css` 来自 `flywheel/ui/`。
-2. 更新 `lyteboat/plugins/studio-web/tests/studio-styles.spec.ts` 里的 `NANO_COMMIT` 和 `NANO_STYLESHEETS`：前者是来源提交号，后者是每个文件的 sha256。
+1. 把六个文件从 lyteboat-nano 的 `src/lyteboat_nano/plugins/` 原样复制过来，不改一个字节。`index.css`、`overview.css`、`agentOverview.css` 来自 `studio/frontend/src/`，`evals.css` 来自 `evals/ui/`，`flywheel.css` 来自 `flywheel/ui/`，`ontology.css` 来自 `ontology/ui/`。
+2. 更新 `lyteboat/plugins/studio-web/tests/studio-styles.spec.ts` 里的 `NANO_COMMIT`（`ontology.css` 的是 `NANO_ONTOLOGY_COMMIT`）和 `NANO_STYLESHEETS`：前者是来源提交号，后者是每个文件的 sha256。
 3. 对照新样式改组件的标签和类名，再核对本文的取值。
 4. 跑 `pnpm run build` 和 `pnpm run test:unit`，在深色和浅色下各看一遍每个页面。
 
@@ -181,4 +181,4 @@ lyteboat 不改从 lyteboat-nano 来的样式，自己的样式另放文件。�
 - 会话 id 去掉 `session-` 后只露前 8 位，悬停给全文。截断的文字悬停也给全文。
 - 一行末尾同时有几种状态时，先写这一行自己的出错和偏慢，再写轮的结局，最后写耗时。
 - 不能恢复的操作先弹确认框，写明删什么、能不能恢复，确认按钮写「删除」。
-- 没有后端的功能不画，不留灰掉的按钮。「山海图」是例外，现在是一页占位说明，标着「在建」。
+- 没有后端的功能不画，不留灰掉的按钮。

@@ -29,7 +29,7 @@ const HILL_OUTLINES: Readonly<Record<StudioHillLayer, number>> = { far: 0, mid: 
 const HILL_LAYERS: readonly StudioHillLayer[] = ['far', 'main', 'mid', 'near']
 
 /** Outline of one rounded hill, as a polygon's points; a shoulder on its left keeps it from looking like a bell. */
-function studioHillPoints(hill: StudioHill): string {
+export function studioHillPoints(hill: StudioHill): string {
   const rise = (u: number): number => Math.abs(u) >= 1 ? 0 : hill.height * (
     (1 - Math.abs(u) ** 1.45) ** 1.5
     + 0.055 * Math.exp(-(((u + 0.52) / 0.13) ** 2))

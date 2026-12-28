@@ -36,6 +36,7 @@ import {
   type LyteboatRequestOwner,
   type LyteboatTurnOutcome,
 } from '@lyteboat/contracts'
+import type { OntologyPendingConfirmation } from '@lyteboat/contracts/ontology'
 import { STUDIO_SLOW_CALL_MS, type StudioSessionSummary, type StudioTimelineItem } from '@lyteboat/contracts/studio'
 import { sessionTurnsOf, type SessionTurn } from './session-turn-status.ts'
 
@@ -112,14 +113,36 @@ function argumentsOf(text: string): JsonValue {
   }
 }
 
+/** What the fold reads of a tool result's presentation meta. */
+interface SessionResultMeta {
+  cards: string[]
+  stateDelta?: { [path: string]: JsonValue }
+  pendingConfirmation?: OntologyPendingConfirmation
+}
+
+function isJsonObject(value: JsonValue | undefined): value is { [key: string]: JsonValue } {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** The ontology execution a result left waiting for its user (`meta.lyteboat.pendingConfirmation`), when it is one. */
+function pendingConfirmationOf(carried: JsonValue | undefined): OntologyPendingConfirmation | undefined {
+  const pending = isJsonObject(carried) ? carried['pendingConfirmation'] : undefined
+  if (!isJsonObject(pending)) return undefined
+  const { executionId, action, actionLabel, subjectId, params, notices } = pending
+  if (typeof executionId !== 'string' || executionId === '' || typeof action !== 'string' || typeof actionLabel !== 'string' || typeof subjectId !== 'string') return undefined
+  if (!isJsonObject(params) || !Array.isArray(notices)) return undefined
+  return { executionId, action, actionLabel, subjectId, params, notices: notices.filter(notice => typeof notice === 'string') }
+}
+
 /** The `lyteboat` part of a tool result's presentation meta, when it parses. */
-function resultMetaOf(meta: JsonValue | undefined): { cards: string[]; stateDelta?: { [path: string]: JsonValue } } {
-  const carried = typeof meta === 'object' && meta !== null && !Array.isArray(meta) ? meta['lyteboat'] : undefined
+function resultMetaOf(meta: JsonValue | undefined): SessionResultMeta {
+  const carried = isJsonObject(meta) ? meta['lyteboat'] : undefined
+  const pendingConfirmation = pendingConfirmationOf(carried)
   const parsed = lyteboatResultMetaSchema.safeParse(carried ?? {})
-  if (!parsed.success) return { cards: [] }
   return {
-    cards: (parsed.data.cards ?? []).map(card => card.area),
-    ...parsed.data.stateDelta === undefined ? {} : { stateDelta: parsed.data.stateDelta },
+    cards: parsed.success ? (parsed.data.cards ?? []).map(card => card.area) : [],
+    ...!parsed.success || parsed.data.stateDelta === undefined ? {} : { stateDelta: parsed.data.stateDelta },
+    ...pendingConfirmation === undefined ? {} : { pendingConfirmation },
   }
 }
 
@@ -300,12 +323,13 @@ class SessionFold {
     }
     if (call === undefined) return
     const durationMs = event.time - call.time
-    const { cards, stateDelta } = resultMetaOf(meta)
+    const { cards, stateDelta, pendingConfirmation } = resultMetaOf(meta)
     call.item.result = textOf(message.content, 'text')
     call.item.isError = message.isError === true
     call.item.durationMs = durationMs
     call.item.cards = cards
     if (stateDelta !== undefined) call.item.stateDelta = stateDelta
+    if (pendingConfirmation !== undefined) call.item.pendingConfirmation = pendingConfirmation
     if (imported) return
     if (call.item.isError) this.counts.errors++
     if (durationMs >= STUDIO_SLOW_CALL_MS) this.counts.slow++

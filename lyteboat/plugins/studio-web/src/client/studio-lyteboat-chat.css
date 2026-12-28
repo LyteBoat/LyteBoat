@@ -158,3 +158,8 @@
   z-index: 25;
   display: flex;
 }
+
+/* The confirmation bar of a waiting ontology execution. */
+.dock-execution-confirm { display: flex; flex-direction: column; gap: 4px; }
+.dock-confirm-notice { margin: 0; color: var(--ink-muted); font-size: var(--fs-sm); line-height: 16px; }
+.dock-confirm-error { margin: 0; color: var(--err); font-size: var(--fs-sm); line-height: 16px; }

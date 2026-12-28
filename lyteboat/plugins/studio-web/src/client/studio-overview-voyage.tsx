@@ -82,18 +82,14 @@ function VoyagePort({ port, x, y }: { port: StudioOverviewPort; x: number; y: nu
   )
 }
 
-/** The title written on the painting, top to bottom, with a small seal under it. */
+/** The title written on the painting, top to bottom. */
 function VoyageTitle({ x }: { x: number }) {
   return (
-    <Link aria-label="山海图，在建" className="overview-link overview-title" to="/ontology">
-      <rect className="overview-hit" height="104" width="32" x={x - 16} y="20" />
-      <path className="overview-title-bar" d={`M${String(x - 18)} 24v94`} />
+    <Link aria-label="山海图" className="overview-link overview-title" to="/ontology">
+      <rect className="overview-hit" height="66" width="32" x={x - 16} y="20" />
+      <path className="overview-title-bar" d={`M${String(x - 18)} 24v58`} />
       {[...'山海图'].map((char, index) => (
         <text className="overview-title-char" key={char} textAnchor="middle" x={x} y={38 + index * 20}>{char}</text>
-      ))}
-      <rect className="overview-seal" height="30" rx="2" width="16" x={x - 8} y="88" />
-      {[...'在建'].map((char, index) => (
-        <text className="overview-seal-char" key={char} textAnchor="middle" x={x} y={100 + index * 13}>{char}</text>
       ))}
     </Link>
   )

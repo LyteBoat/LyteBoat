@@ -28,6 +28,10 @@ import type {
   StudioGrantRequest,
   StudioLoginAnswer,
   StudioLoginRequest,
+  StudioOntologyDecisionAnswer,
+  StudioOntologyPageAnswer,
+  StudioOntologyRecentRunsAnswer,
+  StudioOntologyRunsAnswer,
   StudioPrincipal,
   StudioRole,
   StudioSessionDetail,
@@ -214,6 +218,9 @@ function studioFlywheelDaysQuery(agentId: string, { fromDay, toDay }: StudioDayR
   return studioQueryString({ agent: agentId, from: fromDay, to: toDay })
 }
 
+/** Which recent ontology runs to list: one action's executions, or the runs that did not get through one line. */
+export type StudioOntologyRecentScope = { action: string } | { source: string; kind: string; target: string }
+
 /** The endpoints the pages call. */
 export const studioApi = {
   authConfig: () => studioCall<StudioAuthConfigAnswer>('GET', 'auth/config'),
@@ -288,6 +295,15 @@ export const studioApi = {
   flywheelFleetSummary: (range: StudioDayRange) => studioCall<StudioFlywheelFleetSummary>('GET', `flywheel/fleet-summary?${studioDaysQuery(range)}`),
   flywheelSessionScores: (agentId: string, sessionId: string, offset = 0) =>
     studioCall<StudioFlywheelSessionScores>('GET', `flywheel/${studioSessionPath(agentId, sessionId)}/evaluations?${studioQueryString({ offset })}`),
+  /** The whole ontology at once; `version` is empty when the Studio has none. */
+  ontologyPage: () => studioCall<StudioOntologyPageAnswer>('GET', 'ontology/page'),
+  /** `since` is epoch ms. */
+  ontologyRuns: (domain: string, since: number) => studioCall<StudioOntologyRunsAnswer>('GET', `ontology/runs?${studioQueryString({ domain, since: String(since) })}`),
+  ontologyRecentRuns: (domain: string, since: number, scope: StudioOntologyRecentScope) =>
+    studioCall<StudioOntologyRecentRunsAnswer>('GET', `ontology/runs/recent?${studioQueryString({ domain, since: String(since), ...scope })}`),
+  /** Editors and admins: confirm or cancel an execution that waits for the account that chatted; `needs_confirmation` in the answer means it still waits. */
+  decideOntologyExecution: (agentId: string, executionId: string, decision: 'confirm' | 'cancel') =>
+    studioCall<StudioOntologyDecisionAnswer>('POST', `${studioAgentPath(agentId)}/ontology/executions/${encodeURIComponent(executionId)}/${decision}`, {}),
 }
 
 /** Why a caught error's Studio call was refused; undefined for an error that did not come from a call. */

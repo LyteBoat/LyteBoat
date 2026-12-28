@@ -22,6 +22,7 @@
     "@lyteboat/eval": "workspace:*",
     "@lyteboat/flywheel": "workspace:*",
     "@lyteboat/inspect": "workspace:*",
+    "@lyteboat/ontology-cli": "workspace:*",
     "@lyteboat/serve": "workspace:*",
     "@lyteboat/studio": "workspace:*",
     "@deepseek-ai/cordis": "catalog:cordis",

@@ -1,0 +1,634 @@
+[
+  {
+    "name": "order-of-own",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.Order",
+      "subject_id": "SO-1001"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.Order",
+      "subject_id": "SO-1001",
+      "kind": "object",
+      "status": "found",
+      "value": {
+        "id": "SO-1001",
+        "buyer_id": "U001",
+        "item": "帆布双肩包",
+        "quantity": 1,
+        "unit_price": 129.0,
+        "status": "已发货"
+      },
+      "reason": "",
+      "next": "",
+      "evidence": [
+        {
+          "fact": "order",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "db59a3044c4cbd93"
+        }
+      ]
+    },
+    "for_model": "{\"target\": \"order.Order\", \"subject_id\": \"SO-1001\", \"kind\": \"object\", \"status\": \"found\", \"value\": {\"id\": \"SO-1001\", \"buyer_id\": \"U001\", \"item\": \"帆布双肩包\", \"quantity\": 1, \"unit_price\": 129.0, \"status\": \"已发货\"}, \"reason\": \"\", \"next\": \"\", \"evidence\": [{\"fact\": \"order\", \"source\": \"order.DemoOrderSource\", \"found\": true, \"reason\": \"\"}]}",
+    "events": []
+  },
+  {
+    "name": "order-of-another-user",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.Order",
+      "subject_id": "SO-1003"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.Order",
+      "subject_id": "SO-1003",
+      "kind": "object",
+      "status": "forbidden",
+      "reason": "不能看别人的订单",
+      "next": "当前用户不能看这个对象。把 reason 告诉用户，不换别的入口再查。"
+    },
+    "for_model": "{\"target\": \"order.Order\", \"subject_id\": \"SO-1003\", \"kind\": \"object\", \"status\": \"forbidden\", \"reason\": \"不能看别人的订单\", \"next\": \"当前用户不能看这个对象。把 reason 告诉用户，不换别的入口再查。\"}",
+    "events": []
+  },
+  {
+    "name": "order-not-found",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.Order",
+      "subject_id": "SO-9999"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.Order",
+      "subject_id": "SO-9999",
+      "kind": "object",
+      "status": "not_found",
+      "value": null,
+      "reason": "数据源没有返回这个对象",
+      "next": "",
+      "evidence": [
+        {
+          "fact": "order",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": false,
+          "reason": "数据源没有返回这个对象",
+          "value_digest": ""
+        }
+      ]
+    },
+    "for_model": "{\"target\": \"order.Order\", \"subject_id\": \"SO-9999\", \"kind\": \"object\", \"status\": \"not_found\", \"value\": null, \"reason\": \"数据源没有返回这个对象\", \"next\": \"\", \"evidence\": [{\"fact\": \"order\", \"source\": \"order.DemoOrderSource\", \"found\": false, \"reason\": \"数据源没有返回这个对象\"}]}",
+    "events": []
+  },
+  {
+    "name": "order-without-subject-id",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.Order"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.Order",
+      "subject_id": "",
+      "status": "invalid",
+      "reason": "要填 subject_id：查的是哪一个对象",
+      "next": ""
+    },
+    "for_model": "{\"target\": \"order.Order\", \"subject_id\": \"\", \"status\": \"invalid\", \"reason\": \"要填 subject_id：查的是哪一个对象\", \"next\": \"\"}",
+    "events": []
+  },
+  {
+    "name": "order-without-user",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.Order",
+      "subject_id": "SO-1001"
+    },
+    "user_id": "",
+    "content": {
+      "target": "order.Order",
+      "subject_id": "SO-1001",
+      "kind": "object",
+      "status": "unknown",
+      "value": null,
+      "reason": "缺少事实：actor（不知道当前用户是谁）",
+      "next": "有数据没取到，结果不明。照 reason 告诉用户缺什么，不自己推断，请用户稍后再试。",
+      "evidence": []
+    },
+    "for_model": "{\"target\": \"order.Order\", \"subject_id\": \"SO-1001\", \"kind\": \"object\", \"status\": \"unknown\", \"value\": null, \"reason\": \"缺少事实：actor（不知道当前用户是谁）\", \"next\": \"有数据没取到，结果不明。照 reason 告诉用户缺什么，不自己推断，请用户稍后再试。\", \"evidence\": []}",
+    "events": []
+  },
+  {
+    "name": "buyer-me",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.Buyer",
+      "subject_id": "me"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.Buyer",
+      "subject_id": "me",
+      "kind": "object",
+      "status": "found",
+      "value": {
+        "id": "me",
+        "user_id": "U001"
+      },
+      "reason": "",
+      "next": "",
+      "evidence": [
+        {
+          "fact": "buyer",
+          "source": "order.DemoBuyerSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "2f8fd847430fa0c2"
+        }
+      ]
+    },
+    "for_model": "{\"target\": \"order.Buyer\", \"subject_id\": \"me\", \"kind\": \"object\", \"status\": \"found\", \"value\": {\"id\": \"me\", \"user_id\": \"U001\"}, \"reason\": \"\", \"next\": \"\", \"evidence\": [{\"fact\": \"buyer\", \"source\": \"order.DemoBuyerSource\", \"found\": true, \"reason\": \"\"}]}",
+    "events": []
+  },
+  {
+    "name": "buyer-by-user-id",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.Buyer",
+      "subject_id": "U001"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.Buyer",
+      "subject_id": "U001",
+      "kind": "object",
+      "status": "not_found",
+      "value": null,
+      "reason": "数据源没有返回这个对象",
+      "next": "",
+      "evidence": [
+        {
+          "fact": "buyer",
+          "source": "order.DemoBuyerSource",
+          "observed_at": "<time>",
+          "found": false,
+          "reason": "数据源没有返回这个对象",
+          "value_digest": ""
+        }
+      ]
+    },
+    "for_model": "{\"target\": \"order.Buyer\", \"subject_id\": \"U001\", \"kind\": \"object\", \"status\": \"not_found\", \"value\": null, \"reason\": \"数据源没有返回这个对象\", \"next\": \"\", \"evidence\": [{\"fact\": \"buyer\", \"source\": \"order.DemoBuyerSource\", \"found\": false, \"reason\": \"数据源没有返回这个对象\"}]}",
+    "events": []
+  },
+  {
+    "name": "buyer-orders",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.Buyer.orders",
+      "subject_id": "me"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.Buyer.orders",
+      "subject_id": "me",
+      "kind": "link",
+      "status": "found",
+      "value": [
+        {
+          "id": "SO-1001",
+          "buyer_id": "U001",
+          "item": "帆布双肩包",
+          "quantity": 1,
+          "unit_price": 129.0,
+          "status": "已发货"
+        },
+        {
+          "id": "SO-1002",
+          "buyer_id": "U001",
+          "item": "不锈钢保温杯",
+          "quantity": 2,
+          "unit_price": 39.0,
+          "status": "待发货"
+        },
+        {
+          "id": "SO-1004",
+          "buyer_id": "U001",
+          "item": "陶瓷马克杯",
+          "quantity": 3,
+          "unit_price": 25.0,
+          "status": "待发货"
+        },
+        {
+          "id": "SO-1005",
+          "buyer_id": "U001",
+          "item": "实木书架",
+          "quantity": 3,
+          "unit_price": 89.0,
+          "status": "部分发货"
+        }
+      ],
+      "reason": "",
+      "next": "",
+      "evidence": [
+        {
+          "fact": "buyer",
+          "source": "order.DemoBuyerSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "2f8fd847430fa0c2"
+        },
+        {
+          "fact": "orders",
+          "source": "order.DemoBuyerSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "88c5bf3061959b88"
+        }
+      ]
+    },
+    "for_model": "{\"target\": \"order.Buyer.orders\", \"subject_id\": \"me\", \"kind\": \"link\", \"status\": \"found\", \"value\": [{\"id\": \"SO-1001\", \"buyer_id\": \"U001\", \"item\": \"帆布双肩包\", \"quantity\": 1, \"unit_price\": 129.0, \"status\": \"已发货\"}, {\"id\": \"SO-1002\", \"buyer_id\": \"U001\", \"item\": \"不锈钢保温杯\", \"quantity\": 2, \"unit_price\": 39.0, \"status\": \"待发货\"}, {\"id\": \"SO-1004\", \"buyer_id\": \"U001\", \"item\": \"陶瓷马克杯\", \"quantity\": 3, \"unit_price\": 25.0, \"status\": \"待发货\"}, {\"id\": \"SO-1005\", \"buyer_id\": \"U001\", \"item\": \"实木书架\", \"quantity\": 3, \"unit_price\": 89.0, \"status\": \"部分发货\"}], \"reason\": \"\", \"next\": \"\", \"evidence\": [{\"fact\": \"buyer\", \"source\": \"order.DemoBuyerSource\", \"found\": true, \"reason\": \"\"}, {\"fact\": \"orders\", \"source\": \"order.DemoBuyerSource\", \"found\": true, \"reason\": \"\"}]}",
+    "events": []
+  },
+  {
+    "name": "buyer-orders-of-u002",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.Buyer.orders",
+      "subject_id": "me"
+    },
+    "user_id": "U002",
+    "content": {
+      "target": "order.Buyer.orders",
+      "subject_id": "me",
+      "kind": "link",
+      "status": "found",
+      "value": [
+        {
+          "id": "SO-1003",
+          "buyer_id": "U002",
+          "item": "无线键盘",
+          "quantity": 1,
+          "unit_price": 199.0,
+          "status": "已签收"
+        }
+      ],
+      "reason": "",
+      "next": "",
+      "evidence": [
+        {
+          "fact": "buyer",
+          "source": "order.DemoBuyerSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "69088efddf7db905"
+        },
+        {
+          "fact": "orders",
+          "source": "order.DemoBuyerSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "42923ddee0b8eb14"
+        }
+      ]
+    },
+    "for_model": "{\"target\": \"order.Buyer.orders\", \"subject_id\": \"me\", \"kind\": \"link\", \"status\": \"found\", \"value\": [{\"id\": \"SO-1003\", \"buyer_id\": \"U002\", \"item\": \"无线键盘\", \"quantity\": 1, \"unit_price\": 199.0, \"status\": \"已签收\"}], \"reason\": \"\", \"next\": \"\", \"evidence\": [{\"fact\": \"buyer\", \"source\": \"order.DemoBuyerSource\", \"found\": true, \"reason\": \"\"}, {\"fact\": \"orders\", \"source\": \"order.DemoBuyerSource\", \"found\": true, \"reason\": \"\"}]}",
+    "events": []
+  },
+  {
+    "name": "buyer-orders-without-user",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.Buyer.orders",
+      "subject_id": "me"
+    },
+    "user_id": "",
+    "content": {
+      "target": "order.Buyer.orders",
+      "subject_id": "me",
+      "kind": "link",
+      "status": "unknown",
+      "value": null,
+      "reason": "缺少事实：buyer（不知道当前用户是谁）、actor（不知道当前用户是谁）",
+      "next": "有数据没取到，结果不明。照 reason 告诉用户缺什么，不自己推断，请用户稍后再试。",
+      "evidence": []
+    },
+    "for_model": "{\"target\": \"order.Buyer.orders\", \"subject_id\": \"me\", \"kind\": \"link\", \"status\": \"unknown\", \"value\": null, \"reason\": \"缺少事实：buyer（不知道当前用户是谁）、actor（不知道当前用户是谁）\", \"next\": \"有数据没取到，结果不明。照 reason 告诉用户缺什么，不自己推断，请用户稍后再试。\", \"evidence\": []}",
+    "events": []
+  },
+  {
+    "name": "order-parcels-one",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.Order.parcels",
+      "subject_id": "SO-1001"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.Order.parcels",
+      "subject_id": "SO-1001",
+      "kind": "link",
+      "status": "found",
+      "value": [
+        {
+          "id": "PK-5001",
+          "order_id": "SO-1001",
+          "shipped": true,
+          "logistics": "包裹已到达同城分拣中心，预计明天送达"
+        }
+      ],
+      "reason": "",
+      "next": "",
+      "evidence": [
+        {
+          "fact": "order",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "db59a3044c4cbd93"
+        },
+        {
+          "fact": "parcels",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "1449ce1039772fbe"
+        }
+      ]
+    },
+    "for_model": "{\"target\": \"order.Order.parcels\", \"subject_id\": \"SO-1001\", \"kind\": \"link\", \"status\": \"found\", \"value\": [{\"id\": \"PK-5001\", \"order_id\": \"SO-1001\", \"shipped\": true, \"logistics\": \"包裹已到达同城分拣中心，预计明天送达\"}], \"reason\": \"\", \"next\": \"\", \"evidence\": [{\"fact\": \"order\", \"source\": \"order.DemoOrderSource\", \"found\": true, \"reason\": \"\"}, {\"fact\": \"parcels\", \"source\": \"order.DemoOrderSource\", \"found\": true, \"reason\": \"\"}]}",
+    "events": []
+  },
+  {
+    "name": "order-parcels-three",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.Order.parcels",
+      "subject_id": "SO-1005"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.Order.parcels",
+      "subject_id": "SO-1005",
+      "kind": "link",
+      "status": "found",
+      "value": [
+        {
+          "id": "PK-5004",
+          "order_id": "SO-1005",
+          "shipped": true,
+          "logistics": "包裹已离开发货城市，正在运输"
+        },
+        {
+          "id": "PK-5005",
+          "order_id": "SO-1005",
+          "shipped": false,
+          "logistics": "仓库备货中"
+        },
+        {
+          "id": "PK-5006",
+          "order_id": "SO-1005",
+          "shipped": false,
+          "logistics": "仓库备货中"
+        }
+      ],
+      "reason": "",
+      "next": "",
+      "evidence": [
+        {
+          "fact": "order",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "b257022fcdfa4fa6"
+        },
+        {
+          "fact": "parcels",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "be250027da4aa875"
+        }
+      ]
+    },
+    "for_model": "{\"target\": \"order.Order.parcels\", \"subject_id\": \"SO-1005\", \"kind\": \"link\", \"status\": \"found\", \"value\": [{\"id\": \"PK-5004\", \"order_id\": \"SO-1005\", \"shipped\": true, \"logistics\": \"包裹已离开发货城市，正在运输\"}, {\"id\": \"PK-5005\", \"order_id\": \"SO-1005\", \"shipped\": false, \"logistics\": \"仓库备货中\"}, {\"id\": \"PK-5006\", \"order_id\": \"SO-1005\", \"shipped\": false, \"logistics\": \"仓库备货中\"}], \"reason\": \"\", \"next\": \"\", \"evidence\": [{\"fact\": \"order\", \"source\": \"order.DemoOrderSource\", \"found\": true, \"reason\": \"\"}, {\"fact\": \"parcels\", \"source\": \"order.DemoOrderSource\", \"found\": true, \"reason\": \"\"}]}",
+    "events": []
+  },
+  {
+    "name": "order-parcels-not-fetched",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.Order.parcels",
+      "subject_id": "SO-1004"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.Order.parcels",
+      "subject_id": "SO-1004",
+      "kind": "link",
+      "status": "unknown",
+      "value": null,
+      "reason": "数据源没有返回这条关系",
+      "next": "有数据没取到，结果不明。照 reason 告诉用户缺什么，不自己推断，请用户稍后再试。",
+      "evidence": [
+        {
+          "fact": "order",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "15f000e2c7a6e9da"
+        },
+        {
+          "fact": "parcels",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": false,
+          "reason": "数据源没有返回这条关系",
+          "value_digest": ""
+        }
+      ]
+    },
+    "for_model": "{\"target\": \"order.Order.parcels\", \"subject_id\": \"SO-1004\", \"kind\": \"link\", \"status\": \"unknown\", \"value\": null, \"reason\": \"数据源没有返回这条关系\", \"next\": \"有数据没取到，结果不明。照 reason 告诉用户缺什么，不自己推断，请用户稍后再试。\", \"evidence\": [{\"fact\": \"order\", \"source\": \"order.DemoOrderSource\", \"found\": true, \"reason\": \"\"}, {\"fact\": \"parcels\", \"source\": \"order.DemoOrderSource\", \"found\": false, \"reason\": \"数据源没有返回这条关系\"}]}",
+    "events": []
+  },
+  {
+    "name": "order-parcels-of-another-user",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.Order.parcels",
+      "subject_id": "SO-1003"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.Order.parcels",
+      "subject_id": "SO-1003",
+      "kind": "link",
+      "status": "forbidden",
+      "reason": "不能看别人的订单",
+      "next": "当前用户不能看这个对象。把 reason 告诉用户，不换别的入口再查。"
+    },
+    "for_model": "{\"target\": \"order.Order.parcels\", \"subject_id\": \"SO-1003\", \"kind\": \"link\", \"status\": \"forbidden\", \"reason\": \"不能看别人的订单\", \"next\": \"当前用户不能看这个对象。把 reason 告诉用户，不换别的入口再查。\"}",
+    "events": []
+  },
+  {
+    "name": "parcel-of-own-order",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.Parcel",
+      "subject_id": "PK-5001"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.Parcel",
+      "subject_id": "PK-5001",
+      "kind": "object",
+      "status": "found",
+      "value": {
+        "id": "PK-5001",
+        "order_id": "SO-1001",
+        "shipped": true,
+        "logistics": "包裹已到达同城分拣中心，预计明天送达"
+      },
+      "reason": "",
+      "next": "",
+      "evidence": [
+        {
+          "fact": "parcel",
+          "source": "order.DemoParcelSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "6a56c7f44d59f508"
+        }
+      ]
+    },
+    "for_model": "{\"target\": \"order.Parcel\", \"subject_id\": \"PK-5001\", \"kind\": \"object\", \"status\": \"found\", \"value\": {\"id\": \"PK-5001\", \"order_id\": \"SO-1001\", \"shipped\": true, \"logistics\": \"包裹已到达同城分拣中心，预计明天送达\"}, \"reason\": \"\", \"next\": \"\", \"evidence\": [{\"fact\": \"parcel\", \"source\": \"order.DemoParcelSource\", \"found\": true, \"reason\": \"\"}]}",
+    "events": []
+  },
+  {
+    "name": "parcel-of-another-user",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.Parcel",
+      "subject_id": "PK-5003"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.Parcel",
+      "subject_id": "PK-5003",
+      "kind": "object",
+      "status": "forbidden",
+      "reason": "不能看别人的包裹",
+      "next": "当前用户不能看这个对象。把 reason 告诉用户，不换别的入口再查。"
+    },
+    "for_model": "{\"target\": \"order.Parcel\", \"subject_id\": \"PK-5003\", \"kind\": \"object\", \"status\": \"forbidden\", \"reason\": \"不能看别人的包裹\", \"next\": \"当前用户不能看这个对象。把 reason 告诉用户，不换别的入口再查。\"}",
+    "events": []
+  },
+  {
+    "name": "parcel-not-found",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.Parcel",
+      "subject_id": "PK-9999"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.Parcel",
+      "subject_id": "PK-9999",
+      "kind": "object",
+      "status": "not_found",
+      "value": null,
+      "reason": "数据源没有返回这个对象",
+      "next": "",
+      "evidence": [
+        {
+          "fact": "parcel",
+          "source": "order.DemoParcelSource",
+          "observed_at": "<time>",
+          "found": false,
+          "reason": "数据源没有返回这个对象",
+          "value_digest": ""
+        }
+      ]
+    },
+    "for_model": "{\"target\": \"order.Parcel\", \"subject_id\": \"PK-9999\", \"kind\": \"object\", \"status\": \"not_found\", \"value\": null, \"reason\": \"数据源没有返回这个对象\", \"next\": \"\", \"evidence\": [{\"fact\": \"parcel\", \"source\": \"order.DemoParcelSource\", \"found\": false, \"reason\": \"数据源没有返回这个对象\"}]}",
+    "events": []
+  },
+  {
+    "name": "parcel-order",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.Parcel.order",
+      "subject_id": "PK-5002"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.Parcel.order",
+      "subject_id": "PK-5002",
+      "kind": "link",
+      "status": "found",
+      "value": {
+        "id": "SO-1002",
+        "buyer_id": "U001",
+        "item": "不锈钢保温杯",
+        "quantity": 2,
+        "unit_price": 39.0,
+        "status": "待发货"
+      },
+      "reason": "",
+      "next": "",
+      "evidence": [
+        {
+          "fact": "parcel",
+          "source": "order.DemoParcelSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "f7441861b3e2c232"
+        },
+        {
+          "fact": "order",
+          "source": "order.DemoParcelSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "0ee72b69a28cef9f"
+        }
+      ]
+    },
+    "for_model": "{\"target\": \"order.Parcel.order\", \"subject_id\": \"PK-5002\", \"kind\": \"link\", \"status\": \"found\", \"value\": {\"id\": \"SO-1002\", \"buyer_id\": \"U001\", \"item\": \"不锈钢保温杯\", \"quantity\": 2, \"unit_price\": 39.0, \"status\": \"待发货\"}, \"reason\": \"\", \"next\": \"\", \"evidence\": [{\"fact\": \"parcel\", \"source\": \"order.DemoParcelSource\", \"found\": true, \"reason\": \"\"}, {\"fact\": \"order\", \"source\": \"order.DemoParcelSource\", \"found\": true, \"reason\": \"\"}]}",
+    "events": []
+  },
+  {
+    "name": "link-not-in-catalog",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.Order.buyer",
+      "subject_id": "SO-1001"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.Order.buyer",
+      "subject_id": "SO-1001",
+      "status": "invalid",
+      "reason": "目录里没有 order.Order.buyer。ID 分大小写，不确定时先搜目录",
+      "next": ""
+    },
+    "for_model": "{\"target\": \"order.Order.buyer\", \"subject_id\": \"SO-1001\", \"status\": \"invalid\", \"reason\": \"目录里没有 order.Order.buyer。ID 分大小写，不确定时先搜目录\", \"next\": \"\"}",
+    "events": []
+  }
+]

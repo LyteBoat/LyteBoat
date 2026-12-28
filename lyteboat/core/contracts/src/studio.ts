@@ -11,6 +11,7 @@ import { z } from 'zod'
 import type { LyteboatSkillFinding } from './cli.ts'
 import { LYTEBOAT_EVAL_CASE_ID_PATTERN, lyteboatJsonValueSchema } from './index.ts'
 import type { JsonValue, LyteboatAgentIdentity, LyteboatAgentModel, LyteboatRequest, LyteboatRequestOwner, LyteboatTurnOutcomeKind } from './index.ts'
+import type { OntologyExecutionResult, OntologyPendingConfirmation } from './ontology.ts'
 
 /** The Studio roles, from the most to the least capable. */
 export const STUDIO_ROLES = ['admin', 'editor', 'viewer'] as const
@@ -356,6 +357,8 @@ export type StudioTimelineItem =
     stateDelta?: { [path: string]: JsonValue }
     /** A later surface replacement shortened the result the model sees. */
     pruned: boolean
+    /** The ontology execution the call left waiting for its user. */
+    pendingConfirmation?: OntologyPendingConfirmation
   }
   | { kind: 'skill'; seq: number; turn: number; time: number; skill: string }
   | { kind: 'aux'; seq: number; turn: number; time: number; purpose: string; durationMs: number; failure?: string }
@@ -682,3 +685,161 @@ export type StudioErrorCode =
 export type StudioErrorAnswer = {
   error: { code: StudioErrorCode; message: string }
 }
+
+/** One domain of the ontology. `label` is the directory's name when the domain declares none. */
+export type StudioOntologyPageDomain = {
+  name: string
+  label: string
+  description: string
+}
+
+/** One property of an object, or one input of an action, a rule, or a calculation. A field inside a nested field is named `outer.inner`. */
+export type StudioOntologyPageField = {
+  name: string
+  type: string
+  required: boolean
+  /** Empty when the field declares none. */
+  description: string
+  /** The only values accepted; empty when any is. */
+  choices: string[]
+  /** Whether the field takes several values. */
+  many: boolean
+}
+
+/** A business dictionary entry's value. `text` is JSON when `scalar` is false. */
+export type StudioOntologyBusinessDictionaryValue = {
+  text: string
+  scalar: boolean
+  unit: string
+  bounds: [string, string] | null
+}
+
+/** One test function that covers a definition. */
+export type StudioOntologyPageTest = {
+  name: string
+  description: string
+  location: string
+}
+
+/**
+ * One definition on the ontology page. Links and tests are not definitions: a
+ * link is an edge between two objects, a test is listed on what it covers.
+ */
+export type StudioOntologyPageNode = {
+  id: string
+  kind: string
+  domain: string
+  domainLabel: string
+  label: string
+  aliases: string[]
+  description: string
+  /** `<root directory>/<file>:<line>`; empty when the node has no file. */
+  location: string
+  fields: StudioOntologyPageField[]
+  businessDictionary: StudioOntologyBusinessDictionaryValue | null
+  /** Whether an action waits for its user's confirmation; null for anything else. */
+  confirm: boolean | null
+  /** A rule the engine judges by itself before its object is read or acted on. */
+  guard: boolean
+  /** A definition the model cannot reach through the tools. */
+  internal: boolean
+  tests: StudioOntologyPageTest[]
+}
+
+/** An edge between two definitions; `link` names the object's link it runs through, when it runs through one. */
+export type StudioOntologyPageEdge = {
+  source: string
+  target: string
+  kind: string
+  link: string
+  many: boolean
+}
+
+/** One finding of the ontology's checks. */
+export type StudioOntologyPageIssue = {
+  code: string
+  message: string
+  hint: string
+  nodeId: string
+  location: string
+}
+
+/** `GET ontology/page`: the whole ontology at once. `version` is empty when the Studio has no ontology. */
+export type StudioOntologyPageAnswer = {
+  version: string
+  domains: StudioOntologyPageDomain[]
+  nodes: StudioOntologyPageNode[]
+  edges: StudioOntologyPageEdge[]
+  issues: StudioOntologyPageIssue[]
+}
+
+/** How one execution ended, the first seven, or one query, the last four. */
+export type StudioOntologyRunEnding =
+  | 'done' | 'refused' | 'missed' | 'waiting' | 'failed' | 'unknown' | 'dropped'
+  | 'answered' | 'not_found' | 'forbidden' | 'error'
+
+/** Executions by ending; the seven add up to every execution. */
+export type StudioOntologyRunExecutionCounts = Record<'done' | 'refused' | 'missed' | 'waiting' | 'failed' | 'unknown' | 'dropped', number>
+
+/** Queries by ending; they are not counted among the executions. */
+export type StudioOntologyRunQueryCounts = Record<'answered' | 'not_found' | 'forbidden' | 'error', number>
+
+/** How the walks over one line went. */
+export type StudioOntologyRunWalkCounts = Record<'passed' | 'refused' | 'missed', number>
+
+/** Where the executions that passed their rules and reached the gateway stand now. */
+export type StudioOntologyRunSubmittedCounts = Record<'done' | 'waiting' | 'failed' | 'unknown', number>
+
+/** How many executions stopped at one definition. */
+export type StudioOntologyRunStop = {
+  node: string
+  count: number
+}
+
+/** One action's executions. */
+export type StudioOntologyRunAction = {
+  action: string
+  counts: StudioOntologyRunExecutionCounts
+  refusedBy: StudioOntologyRunStop[]
+}
+
+/** How often one line of the graph was walked: executions by execution, queries by call. A line from an action to its gateway has only `submitted`. */
+export type StudioOntologyRunLine = {
+  source: string
+  kind: string
+  target: string
+  execute: StudioOntologyRunWalkCounts
+  query: StudioOntologyRunWalkCounts
+  submitted: StudioOntologyRunSubmittedCounts | null
+}
+
+/** `GET ontology/runs?domain=&since=`: one domain's executions and queries since `since` (epoch ms). `recording` is false when no run log is mounted. */
+export type StudioOntologyRunsAnswer = {
+  recording: boolean
+  actions: StudioOntologyRunAction[]
+  queries: StudioOntologyRunQueryCounts
+  lines: StudioOntologyRunLine[]
+}
+
+/** One execution or one query. `target` is the action executed or the definition queried; `at` is epoch ms. */
+export type StudioOntologyRecentRun = {
+  runId: string
+  /** `execute` is an execution; anything else is a query. */
+  source: string
+  target: string
+  subjectId: string
+  ending: StudioOntologyRunEnding
+  /** The definition it stopped at; empty when it went through. */
+  stoppedAt: string
+  /** Empty when it went through. */
+  reason: string
+  at: number
+}
+
+/** `GET ontology/runs/recent?domain=&since=`: with `action`, that action's latest executions; with `source`, `kind`, and `target`, the latest runs that did not get through that line. */
+export type StudioOntologyRecentRunsAnswer = {
+  runs: StudioOntologyRecentRun[]
+}
+
+/** `POST agents/:id/ontology/executions/:executionId/confirm` and `…/cancel`: the execution as it stands after the decision. */
+export type StudioOntologyDecisionAnswer = OntologyExecutionResult

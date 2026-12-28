@@ -77,7 +77,7 @@ const STUDIO_TOP_NAV: readonly { label: string; to: string; isActive(pathname: s
   { label: '轻舟', to: '/agents', isActive: pathname => isStudioPathUnder('/agents', pathname) },
   { label: '评测', to: '/evals', isActive: pathname => isStudioPathUnder('/evals', pathname) },
   { label: '业务洞察', to: STUDIO_INSIGHT_PATH, isActive: pathname => isStudioPathUnder(STUDIO_INSIGHT_PATH, pathname), flywheel: true },
-  { label: '山海图', to: '/ontology', isActive: pathname => pathname === '/ontology' },
+  { label: '山海图', to: '/ontology', isActive: pathname => pathname === '/ontology' || pathname.startsWith('/ontology/') },
 ]
 
 function isStudioPathUnder(root: string, pathname: string): boolean {

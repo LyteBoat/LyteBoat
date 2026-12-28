@@ -12,6 +12,8 @@
     { "path": "../chat-api" },
     { "path": "../eval-runner" },
     { "path": "../flywheel-store" },
+    { "path": "../ontology" },
+    { "path": "../ontology-store" },
     { "path": "../session-index" },
     { "path": "../studio-auth" },
     { "path": "../turn-metrics" }
