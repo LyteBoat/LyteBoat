@@ -7,7 +7,8 @@
  * `lyteboat eval` then runs that case from the agent's own directory against
  * the scripted model. The file holds the number's placeholder, never the
  * number, and a test customer, never the one the request carried: a case
- * that repeats the request's own customer is refused.
+ * that repeats the request's own customer is refused while nobody
+ * acknowledged the field.
  */
 import { cpSync, readFileSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
@@ -101,7 +102,7 @@ describe('from a served turn to an eval case (built bin, scripted model)', () =>
       const confirmed = await studioPost<{ status: string }>(`flywheel/issues/${issueId}/confirm`, { agentId: 'echo', state: 'confirmed' })
       const draft = await studioGet<{ draft: { contextKeys: string[]; turns: { message: string }[] } }>(`flywheel/issues/${issueId}/case-draft?agent=echo`)
 
-      const writeCase = (customer: string): Promise<{ status: number; body: { cases: { caseId: string | null; file: string | null; error: string | null }[] } }> => studioPost('flywheel/issues/cases', {
+      const writeCase = (customer: string): Promise<{ status: number; body: { cases: { caseId: string | null; file: string | null; error: string | null; refusal?: { code: string; paths?: string[] } }[] } }> => studioPost('flywheel/issues/cases', {
         agentId: 'echo',
         cases: [{ issueId, context: { customer }, turns: [{ message: QUESTION }], expect: { outcome: 'completed', text: { includes: ['SMOKE-OK'] } } }],
       })
@@ -112,7 +113,7 @@ describe('from a served turn to an eval case (built bin, scripted model)', () =>
       expect(confirmed).toMatchObject({ status: 200, body: { status: 'confirmed' } })
       expect(draft.draft).toMatchObject({ contextKeys: ['customer'], turns: [{ message: 'hello, call {{PHONE}} back' }] })
       expect(JSON.stringify(draft)).not.toContain(LIVE_CUSTOMER)
-      expect(repeated).toEqual({ status: 200, body: { cases: [{ issueId, caseId: null, file: null, error: 'context.customer is the value the logged request carried; give a test value of your own' }] } })
+      expect(repeated).toMatchObject({ status: 200, body: { cases: [{ issueId, caseId: null, file: null, error: expect.stringContaining('context.customer is the value the logged request carried') as string, refusal: { code: 'logged_value', paths: ['context.customer'] } }] } })
       caseId = `flywheel-${issueId.slice(0, 12)}`
       expect(written).toEqual({ status: 200, body: { cases: [{ issueId, caseId, file: `evals/${caseId}.yml`, error: null }] } })
     } finally {

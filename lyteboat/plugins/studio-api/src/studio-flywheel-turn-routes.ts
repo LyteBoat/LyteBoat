@@ -2,7 +2,9 @@
  * The endpoints of the flywheel page's turn list and of what runs scoring.
  * For any signed-in role: `flywheel/evaluations` (one page of an agent's
  * judged turns over a span of its days, narrowed by the conditions the
- * statistics' figures link with), `flywheel/turn` (one turn: its evaluation,
+ * statistics' figures link with; for an editor who sends `reviewLimit`, the
+ * turns a review of that day and filter would take, in its order, with
+ * nothing written), `flywheel/turn` (one turn: its evaluation,
  * its question and reply from the session log, and for an editor its review
  * turn), and `flywheel/jobs` (the agent's jobs of one day, and whether there
  * are more than it lists). A viewer is answered no review and no issue, may
@@ -18,8 +20,8 @@
 
 import { randomBytes } from 'node:crypto'
 import type { LyteboatTurnMetric } from '@lyteboat/contracts'
-import { FLYWHEEL_JOB_STATUSES, flywheelTurnFilterSchema, flywheelTurnFilterShape } from '@lyteboat/contracts/flywheel'
-import type { FlywheelCapability, FlywheelJobKind, FlywheelJobStatus, FlywheelJobTarget, FlywheelStoredEvaluation, FlywheelTurnFilter, FlywheelTurnRef, FlywheelTurnReviewLink } from '@lyteboat/contracts/flywheel'
+import { FLYWHEEL_JOB_STATUSES, FLYWHEEL_REVIEW_MAX_TURNS, flywheelTurnFilterSchema, flywheelTurnFilterShape } from '@lyteboat/contracts/flywheel'
+import type { FlywheelCapability, FlywheelDayRange, FlywheelJobKind, FlywheelJobStatus, FlywheelJobTarget, FlywheelStoredEvaluation, FlywheelTurnFilter, FlywheelTurnRef, FlywheelTurnReviewLink } from '@lyteboat/contracts/flywheel'
 import {
   STUDIO_FLYWHEEL_ISSUES_LIMIT, STUDIO_FLYWHEEL_JOBS_LIMIT, STUDIO_FLYWHEEL_TURNS_PAGE,
   studioFlywheelMonitoringRequestSchema, studioFlywheelRateRequestSchema, studioFlywheelReassessRequestSchema, studioFlywheelScoringSetRequestSchema,
@@ -33,9 +35,10 @@ import { studioFlywheelAgentAnswer } from './studio-flywheel-agent-routes.ts'
 import { studioFlywheelIssueOf } from './studio-flywheel-issue-answer.ts'
 import { assertStudioFlywheelAgentScorable, studioFlywheelAgentIdOf, studioFlywheelAgentOf, studioFlywheelDay, studioFlywheelDayRangeOf } from './studio-flywheel-query.ts'
 import { studioFlywheelTurnsOf } from './studio-flywheel-requests.ts'
+import { studioFlywheelFilteredReviewTurns } from './studio-flywheel-review-targets.ts'
 import type { StudioFlywheelServices } from './studio-flywheel-services.ts'
 
-type StudioFlywheelTurnServices = Pick<StudioFlywheelServices, 'store' | 'agents' | 'jobs' | 'reviews' | 'issues' | 'catalog' | 'metrics' | 'sessions' | 'audit' | 'workerStaleMs' | 'warn'>
+type StudioFlywheelTurnServices = Pick<StudioFlywheelServices, 'store' | 'agents' | 'jobs' | 'reviews' | 'issues' | 'catalog' | 'metrics' | 'sessions' | 'audit' | 'workerStaleMs' | 'reviewMaxTurns' | 'warn'>
 
 /** The conditions a query sends as `1`. */
 const TURN_FILTER_FLAGS: ReadonlySet<string> = new Set<keyof FlywheelTurnFilter>(['clarification', 'contextLoss', 'newDemand', 'handoff'])
@@ -103,13 +106,33 @@ function turnRowOf(evaluation: FlywheelStoredEvaluation, capabilities: readonly 
   }
 }
 
-async function flywheelTurnList({ store, agents }: StudioFlywheelTurnServices, call: StudioApiCall): Promise<StudioFlywheelTurnList> {
+/**
+ * What a review of one day's filter would take, as the list answers it: the turns `POST flywheel/reviews` chooses for the same day, filter, and limit, in its order, on one page.
+ * @throws `invalid_request` when the span is not one day or the limit is more than one review holds here.
+ */
+async function flywheelReviewPreview(services: StudioFlywheelTurnServices, agentId: string, days: FlywheelDayRange, filter: FlywheelTurnFilter, limit: number): Promise<StudioFlywheelTurnList> {
+  if (days.fromDay !== days.toDay) throw new StudioApiError('invalid_request', 'reviewLimit: a review takes the turns of one day, so from and to must be the same day')
+  if (limit < 1 || limit > services.reviewMaxTurns) throw new StudioApiError('invalid_request', `reviewLimit: one deep review holds from 1 to ${String(services.reviewMaxTurns)} turns here`)
+  await studioFlywheelAgentOf(services.agents, agentId)
+  const { evaluations } = await studioFlywheelFilteredReviewTurns(services, agentId, days.fromDay, filter, limit)
+  const capabilities = await services.agents.capabilities(agentId)
+  const rows = evaluations.map(evaluation => turnRowOf(evaluation, capabilities, evaluation.review ?? null))
+  const scores = rows.flatMap(row => row.score === null ? [] : [row.score])
+  return { total: rows.length, scored: scores.length, mean: scores.length === 0 ? null : scores.reduce((sum, score) => sum + score, 0) / scores.length, rows, nextOffset: null }
+}
+
+async function flywheelTurnList(services: StudioFlywheelTurnServices, call: StudioApiCall): Promise<StudioFlywheelTurnList> {
+  const { store, agents } = services
   const mayReadReviews = isStudioRoleAtLeast(studioCallerOf(call).role, 'editor')
   const agentId = studioFlywheelAgentIdOf(call.query)
   const days = studioFlywheelDayRangeOf(call.query)
   const offset = studioWholeNumberOf(call.query, 'offset', 0, Number.MAX_SAFE_INTEGER)
   const filter = studioFlywheelTurnFilterOf(call.query)
   if (filter.review !== undefined && !mayReadReviews) throw new StudioApiError('forbidden', 'listing turns by their deep review needs the editor role')
+  if (call.query.has('reviewLimit')) {
+    if (!mayReadReviews) throw new StudioApiError('forbidden', 'listing the turns a deep review would take needs the editor role')
+    return flywheelReviewPreview(services, agentId, days, filter, studioWholeNumberOf(call.query, 'reviewLimit', 1, FLYWHEEL_REVIEW_MAX_TURNS))
+  }
   await studioFlywheelAgentOf(agents, agentId)
   const { evaluations, total, scored, scoreSum } = await store.listEvaluations({
     agentId, days, offset, limit: STUDIO_FLYWHEEL_TURNS_PAGE, withEvidence: true,

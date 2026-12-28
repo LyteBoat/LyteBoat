@@ -3,13 +3,16 @@
  * configured format is replaced by its placeholder, in the configured order,
  * on every case draft the API answers and on every text of a case before its
  * file is written. The formats are the deployment's (`flywheelRedactions`);
- * the defaults are an email address, an 18-character id number, a run of 12
- * or more digits, and an 11-digit mobile number, in that order, so a digit
- * run inside an address is not taken for an account and the longer number is
- * tried before the shorter. A digit is an ASCII or a fullwidth one, and an
- * account or mobile number may be written in groups with one space or hyphen
- * between them. A format that does not compile fails at load, and so does a
- * placeholder a format would match.
+ * the defaults are an email address, an 18-character id number, an account
+ * number, and an 11-digit mobile number, in that order, so a digit run inside
+ * an address is not taken for an account and the longer number is tried
+ * before the shorter. A digit is an ASCII or a fullwidth one. An account
+ * number is a run of 12 or more digits, or 15 or more digits written in
+ * groups with one space or hyphen between them; a mobile number may be
+ * grouped the same way. Fewer than 15 digits in groups stay: they are far
+ * more often years, amounts, or codes in a list than an account. A format
+ * that does not compile fails at load, and so does a placeholder a format
+ * would match.
  * @module @lyteboat/studio-api/studio-flywheel-redaction
  */
 
@@ -29,8 +32,17 @@ export type StudioFlywheelRedactions = readonly { name: string; pattern: RegExp;
 /** A digit as people type it: ASCII, or fullwidth as an input method writes it. */
 const DIGIT = '[0-9０-９]'
 
-/** One space or hyphen between two groups of an account number: at least four digits before it and three after, so a list of short numbers and a date are no account. */
+/** One space or hyphen between two groups of an account number, with at least four digits before it and three after. */
 const ACCOUNT_GROUP_BREAK = `(?<=${DIGIT}{4})[ -](?=${DIGIT}{3})`
+
+/**
+ * An account number: 15 or more digits that may be written in groups (the
+ * shortest card number has 15), or 12 or more digits in one run. Three or
+ * four short numbers in a row (years, amounts, codes) have fewer than 15
+ * digits and are left alone; four four-digit numbers in a row are taken,
+ * since that is how a 16-digit card number is written.
+ */
+const ACCOUNT_NUMBER = `(?<!${DIGIT})(?:${DIGIT}(?:(?:${ACCOUNT_GROUP_BREAK})?${DIGIT}){14,}|${DIGIT}{12,})(?!${DIGIT})`
 
 /**
  * The formats redacted when a deployment configures none. Each pattern is
@@ -40,7 +52,7 @@ const ACCOUNT_GROUP_BREAK = `(?<=${DIGIT}{4})[ -](?=${DIGIT}{3})`
 export const STUDIO_FLYWHEEL_DEFAULT_REDACTIONS: readonly StudioFlywheelRedactionRule[] = [
   { name: 'email', pattern: '(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+[@＠][A-Za-z0-9.-]+\\.[A-Za-z]{2,}(?![A-Za-z0-9])', placeholder: '{{EMAIL}}' },
   { name: 'id_card', pattern: `(?<!${DIGIT})${DIGIT}{17}(?:${DIGIT}|[XxＸｘ])(?!${DIGIT})`, placeholder: '{{ID_CARD}}' },
-  { name: 'account_no', pattern: `(?<!${DIGIT})${DIGIT}(?:(?:${ACCOUNT_GROUP_BREAK})?${DIGIT}){11,}(?!${DIGIT})`, placeholder: '{{ACCOUNT_NO}}' },
+  { name: 'account_no', pattern: ACCOUNT_NUMBER, placeholder: '{{ACCOUNT_NO}}' },
   { name: 'phone', pattern: `(?<!${DIGIT})[1１][3-9３-９]${DIGIT}[ -]?${DIGIT}{4}[ -]?${DIGIT}{4}(?!${DIGIT})`, placeholder: '{{PHONE}}' },
 ]
 

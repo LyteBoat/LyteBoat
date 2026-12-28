@@ -214,6 +214,7 @@ export default class StudioApiRoutes {
         issues: flywheelCtx.flywheelStoreIssues,
         cases: flywheelCtx.flywheelStoreCases,
         catalog: ctx.agentCatalog,
+        inspector: ctx.agentInspector,
         metrics: ctx.turnMetricsReader,
         sessions: ctx.sessionIndex,
         records: ctx.evalRecords,

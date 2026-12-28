@@ -28,7 +28,7 @@ import { StudioApiError, type StudioApiCall, type StudioApiRoute } from './studi
 import { studioCallerOf, studioRequestOf } from './studio-auth-routes.ts'
 import { studioFlywheelIssueOf } from './studio-flywheel-issue-answer.ts'
 import { assertStudioFlywheelAgentScorable, studioFlywheelAgentIdOf, studioFlywheelAgentOf, studioFlywheelDay } from './studio-flywheel-query.ts'
-import { studioFlywheelFilteredTurnSeeds, studioFlywheelPickedTurnSeeds, undecidedStudioFlywheelTurnSeeds } from './studio-flywheel-review-targets.ts'
+import { studioFlywheelFilteredReviewTurns, studioFlywheelPickedTurnSeeds, studioFlywheelReviewTurnSeedsOf, undecidedStudioFlywheelTurns } from './studio-flywheel-review-targets.ts'
 import type { StudioFlywheelServices } from './studio-flywheel-services.ts'
 
 type StudioFlywheelReviewServices = Pick<StudioFlywheelServices, 'store' | 'agents' | 'reviews' | 'issues' | 'audit' | 'issueWrites' | 'workerStaleMs' | 'reviewMaxTurns'>
@@ -62,22 +62,23 @@ async function flywheelReviewDetail({ agents, reviews }: StudioFlywheelReviewSer
 }
 
 /**
- * The turns a request asks to review, with what the review records of how they were chosen.
+ * The turns a request's review takes, without those a person already decided about, with how many it asked for and what the review records of how they were chosen.
  * @throws `invalid_request` when it asks for more turns than one review holds here.
  */
-async function requestedReviewTurns(services: StudioFlywheelReviewServices, request: StudioFlywheelReviewCreateRequest): Promise<{ kind: FlywheelReviewKind; seeds: FlywheelReviewTurnSeed[]; scope: Pick<FlywheelReviewScope, 'turnLimit' | 'day' | 'filter'> }> {
+async function requestedReviewTurns(services: StudioFlywheelReviewServices, request: StudioFlywheelReviewCreateRequest): Promise<{ kind: FlywheelReviewKind; requestedTurns: number; seeds: FlywheelReviewTurnSeed[]; scope: Pick<FlywheelReviewScope, 'turnLimit' | 'day' | 'filter'> }> {
   const { agentId } = request
   const { reviewMaxTurns } = services
   if (request.filter === undefined) {
     const picked = request.turns ?? []
     if (picked.length > reviewMaxTurns) throw new StudioApiError('invalid_request', `turns: one deep review holds at most ${String(reviewMaxTurns)} turns here, and ${String(picked.length)} were picked`)
-    const seeds = await studioFlywheelPickedTurnSeeds(services, agentId, picked)
-    return { kind: 'selected', seeds, scope: { turnLimit: seeds.length } }
+    const requested = await studioFlywheelPickedTurnSeeds(services, agentId, picked)
+    return { kind: 'selected', requestedTurns: requested.length, seeds: await undecidedStudioFlywheelTurns(services, agentId, requested), scope: { turnLimit: requested.length } }
   }
   const { day, limit, ...filter } = request.filter
   studioFlywheelDay(day, 'filter.day')
   if (limit > reviewMaxTurns) throw new StudioApiError('invalid_request', `filter.limit: one deep review holds at most ${String(reviewMaxTurns)} turns here`)
-  return { kind: 'filtered', seeds: await studioFlywheelFilteredTurnSeeds(services, agentId, day, filter, limit), scope: { turnLimit: limit, day, filter } }
+  const { matched, evaluations } = await studioFlywheelFilteredReviewTurns(services, agentId, day, filter, limit)
+  return { kind: 'filtered', requestedTurns: matched, seeds: await studioFlywheelReviewTurnSeedsOf(services, agentId, evaluations), scope: { turnLimit: limit, day, filter } }
 }
 
 async function createFlywheelReview(services: StudioFlywheelReviewServices, call: StudioApiCall): Promise<StudioFlywheelReviewCreateAnswer> {
@@ -87,10 +88,9 @@ async function createFlywheelReview(services: StudioFlywheelReviewServices, call
   const { agentId } = request
   const now = Date.now()
   assertStudioFlywheelAgentScorable(await studioFlywheelAgentOf(agents, agentId, now), now, workerStaleMs)
-  const { kind, seeds: requested, scope } = await requestedReviewTurns(services, request)
-  const seeds = await undecidedStudioFlywheelTurnSeeds(services, agentId, requested)
+  const { kind, requestedTurns, seeds, scope } = await requestedReviewTurns(services, request)
   if (seeds.length === 0) {
-    throw new StudioApiError('conflict', requested.length === 0 ? `no judged turn of agent ${agentId} matches, so there is nothing to review` : 'a person already confirmed or rejected every one of these turns, so there is nothing left to review')
+    throw new StudioApiError('conflict', requestedTurns === 0 ? `no judged turn of agent ${agentId} matches, so there is nothing to review` : 'a person already confirmed or rejected every one of these turns, so there is nothing left to review')
   }
   // `provider/model`: the provider has no slash, the model may.
   const [provider = '', ...model] = request.judgeModel?.split('/') ?? []
@@ -98,7 +98,7 @@ async function createFlywheelReview(services: StudioFlywheelReviewServices, call
     agentId,
     kind,
     name: request.name ?? `深度评审 · ${String(seeds.length)} 轮`,
-    scope: { requestedTurns: requested.length, ...scope, ...request.judgeModel === undefined ? {} : { judgeModel: { provider, model: model.join('/') } } },
+    scope: { requestedTurns, ...scope, ...request.judgeModel === undefined ? {} : { judgeModel: { provider, model: model.join('/') } } },
     createdBy: actor,
     turns: seeds,
   }, now)

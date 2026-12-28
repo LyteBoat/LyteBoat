@@ -343,6 +343,9 @@ export const studioApi = {
   /** One page of the judged turns of the days that match the filter, the newest question first; `forbidden` for a viewer who filters by `review`. */
   flywheelTurns: (agentId: string, { fromDay, toDay }: StudioDayRange, filter: FlywheelTurnFilter, offset = 0) =>
     studioCall<StudioFlywheelTurnList>('GET', `flywheel/evaluations?${studioQueryString({ agent: agentId, from: fromDay, to: toDay, offset, ...studioFlywheelTurnFilterQuery(filter) })}`),
+  /** The turns a review of the day's filter would take, in its order, and nothing written: the lowest-scored up to `limit`, without those a person already decided about. Editors and admins. */
+  flywheelReviewPreview: (agentId: string, day: string, filter: FlywheelTurnFilter, limit: number) =>
+    studioCall<StudioFlywheelTurnList>('GET', `flywheel/evaluations?${studioQueryString({ agent: agentId, from: day, to: day, reviewLimit: limit, ...studioFlywheelTurnFilterQuery(filter) })}`),
   /** One turn for the turn drawer; a viewer's answer carries no issue. */
   flywheelTurn: (agentId: string, { sessionId, turn, issueId }: StudioFlywheelTurnTarget) =>
     studioCall<StudioFlywheelTurnDetail>('GET', `flywheel/turn?${studioQueryString({ agent: agentId, session: sessionId, turn, issue: issueId })}`),

@@ -21,7 +21,8 @@ interface StudioAuditEntry {
   /** Who did it: a user id, or the username a failed login gave. */
   actor: string
   action: StudioAuditAction
-  [detail: string]: string | number | boolean
+  /** What the change was about; a list holds names, as the places of a request context a person acknowledged. */
+  [detail: string]: string | number | boolean | string[]
 }
 
 /** Appends audit lines in order. */

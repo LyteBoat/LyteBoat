@@ -5,11 +5,13 @@
  * since a fix. A turn that was never scored cannot be picked. Before a
  * review is created, the turns whose latest review turn a person already
  * confirmed or rejected are left out: a person's decision is not asked for
- * twice.
+ * twice. The turns a filter's review takes are chosen in one place, which the
+ * list that previews such a review reads too.
  * @module @lyteboat/studio-api/studio-flywheel-review-targets
  */
 
 import type { FlywheelStoredEvaluation, FlywheelTurnFilter } from '@lyteboat/contracts/flywheel'
+import type { FlywheelEvaluationPage } from '@lyteboat/flywheel-store'
 import type { FlywheelReviewTurnSeed } from '@lyteboat/flywheel-store/reviews'
 import { StudioApiError } from './studio-api-router.ts'
 import type { StudioFlywheelServices } from './studio-flywheel-services.ts'
@@ -19,8 +21,13 @@ type StudioFlywheelReviewTargetServices = Pick<StudioFlywheelServices, 'store' |
 /** The review turns of a whole session, however many. */
 const EVERY_TURN_OF_A_SESSION = Number.MAX_SAFE_INTEGER
 
-/** Each evaluation as the seed of a review turn; its skill is the one its primary capability stands for. */
-async function seedsOf({ agents }: StudioFlywheelReviewTargetServices, agentId: string, evaluations: readonly FlywheelStoredEvaluation[]): Promise<FlywheelReviewTurnSeed[]> {
+/**
+ * @param services - the flywheel's store services.
+ * @param agentId - the agent.
+ * @param evaluations - the evaluations of the turns a review takes.
+ * @returns each evaluation as the seed of a review turn, in the same order; its skill is the one its primary capability stands for.
+ */
+export async function studioFlywheelReviewTurnSeedsOf({ agents }: StudioFlywheelReviewTargetServices, agentId: string, evaluations: readonly FlywheelStoredEvaluation[]): Promise<FlywheelReviewTurnSeed[]> {
   const skills = new Map((await agents.capabilities(agentId)).map(capability => [capability.capabilityId, capability.skill]))
   return evaluations.map((evaluation) => {
     const skill = evaluation.capabilityId === undefined ? undefined : skills.get(evaluation.capabilityId)
@@ -53,20 +60,24 @@ export async function studioFlywheelPickedTurnSeeds(services: StudioFlywheelRevi
     if (evaluation === undefined) throw new StudioApiError('invalid_request', `turn ${String(turn)} of session ${sessionId} was never scored, so it cannot be reviewed`)
     evaluations.push(evaluation)
   }
-  return seedsOf(services, agentId, evaluations)
+  return studioFlywheelReviewTurnSeedsOf(services, agentId, evaluations)
 }
 
 /**
+ * The turns a review of one day's filter takes: the judged turns of the day
+ * that match, the lowest score first, cut to the limit, and then without
+ * those a person already decided about, so a review may hold fewer turns
+ * than the limit.
  * @param services - the flywheel's store services.
  * @param agentId - the agent.
  * @param day - a day of the agent's.
  * @param filter - the conditions the turns meet.
  * @param limit - the most turns.
- * @returns a seed per judged turn of the day that matches, the lowest score first.
+ * @returns the evaluations of the turns taken, in the review's order, each with its latest judged review turn, and how many turns the limit let through before the decided ones were left out.
  */
-export async function studioFlywheelFilteredTurnSeeds(services: StudioFlywheelReviewTargetServices, agentId: string, day: string, filter: FlywheelTurnFilter, limit: number): Promise<FlywheelReviewTurnSeed[]> {
-  const { evaluations } = await services.store.listEvaluations({ agentId, days: { fromDay: day, toDay: day }, filter, order: 'score', limit, withEvidence: true })
-  return seedsOf(services, agentId, evaluations)
+export async function studioFlywheelFilteredReviewTurns(services: StudioFlywheelReviewTargetServices, agentId: string, day: string, filter: FlywheelTurnFilter, limit: number): Promise<{ matched: number; evaluations: FlywheelEvaluationPage['evaluations'] }> {
+  const { evaluations } = await services.store.listEvaluations({ agentId, days: { fromDay: day, toDay: day }, filter, order: 'score', limit, withEvidence: true, withReviews: true })
+  return { matched: evaluations.length, evaluations: await undecidedStudioFlywheelTurns(services, agentId, evaluations) }
 }
 
 /**
@@ -78,16 +89,16 @@ export async function studioFlywheelFilteredTurnSeeds(services: StudioFlywheelRe
  */
 export async function studioFlywheelRecheckTurnSeeds(services: StudioFlywheelReviewTargetServices, agentId: string, since: number, limit: number): Promise<FlywheelReviewTurnSeed[]> {
   const { evaluations } = await services.store.listEvaluations({ agentId, since, order: 'score', limit, withEvidence: true })
-  return seedsOf(services, agentId, evaluations)
+  return studioFlywheelReviewTurnSeedsOf(services, agentId, evaluations)
 }
 
 /**
  * @param services - the flywheel's store services.
  * @param agentId - the agent.
- * @param seeds - turns a review would hold.
- * @returns the seeds without the turns whose latest review turn a person confirmed or rejected.
+ * @param seeds - turns a review would hold, as seeds or as evaluations.
+ * @returns the same without the turns whose latest review turn a person confirmed or rejected.
  */
-export async function undecidedStudioFlywheelTurnSeeds({ issues }: StudioFlywheelReviewTargetServices, agentId: string, seeds: readonly FlywheelReviewTurnSeed[]): Promise<FlywheelReviewTurnSeed[]> {
+export async function undecidedStudioFlywheelTurns<Turn extends { sessionId: string; turn: number }>({ issues }: StudioFlywheelReviewTargetServices, agentId: string, seeds: readonly Turn[]): Promise<Turn[]> {
   const decided = new Set<string>()
   for (const sessionId of new Set(seeds.map(seed => seed.sessionId))) {
     const latest = await issues.list({ agentId, sessionId, latestPerTurn: true, limit: EVERY_TURN_OF_A_SESSION })

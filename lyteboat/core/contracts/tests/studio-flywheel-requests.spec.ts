@@ -46,3 +46,12 @@ test('a case to write has at least one question that is not blank, and only expe
   expect(accepts(studioFlywheelCaseWriteRequestSchema, { agentId: 'helpdesk', cases: [{ ...written, turns: [{ message: '  ' }] }] })).toBe(false)
   expect(accepts(studioFlywheelCaseWriteRequestSchema, { agentId: 'helpdesk', cases: [{ ...written, expect: { judge: '回答礼貌' } }] })).toBe(false)
 })
+
+test('a case may name the context places a person acknowledged, as a list of non-empty texts', () => {
+  const written = { issueId: 'i1', context: { customer: 'returning-buyer' }, turns: [{ message: '上个月的记录在哪看' }], expect: { outcome: 'completed' } }
+
+  expect(accepts(studioFlywheelCaseWriteRequestSchema, { agentId: 'helpdesk', cases: [{ ...written, acknowledgedContextPaths: ['context.customer'] }] })).toBe(true)
+  expect(accepts(studioFlywheelCaseWriteRequestSchema, { agentId: 'helpdesk', cases: [{ ...written, acknowledgedContextPaths: [] }] })).toBe(true)
+  expect(accepts(studioFlywheelCaseWriteRequestSchema, { agentId: 'helpdesk', cases: [{ ...written, acknowledgedContextPaths: [''] }] })).toBe(false)
+  expect(accepts(studioFlywheelCaseWriteRequestSchema, { agentId: 'helpdesk', cases: [{ ...written, acknowledgedContextPaths: 'context.customer' }] })).toBe(false)
+})

@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest'
+import type { StudioFlywheelCaseRefusal } from '@lyteboat/contracts/studio-flywheel'
 import {
   STUDIO_FLYWHEEL_UNSERVED_TEXT, studioFlywheelCaseRefusalText, studioFlywheelDecisionRefusalText, studioFlywheelPreconditionText, studioFlywheelRefusalText,
 } from '../src/client/studio-flywheel-refusal-copy.ts'
@@ -49,7 +50,20 @@ describe('why an eval case was not written or drafted', () => {
     ['expect.text.matches looks like a real phone; a pattern and a name are written to the case file as they are, so write it without that value', '检查项「回答匹配」里有像真实手机号的内容，换掉再保存'],
     ['expect.tools.called[1] looks like a real account_no; a pattern and a name are written to the case file as they are', '检查项「调用工具」里有像真实账号的内容，换掉再保存'],
     ['context.customer looks like a real loyalty_card; give a test value', '请求上下文 customer 里有像真实「loyalty_card」的内容，换掉再保存'],
-    ['context.customer is the value the logged request carried; give a test value of your own', '请求上下文 customer 填的是线上请求里的原值，换成自己写的测试值'],
+    ['context.customer looks like a real 客户号; give a test value, which is written to the case file as it is', '请求上下文 customer 里有像真实「客户号」的内容，换掉再保存'],
+    ['context.customer looks like a real customer.no, 会员 卡; give a test value', '请求上下文 customer 里有像真实「customer.no」、「会员 卡」的内容，换掉再保存'],
+    ['context.客户 编号 looks like a real phone; give a test value', '请求上下文 客户 编号 里有像真实手机号的内容，换掉再保存'],
+    [
+      'context.customer is the value the logged request carried; give a test value of your own, or name the place in acknowledgedContextPaths once you know it identifies no real person',
+      '请求上下文 customer 填的是线上请求里的原值，换成自己写的测试值，或者写入时确认它不是真实客户的标识',
+    ],
+    [
+      'context.customer, context.region.code are the values the logged request carried; give test values of your own, or name these places in acknowledgedContextPaths once you know they identify no real person',
+      '请求上下文 customer、region.code 填的是线上请求里的原值，换成自己写的测试值，或者写入时确认它不是真实客户的标识',
+    ],
+    ['expect.skill names no skill the agent has; a name is written to the case file as it is, so check its spelling', '检查项「启用技能」填的不是这个智能体的技能，核对一下名字'],
+    ['expect.tools.called[1] names no tool the agent has and its model can reach; a name is written to the case file as it is, so check its spelling', '检查项「调用工具」里有这个智能体没有的工具，或者模型用不到它，核对一下名字'],
+    ['the agent is not mounted, so the skill and the tools the case names cannot be checked; get the agent to load first', '智能体没有加载起来，核对不了用例里的技能名和工具名，先让它加载成功'],
     ['expect.text.matches holds the placeholder {{PHONE}}, which stands for a redacted value and is no pattern; write the pattern without it', '检查项「回答匹配」里有脱敏占位符 {{PHONE}}，它不是正则，去掉再保存'],
     ['the request context needs a test value for customer, channel', '请求上下文还缺测试值：customer、channel'],
     ['the turn\'s request carried no context key region; the case takes only customer', '这一轮的请求没有上下文字段 region'],
@@ -71,6 +85,23 @@ describe('why an eval case was not written or drafted', () => {
 
   test.each(worded)('is said in the page\'s words: %s', (said, text) => {
     expect(studioFlywheelCaseRefusalText(said)).toBe(text)
+  })
+
+  const parts: [StudioFlywheelCaseRefusal, string][] = [
+    [{ code: 'context_missing', keys: ['customer', '客户 编号'] }, '请求上下文还缺测试值：customer、客户 编号'],
+    [{ code: 'context_unknown', keys: ['region'] }, '这一轮的请求没有上下文字段 region'],
+    [{ code: 'redactable', field: 'context.customer', formats: ['phone'] }, '请求上下文 customer 里有像真实手机号的内容，换掉再保存'],
+    [{ code: 'redactable', field: 'context.客户 编号', formats: ['客户号', 'customer.no', 'email'] }, '请求上下文 客户 编号 里有像真实「客户号」、「customer.no」、邮箱的内容，换掉再保存'],
+    [{ code: 'redactable', field: 'context.profile.owners', key: 2, formats: ['id_card'] }, '请求上下文 profile.owners 的第 2 个键里有像真实身份证号的内容，换掉再保存'],
+    [{ code: 'redactable', field: 'expect.tools.not_called[1]', formats: ['account_no'] }, '检查项「不调用工具」里有像真实账号的内容，换掉再保存'],
+    [{ code: 'logged_value', paths: ['context.customer', 'context.region.tags[0]'] }, '请求上下文 customer、region.tags[0] 填的是线上请求里的原值，换成自己写的测试值，或者写入时确认它不是真实客户的标识'],
+    [{ code: 'unknown_name', field: 'expect.skill', kind: 'skill' }, '检查项「启用技能」填的不是这个智能体的技能，核对一下名字'],
+    [{ code: 'unknown_name', field: 'expect.tools.not_called[0]', kind: 'tool' }, '检查项「不调用工具」里有这个智能体没有的工具，或者模型用不到它，核对一下名字'],
+    [{ code: 'placeholder_pattern', field: 'expect.text.matches', placeholder: '{{客户号}}' }, '检查项「回答匹配」里有脱敏占位符 {{客户号}}，它不是正则，去掉再保存'],
+  ]
+
+  test.each(parts)('is built from the parts the refusal carries, whatever its sentence says: %j', (refusal, text) => {
+    expect(studioFlywheelCaseRefusalText('a sentence the page has never seen', refusal)).toBe(text)
   })
 
   test('is a general sentence, never the Studio\'s own, for a reason the page does not know', () => {

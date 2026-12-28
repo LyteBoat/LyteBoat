@@ -1,12 +1,13 @@
 /**
  * What the flywheel's endpoints answer from: the flywheel's store services,
  * and the Studio's own sources for what the store does not hold (the agents'
- * names and directories, the request and tool counts of the turn metrics,
- * the session logs, the eval case files, the audit log).
+ * names and directories, their skills and tools, the request and tool counts
+ * of the turn metrics, the session logs, the eval case files, the audit log).
  * @module @lyteboat/studio-api/studio-flywheel-services
  */
 
 import type { AgentCatalogService } from '@lyteboat/agent-catalog'
+import type { AgentInspectorService } from '@lyteboat/agent-inspector'
 import type { EvalRecordsService } from '@lyteboat/eval-runner/records'
 import type { FlywheelStore } from '@lyteboat/flywheel-store'
 import type { FlywheelStoreAgents } from '@lyteboat/flywheel-store/agents'
@@ -35,6 +36,8 @@ export interface StudioFlywheelServices {
   issues: FlywheelStoreIssues
   cases: FlywheelStoreCases
   catalog: AgentCatalogService
+  /** What an agent is made of: the skills and tools an eval case may name. */
+  inspector: AgentInspectorService
   metrics: TurnMetricsReaderService
   /** The session logs: a turn's question and reply, and the material an eval case is drafted from. */
   sessions: SessionIndexService

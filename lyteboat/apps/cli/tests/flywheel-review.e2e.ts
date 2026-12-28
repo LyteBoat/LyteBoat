@@ -96,6 +96,11 @@ describe('a deep review across a killed scoring process (built bin, scripted mod
       // Every turn has its automatic evaluation before the review starts, so a review turn asks the model only about the next message.
       await vi.waitFor(async () => { expect((await status()).jobs?.evaluate).toMatchObject({ done: QUESTIONS.length, failed: 0 }) }, { timeout: 90_000, interval: 500 })
 
+      // The Studio started beside the scoring process and reads the tables' state on a timer: it may still hold the state from before they existed.
+      await vi.waitFor(async () => {
+        expect(await (await fetch(`${origin}/api/studio/config/flywheel`, { headers })).json()).toMatchObject({ available: true })
+      }, { timeout: 60_000, interval: 500 })
+
       answeredNextMessages = 2
       const started = await fetch(`${origin}/api/studio/flywheel/reviews`, { method: 'POST', headers, body: JSON.stringify({ agentId: 'echo', turns: [1, 2, 3, 4].map(turn => ({ sessionId, turn })) }) })
       const review = await started.json() as { reviewId: string; turns: number }

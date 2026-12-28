@@ -3,9 +3,10 @@
  * the draft read off the session log with its texts redacted, the model's
  * draft once the scoring process wrote it, asking for that draft, and writing
  * the case into the agent's `evals/` directory, with every refusal that
- * leaves no file behind: what a redaction would match, the logged request's
- * own values, a directory that cannot take the file, and a case that fails
- * while the others of its request stand.
+ * leaves no file behind: what a redaction would match, a skill or a tool the
+ * agent does not have, the logged request's own values until their places
+ * are acknowledged, a directory that cannot take the file, and a case that
+ * fails while the others of its request stand.
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join, sep } from 'node:path'
@@ -13,10 +14,11 @@ import { describe, expect, it } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { SESSION_FORMAT_VERSION, SessionId, SessionSeq, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import type { JsonValue } from '@lyteboat/contracts'
 import type { FlywheelCaseDrafting, FlywheelIssue, FlywheelJobClaim, FlywheelReviewJudging } from '@lyteboat/contracts/flywheel'
 import type { StudioEvalCasesAnswer, StudioEvalExpect } from '@lyteboat/contracts/studio'
-import type { StudioFlywheelCaseDraftAnswer, StudioFlywheelCaseWriteAnswer } from '@lyteboat/contracts/studio-flywheel'
+import type { StudioFlywheelCaseDraftAnswer, StudioFlywheelCaseRefusal, StudioFlywheelCaseWriteAnswer } from '@lyteboat/contracts/studio-flywheel'
 import { STUDIO_FLYWHEEL_DEFAULT_REDACTIONS } from '../src/studio-flywheel-redaction.ts'
 import type { StudioFixture } from './studio-fixture.ts'
 import { MINUTE_MS, MORNING, studioFlywheelFixture, syncFlywheelAgent } from './studio-flywheel-fixture.ts'
@@ -46,8 +48,8 @@ const DRAFTING: FlywheelCaseDrafting = {
   usedTokens: 800,
 }
 
-/** Store a session of `alpha` whose turns are the questions, one per turn from 1, each carrying the request context. */
-async function storeTurns(studio: StudioFixture, sessionId: string, questions: readonly string[], context: { [key: string]: JsonValue }): Promise<void> {
+/** Store a session of an agent (`alpha` when absent) whose turns are the questions, one per turn from 1, each carrying the request context. */
+async function storeTurns(studio: StudioFixture, sessionId: string, questions: readonly string[], context: { [key: string]: JsonValue }, agentId = 'alpha'): Promise<void> {
   const events = questions.flatMap((text, position) => {
     const turn = position + 1
     const request = { owner: { kind: 'user', id: 'u1' }, traceId: `t-${String(turn)}`, context }
@@ -59,23 +61,23 @@ async function storeTurns(studio: StudioFixture, sessionId: string, questions: r
       { type: 'turn/end', data: { turn, reason: { kind: 'completed' } } },
     ]
   }).map((event, seq) => ({ ...event, seq: SessionSeq(seq), time: 1_000 + seq }) as unknown as SessionEvent)
-  const cwd = studio.ctx.agentCatalog.get('alpha')?.workdir
+  const cwd = studio.ctx.agentCatalog.get(agentId)?.workdir
   const handle = await studio.ctx.sessionPersistence.create({ version: SESSION_FORMAT_VERSION, id: SessionId(sessionId), createdAt: 1_000, ...cwd === undefined ? {} : { cwd }, isSeeded: false })
   await handle.append(events)
   await handle.close()
 }
 
-/** Review the given turns of session `s1`, judge each `bad`, and confirm all but those in `leftOpen`. */
-async function confirmedIssues(ctx: Context, turns: number[], leftOpen: number[] = []): Promise<FlywheelIssue[]> {
+/** Review the given turns of session `s1` of an agent (`alpha` when absent), judge each `bad`, and confirm all but those in `leftOpen`. */
+async function confirmedIssues(ctx: Context, turns: number[], leftOpen: number[] = [], agentId = 'alpha'): Promise<FlywheelIssue[]> {
   const created = await ctx.flywheelStoreReviews.create({
-    agentId: 'alpha', kind: 'selected', name: 'Picked turns', scope: { requestedTurns: turns.length, turnLimit: turns.length }, createdBy: 'root',
+    agentId, kind: 'selected', name: 'Picked turns', scope: { requestedTurns: turns.length, turnLimit: turns.length }, createdBy: 'root',
     turns: turns.map(turn => ({ sessionId: 's1', turn, askedAt: MORNING + turn * MINUTE_MS, userId: 'u1' })),
   }, MORNING)
   for (const issue of created.turns) {
     const claim = await ctx.flywheelStoreJobs.claim({ workerId: 'w1', now: MORNING, leaseMs: MINUTE_MS, reserveTokens: 0, dailyTokenLimit: 1_000_000, minuteTokenLimit: 200_000, kinds: ['review'] })
     if (claim === undefined) throw new Error('no review job is queued')
     await ctx.flywheelStoreReviews.recordTurn(claim, { kind: 'judged', judging: JUDGING }, MORNING + MINUTE_MS)
-    if (!leftOpen.includes(issue.turn)) await ctx.flywheelStoreIssues.confirm({ agentId: 'alpha', issueId: issue.id, state: 'confirmed', actor: 'root' }, MORNING + 2 * MINUTE_MS)
+    if (!leftOpen.includes(issue.turn)) await ctx.flywheelStoreIssues.confirm({ agentId, issueId: issue.id, state: 'confirmed', actor: 'root' }, MORNING + 2 * MINUTE_MS)
   }
   return created.turns
 }
@@ -338,32 +340,76 @@ describe('POST flywheel/issues/cases', () => {
     expect(await fixture.ctx.flywheelStoreIssues.read('alpha', unreadable.id)).toMatchObject({ status: 'confirmed' })
   })
 
-  it.each([
-    ['a context key without a value', { context: { account: 'test-account-1', channel: ' ' } }, 'needs a test value for channel'],
-    ['a missing context key', { context: { account: 'test-account-1' } }, 'needs a test value for channel'],
-    ['a context key the turn\'s request did not carry', { context: { ...CONTEXT, region: 'north' } }, 'carried no context key region'],
-    ['a context value shaped like a mobile number', { context: { ...CONTEXT, account: '13800138000' } }, 'context.account looks like a real phone'],
-    ['a number inside a context value shaped like an account number', { context: { ...CONTEXT, channel: { cards: [6222020200012345] } } }, 'context.channel.cards[0] looks like a real account_no'],
-    ['a key inside a context value shaped like a mobile number', { context: { ...CONTEXT, channel: { name: 'web', owners: { '13800138000': true } } } }, 'key 1 of context.channel.owners looks like a real phone'],
-    ['a context value equal to the one the logged request carried', { context: { ...CONTEXT, account: 'acct-88104' } }, 'context.account is the value the logged request carried'],
-    ['a pattern that holds a mobile number', { expect: { text: { matches: 'total|13800138000' } } }, 'expect.text.matches looks like a real phone'],
-    ['a pattern that holds a placeholder', { expect: { text: { matches: 'total|{{PHONE}}' } } }, 'expect.text.matches holds the placeholder {{PHONE}}'],
-    ['a skill name shaped like an email address', { expect: { skill: 'pat@mail.example.org' } }, 'expect.skill looks like a real email'],
-    ['a tool name that holds a mobile number', { expect: { tools: { not_called: ['lookup', 'lookup_13800138000'] } } }, 'expect.tools.not_called[1] looks like a real phone'],
-    ['a card area shaped like an id number', { expect: { cards: { areas: ['110101199003074514'] } } }, 'expect.cards.areas[0] looks like a real id_card'],
-    ['a case that expects nothing', { expect: { tools: { called: [] } } }, 'needs at least one expectation'],
-  ])('refuses %s and makes no file', async (_fault, overrides, error) => {
+  it.each<[string, Record<string, unknown>, string, StudioFlywheelCaseRefusal | undefined]>([
+    ['a context key without a value', { context: { account: 'test-account-1', channel: ' ' } }, 'needs a test value for channel', { code: 'context_missing', keys: ['channel'] }],
+    ['a missing context key', { context: { account: 'test-account-1' } }, 'needs a test value for channel', { code: 'context_missing', keys: ['channel'] }],
+    ['a context key the turn\'s request did not carry', { context: { ...CONTEXT, region: 'north' } }, 'carried no context key region', { code: 'context_unknown', keys: ['region'] }],
+    ['a context value shaped like a mobile number', { context: { ...CONTEXT, account: '13800138000' } }, 'context.account looks like a real phone', { code: 'redactable', field: 'context.account', formats: ['phone'] }],
+    [
+      'a number inside a context value shaped like an account number', { context: { ...CONTEXT, channel: { cards: [6222020200012345] } } },
+      'context.channel.cards[0] looks like a real account_no', { code: 'redactable', field: 'context.channel.cards[0]', formats: ['account_no'] },
+    ],
+    [
+      'a key inside a context value shaped like a mobile number', { context: { ...CONTEXT, channel: { name: 'web', owners: { '13800138000': true } } } },
+      'key 1 of context.channel.owners looks like a real phone', { code: 'redactable', field: 'context.channel.owners', key: 1, formats: ['phone'] },
+    ],
+    [
+      'a context value equal to the one the logged request carried', { context: { ...CONTEXT, account: 'acct-88104' } },
+      'context.account is the value the logged request carried', { code: 'logged_value', paths: ['context.account'] },
+    ],
+    ['a pattern that holds a mobile number', { expect: { text: { matches: 'total|13800138000' } } }, 'expect.text.matches looks like a real phone', { code: 'redactable', field: 'expect.text.matches', formats: ['phone'] }],
+    [
+      'a pattern that holds a placeholder', { expect: { text: { matches: 'total|{{PHONE}}' } } },
+      'expect.text.matches holds the placeholder {{PHONE}}', { code: 'placeholder_pattern', field: 'expect.text.matches', placeholder: '{{PHONE}}' },
+    ],
+    ['a skill name shaped like an email address', { expect: { skill: 'pat@mail.example.org' } }, 'expect.skill looks like a real email', { code: 'redactable', field: 'expect.skill', formats: ['email'] }],
+    [
+      'a tool name that holds a mobile number', { expect: { tools: { not_called: ['lookup', 'lookup_13800138000'] } } },
+      'expect.tools.not_called[1] looks like a real phone', { code: 'redactable', field: 'expect.tools.not_called[1]', formats: ['phone'] },
+    ],
+    ['a card area shaped like an id number', { expect: { cards: { areas: ['110101199003074514'] } } }, 'expect.cards.areas[0] looks like a real id_card', { code: 'redactable', field: 'expect.cards.areas[0]', formats: ['id_card'] }],
+    ['a skill of an agent that has none', { expect: { skill: 'orders' } }, 'expect.skill names no skill the agent has', { code: 'unknown_name', field: 'expect.skill', kind: 'skill' }],
+    ['a case that expects nothing', { expect: { tools: { called: [] } } }, 'needs at least one expectation', undefined],
+  ])('refuses %s, with the parts of the refusal beside its sentence, and makes no file', async (_fault, overrides, error, refusal) => {
     const { fixture, issue, evalsDir } = await fixtureWithConfirmedIssue()
 
     const answer = await writeCases(fixture, [caseOf(issue, overrides)])
 
     expect(answer.status).toBe(200)
     expect(answer.body.cases).toMatchObject([{ issueId: issue.id, caseId: null, file: null, error: expect.stringContaining(error) }])
+    expect(answer.body.cases[0]?.refusal).toEqual(refusal)
     expect(caseFilesOf(evalsDir)).toEqual([])
     expect(await fixture.ctx.flywheelStoreIssues.read('alpha', issue.id)).toMatchObject({ status: 'confirmed' })
   })
 
-  it('says a context value is the logged request\'s own without the value in its answer or in the audit log, and takes the same value under another key', async () => {
+  it('refuses a skill or a tool the agent does not have, a tool it hides among them, naming the field, and writes the case that names the agent\'s own', async () => {
+    const fixture = await studioFlywheelFixture({ workspace: true })
+    await syncFlywheelAgent(fixture.ctx, 'ledger')
+    await storeTurns(fixture.studio, 's1', QUESTIONS, {}, 'ledger')
+    const [issue] = await confirmedIssues(fixture.ctx, [1], [], 'ledger')
+    if (issue === undefined) throw new Error('the review has no turn')
+    // The ledger hides the tools it inherits from the host.
+    fixture.ctx.tools.register(defineContentToolFixture({ name: 'host_note', description: 'a tool of the host', parameters: {}, execute: async () => [] }))
+    const evalsDir = join(fixture.studio.agentsDir, 'ledger', 'evals')
+    const write = (expected: StudioEvalExpect) => fixture.post<StudioFlywheelCaseWriteAnswer>('flywheel/issues/cases', { agentId: 'ledger', cases: [{ issueId: issue.id, context: {}, turns: [{ message: 'hello' }], expect: expected }] })
+
+    const skill = await write({ skill: 'balance-lookpu' })
+    const called = await write({ tools: { called: ['ledger_balance', 'ledger_blance'] } })
+    const hidden = await write({ tools: { not_called: ['host_note'] } })
+    const filesAfterRefusals = caseFilesOf(evalsDir)
+    const own = await write({ skill: 'balance-lookup', tools: { called: ['ledger_balance'], not_called: ['ledger_clock'] } })
+
+    expect([skill, called, hidden].map(answer => answer.body.cases[0])).toMatchObject([
+      { caseId: null, error: expect.stringContaining('expect.skill names no skill the agent has'), refusal: { code: 'unknown_name', field: 'expect.skill', kind: 'skill' } },
+      { caseId: null, error: expect.stringContaining('expect.tools.called[1] names no tool the agent has'), refusal: { code: 'unknown_name', field: 'expect.tools.called[1]', kind: 'tool' } },
+      { caseId: null, error: expect.stringContaining('expect.tools.not_called[0] names no tool the agent has'), refusal: { code: 'unknown_name', field: 'expect.tools.not_called[0]', kind: 'tool' } },
+    ])
+    expect(filesAfterRefusals).toEqual([])
+    expect(own.body.cases).toEqual([{ issueId: issue.id, caseId: `flywheel-${issue.id.slice(0, 12)}`, file: `evals/flywheel-${issue.id.slice(0, 12)}.yml`, error: null }])
+    expect(await fixture.ctx.flywheelStoreIssues.read('ledger', issue.id)).toMatchObject({ status: 'converted' })
+  })
+
+  it('lists every place where a context value is the logged request\'s own, with no value in its answer or in the audit log, and takes the same value under another key', async () => {
     const fixture = await studioFlywheelFixture()
     await syncFlywheelAgent(fixture.ctx)
     await storeTurns(fixture.studio, 's1', QUESTIONS, { account: 'acct-88104', region: { code: 'north-7', tags: ['vip'] }, trial: true })
@@ -372,14 +418,59 @@ describe('POST flywheel/issues/cases', () => {
     const context = { account: 'test-account-1', region: { code: 'test-region', tags: ['plain'] }, trial: true }
 
     const nested = await writeCases(fixture, [caseOf(issue, { context: { ...context, region: { code: 'north-7', tags: ['plain'] } } })])
-    const listed = await writeCases(fixture, [caseOf(issue, { context: { ...context, region: { code: 'test-region', tags: ['vip'] } } })])
+    const several = await writeCases(fixture, [caseOf(issue, { context: { ...context, account: 'acct-88104', region: { code: 'test-region', tags: ['vip'] } } })])
     const moved = await writeCases(fixture, [caseOf(issue, { context: { ...context, region: { code: 'acct-88104', tags: ['north-7'] } } })])
 
-    expect(nested.body.cases[0]?.error).toBe('context.region.code is the value the logged request carried; give a test value of your own')
-    expect(listed.body.cases[0]?.error).toBe('context.region.tags[0] is the value the logged request carried; give a test value of your own')
+    expect(nested.body.cases[0]).toMatchObject({
+      error: 'context.region.code is the value the logged request carried; give a test value of your own, or name the place in acknowledgedContextPaths once you know it identifies no real person',
+      refusal: { code: 'logged_value', paths: ['context.region.code'] },
+    })
+    expect(several.body.cases[0]).toMatchObject({
+      error: expect.stringContaining('context.account, context.region.tags[0] are the values the logged request carried'),
+      refusal: { code: 'logged_value', paths: ['context.account', 'context.region.tags[0]'] },
+    })
     expect(moved.body.cases).toMatchObject([{ issueId: issue.id, error: null }])
-    expect(JSON.stringify([nested.body, listed.body])).not.toMatch(/north-7|vip/u)
+    expect(JSON.stringify([nested.body, several.body])).not.toMatch(/acct-88104|north-7|vip/u)
     expect(JSON.stringify(fixture.audit())).not.toMatch(/acct-88104|north-7|vip/u)
+  })
+
+  it.each([
+    ['a space after it', 'acct-88104 '],
+    ['a tab before it and a fullwidth space after it', '\tacct-88104\u3000'],
+    ['fullwidth letters and digits', 'ａｃｃｔ-８８１０４'],
+  ])('takes the logged request\'s value with %s for the same value, and makes no file', async (_form, account) => {
+    const { fixture, issue, evalsDir } = await fixtureWithConfirmedIssue()
+
+    const answer = await writeCases(fixture, [caseOf(issue, { context: { ...CONTEXT, account } })])
+
+    expect(answer.body.cases).toMatchObject([{ caseId: null, refusal: { code: 'logged_value', paths: ['context.account'] } }])
+    expect(caseFilesOf(evalsDir)).toEqual([])
+  })
+
+  it('writes a case that repeats logged values once the request names every such place, and the audit line holds the places and no value', async () => {
+    const { fixture, issue, evalsDir } = await fixtureWithConfirmedIssue()
+    const repeating = { context: { account: 'acct-88104', channel: 'app' } }
+
+    const partly = await writeCases(fixture, [caseOf(issue, { ...repeating, acknowledgedContextPaths: ['context.account'] })])
+    const filesAfterRefusal = caseFilesOf(evalsDir)
+    const acknowledged = await writeCases(fixture, [caseOf(issue, { ...repeating, acknowledgedContextPaths: ['context.channel', 'context.account'] })])
+
+    expect(partly.body.cases).toMatchObject([{ caseId: null, refusal: { code: 'logged_value', paths: ['context.account', 'context.channel'] } }])
+    expect(filesAfterRefusal).toEqual([])
+    expect(acknowledged.body.cases).toEqual([{ issueId: issue.id, caseId: `flywheel-${issue.id.slice(0, 12)}`, file: `evals/flywheel-${issue.id.slice(0, 12)}.yml`, error: null }])
+    expect(readFileSync(join(evalsDir, `flywheel-${issue.id.slice(0, 12)}.yml`), 'utf8')).toContain('acct-88104')
+    expect(fixture.audit().at(-1)).toMatchObject({ action: 'flywheel.case.write', issueId: issue.id, acknowledgedContextPaths: ['context.account', 'context.channel'] })
+    expect(JSON.stringify(fixture.audit())).not.toMatch(/acct-88104|"app"/u)
+  })
+
+  it('records no acknowledged place for a case whose values are its own, whatever places the request names', async () => {
+    const { fixture, issue } = await fixtureWithConfirmedIssue()
+
+    const answer = await writeCases(fixture, [caseOf(issue, { acknowledgedContextPaths: ['context.account'] })])
+
+    expect(answer.body.cases).toMatchObject([{ issueId: issue.id, error: null }])
+    expect(fixture.audit().at(-1)).toMatchObject({ action: 'flywheel.case.write', issueId: issue.id })
+    expect(fixture.audit().at(-1)).not.toHaveProperty('acknowledgedContextPaths')
   })
 
   it('removes again a file the eval runner does not load, and reports the runner\'s error with the file named inside the agent\'s directory', async () => {

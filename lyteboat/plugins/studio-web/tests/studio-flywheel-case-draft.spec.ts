@@ -5,6 +5,7 @@ import {
   STUDIO_FLYWHEEL_CASE_NO_SKILL,
   STUDIO_FLYWHEEL_CASE_OUTCOMES,
   isStudioFlywheelCaseSavable,
+  studioFlywheelCaseAcknowledgmentOf,
   studioFlywheelCaseCheckLabel,
   studioFlywheelCaseCheckPlaceholder,
   studioFlywheelCaseCheckProblem,
@@ -212,6 +213,42 @@ describe('the case a save sends', () => {
   test('leaves out the earlier questions left blank and keeps the target last', () => {
     expect(studioFlywheelCaseWriteOf(editOf({ turns: ['', '看看我的订单', '  ', '退掉第二个'] })).turns).toEqual([{ message: '看看我的订单' }, { message: '退掉第二个' }])
     expect(studioFlywheelCaseWriteOf(editOf({ turns: ['退掉第二个'] })).turns).toEqual([{ message: '退掉第二个' }])
+  })
+
+  test('carries the places a person confirmed, and no such field when none was', () => {
+    expect(studioFlywheelCaseWriteOf(editOf(), ['context.customer'])).toMatchObject({ issueId: 'issue-1', acknowledgedContextPaths: ['context.customer'] })
+    expect(studioFlywheelCaseWriteOf(editOf())).not.toHaveProperty('acknowledgedContextPaths')
+    expect(studioFlywheelCaseWriteOf(editOf(), [])).not.toHaveProperty('acknowledgedContextPaths')
+  })
+})
+
+describe('what the case drawer asks before it writes values the logged request carried', () => {
+  const refused = (issueId: string, paths: string[]) => ({ issueId, caseId: null, file: null, error: 'the logged request carried these values', refusal: { code: 'logged_value' as const, paths } })
+  const written = (issueId: string) => ({ issueId, caseId: `flywheel-${issueId}`, file: `evals/flywheel-${issueId}.yml`, error: null })
+
+  test('names the fields of the one case on screen, and the places to send as confirmed', () => {
+    const asked = studioFlywheelCaseAcknowledgmentOf(['issue-1'], [refused('issue-1', ['context.customer'])])
+
+    expect(asked?.message).toBe('这些字段填的是线上请求里的原值：customer。确认它们不是真实客户的标识，再写入。')
+    expect([...asked?.paths ?? []]).toEqual([['issue-1', ['context.customer']]])
+  })
+
+  test('names each issue by its place on screen when the drawer shows several, and asks only about the cases refused for it', () => {
+    const asked = studioFlywheelCaseAcknowledgmentOf(['a', 'b', 'c', 'd'], [
+      written('a'),
+      refused('b', ['context.customer', 'context.region.tags[0]']),
+      { issueId: 'c', caseId: null, file: null, error: 'context.customer looks like a real phone', refusal: { code: 'redactable', field: 'context.customer', formats: ['phone'] } },
+      refused('d', ['context.客户 编号']),
+    ])
+
+    expect(asked?.message).toBe('这些字段填的是线上请求里的原值：问题 2 的 customer、region.tags[0]；问题 4 的 客户 编号。确认它们不是真实客户的标识，再写入。')
+    expect([...asked?.paths ?? []]).toEqual([['b', ['context.customer', 'context.region.tags[0]']], ['d', ['context.客户 编号']]])
+  })
+
+  test('asks nothing when no case was refused for a logged value', () => {
+    expect(studioFlywheelCaseAcknowledgmentOf(['a'], [written('a')])).toBeNull()
+    expect(studioFlywheelCaseAcknowledgmentOf(['a'], [{ issueId: 'a', caseId: null, file: null, error: 'the last turn needs at least one expectation' }])).toBeNull()
+    expect(studioFlywheelCaseAcknowledgmentOf([], [])).toBeNull()
   })
 })
 

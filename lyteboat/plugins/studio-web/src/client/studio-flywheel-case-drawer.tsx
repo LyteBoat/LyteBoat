@@ -8,19 +8,23 @@
  * reads the drafts again until each one is written or has failed, and stops
  * when no scoring process serves the agent or a reading fails. Saving does
  * not wait for those drafts, and one that arrives after a save is dropped. A
- * case that could not be written stays in the drawer with why.
+ * case that could not be written stays in the drawer with why. A case
+ * refused because a test value is the logged request's own is written once
+ * the person confirms the fields named: the drawer then sends it again with
+ * those places acknowledged.
  * @module @lyteboat/studio-web/client/studio-flywheel-case-drawer
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { StudioFlywheelCaseDraftAnswer, StudioFlywheelIssue } from '@lyteboat/contracts/studio-flywheel'
+import type { StudioFlywheelCaseDraftAnswer, StudioFlywheelCaseWriteAnswer, StudioFlywheelIssue } from '@lyteboat/contracts/studio-flywheel'
 import { studioApi, studioErrorCode, studioErrorMessage, studioErrorReason } from './studio-api-client.ts'
 import { useStudioPolling } from './studio-call-state.ts'
-import { useStudioAlert } from './studio-confirm-dialog.tsx'
+import { useStudioAlert, useStudioConfirm } from './studio-confirm-dialog.tsx'
 import { STUDIO_EVAL_OUTCOME_LABELS } from './studio-evals-check-copy.ts'
 import {
   STUDIO_FLYWHEEL_CASE_CHECK_KINDS,
   STUDIO_FLYWHEEL_CASE_OUTCOMES,
+  studioFlywheelCaseAcknowledgmentOf,
   studioFlywheelCaseCheckLabel,
   studioFlywheelCaseCheckPlaceholder,
   studioFlywheelCaseCheckProblem,
@@ -256,6 +260,7 @@ function writtenFileText(file: string): string {
 export function StudioFlywheelCaseDrawer({ context, issueIds, onClose }: { context: StudioFlywheelDrawerContext; issueIds: readonly string[]; onClose(): void }) {
   const { agentId, reloadWorkspace } = context
   const alert = useStudioAlert()
+  const confirm = useStudioConfirm()
   const [entries, setEntries] = useState<StudioFlywheelCaseEntry[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [loadTick, setLoadTick] = useState(0)
@@ -356,6 +361,21 @@ export function StudioFlywheelCaseDrawer({ context, issueIds, onClose }: { conte
     }
   }
 
+  /** Send the cases: a written one leaves the drawer, a refused one stays with why, and so does an issue whose draft never read. */
+  async function writeCases(sending: readonly StudioFlywheelCaseEdit[], acknowledged: ReadonlyMap<string, readonly string[]>): Promise<{ files: string[]; cases: StudioFlywheelCaseWriteAnswer['cases'] }> {
+    const { cases } = await studioApi.writeFlywheelCases({ agentId, cases: sending.map(edit => studioFlywheelCaseWriteOf(edit, acknowledged.get(edit.issueId))) })
+    const files = cases.flatMap(written => written.file === null ? [] : [writtenFileText(written.file)])
+    const answered = new Map(cases.map(written => [written.issueId, written]))
+    if (files.length > 0) reloadWorkspace()
+    setWrittenFiles(current => [...current, ...files])
+    setEntries(current => current === null ? null : current.flatMap((entry) => {
+      const written = answered.get(entry.issueId)
+      if (entry.edit === null || written === undefined) return [entry]
+      return written.error === null ? [] : [{ ...entry, problem: { text: studioFlywheelCaseRefusalText(written.error, written.refusal), said: written.error } }]
+    }))
+    return { files, cases }
+  }
+
   async function save(): Promise<void> {
     if (edits.length === 0) return
     // What is saved is what is on screen: a model's draft that arrives from here on replaces nothing.
@@ -365,22 +385,20 @@ export function StudioFlywheelCaseDrawer({ context, issueIds, onClose }: { conte
     // Why an earlier save wrote nothing says nothing about this one.
     setEntries(current => current === null ? null : current.map(entry => entry.edit === null ? entry : { ...entry, problem: null }))
     try {
-      const { cases } = await studioApi.writeFlywheelCases({ agentId, cases: edits.map(studioFlywheelCaseWriteOf) })
-      const files = cases.flatMap(written => written.file === null ? [] : [writtenFileText(written.file)])
-      const refused = new Map(cases.flatMap(written => written.error === null ? [] : [[written.issueId, { text: studioFlywheelCaseRefusalText(written.error), said: written.error }] as const]))
-      if (files.length > 0) reloadWorkspace()
-      if (refused.size === 0) {
+      const first = await writeCases(edits, new Map())
+      const files = [...first.files]
+      let refused = first.cases.filter(written => written.error !== null).length
+      // Values equal to the logged request's go in only when a person says they may: asked once, for every case refused for it.
+      const acknowledgment = studioFlywheelCaseAcknowledgmentOf((entries ?? []).map(entry => entry.issueId), first.cases)
+      if (acknowledgment !== null && await confirm({ title: '字段填的是线上原值', message: acknowledgment.message, cancelLabel: '返回修改', confirmLabel: '确认写入' })) {
+        const again = await writeCases(edits.filter(edit => acknowledgment.paths.has(edit.issueId)), acknowledgment.paths)
+        files.push(...again.files)
+        refused -= again.files.length
+      }
+      if (refused === 0) {
         await alert({ title: '已写入评测数据集', message: `已写入 ${files.join('、')}。发布前要重新录制 baseline。` })
         onClose()
-        return
       }
-      setWrittenFiles(current => [...current, ...files])
-      // A written case leaves the drawer; a refused one stays with why, and so does an issue whose draft never read.
-      setEntries(current => current === null ? null : current.flatMap((entry) => {
-        if (entry.edit === null) return [entry]
-        const problem = refused.get(entry.issueId)
-        return problem === undefined ? [] : [{ ...entry, problem }]
-      }))
     } catch (error: unknown) {
       await alert({ title: '写入评测数据集失败', message: studioErrorMessage(error), tone: 'danger' })
     } finally {

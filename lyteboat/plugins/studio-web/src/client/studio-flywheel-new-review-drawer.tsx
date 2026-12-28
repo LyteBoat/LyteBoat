@@ -1,9 +1,11 @@
 /**
  * 发起评审, the drawer that starts a deep review of the turns of one day that
  * a condition matches, in two steps: pick the day and the condition, then
- * look at what it matches and start. The drawer has no workspace, so it
- * reads the day's statistics itself, and the scoring state for the most
- * turns the deployment lets one review take.
+ * look at the turns the review would take and start. The second step lists
+ * exactly those turns, as the Studio chooses them: the lowest-scored up to
+ * the limit, without the turns a person already decided about. The drawer
+ * has no workspace, so it reads the day's statistics itself, and the scoring
+ * state for the most turns the deployment lets one review take.
  * @module @lyteboat/studio-web/client/studio-flywheel-new-review-drawer
  */
 
@@ -96,17 +98,17 @@ function StudioFlywheelNewReviewPick({ agentId, day, limit, maxTurns, slice, onD
   )
 }
 
-function StudioFlywheelNewReviewConfirm({ day, slice, preview, limit, name, judgeModel, onName, onJudgeModel }: {
+function StudioFlywheelNewReviewConfirm({ day, slice, preview, name, judgeModel, onName, onJudgeModel }: {
   day: string
   slice: StudioFlywheelReviewSlice
+  /** The turns the review would take, in its order. */
   preview: StudioFlywheelTurnList
-  limit: number
   name: string
   judgeModel: string
   onName(name: string): void
   onJudgeModel(model: string): void
 }) {
-  const hits = Math.min(preview.total, limit)
+  const hits = preview.total
   const validModel = isStudioFlywheelReviewModel(judgeModel)
   return (
     <>
@@ -114,8 +116,9 @@ function StudioFlywheelNewReviewConfirm({ day, slice, preview, limit, name, judg
       <div className="flywheel-kv"><span>筛选条件</span><span>{slice.label}</span></div>
       <section className="flywheel-dsection">
         <StudioInsightSectionHead count={`${String(hits)} 轮`} title="命中" />
-        {hits === 0 && <div className="flywheel-empty">这一天这个条件没有轮次</div>}
-        {preview.rows.slice(0, limit).map(row => (
+        <p className="flywheel-note">按分数从低到高取，已有人工结论的轮次不进评审。</p>
+        {hits === 0 && <div className="flywheel-empty">这一天这个条件没有可评审的轮次</div>}
+        {preview.rows.map(row => (
           <div className="flywheel-sample no-check" key={row.evaluationId} style={{ gridTemplateColumns: 'minmax(0, 1fr) auto' }}>
             <span className="flywheel-sample-main">
               <span className="flywheel-cell-name">{row.question ?? '—'}</span>
@@ -160,7 +163,7 @@ export function StudioFlywheelNewReviewDrawer({ context, day: openingDay, onClos
   async function loadPreview(): Promise<void> {
     setBusy(true)
     try {
-      setPreview(await studioApi.flywheelTurns(agentId, { fromDay: day, toDay: day }, slice.filter))
+      setPreview(await studioApi.flywheelReviewPreview(agentId, day, slice.filter, limit))
     } catch (error: unknown) {
       await alert({ title: '筛选失败', message: studioErrorMessage(error), tone: 'danger' })
     } finally {
@@ -181,7 +184,7 @@ export function StudioFlywheelNewReviewDrawer({ context, day: openingDay, onClos
   }
 
   if (preview !== null) {
-    const hits = Math.min(preview.total, limit)
+    const hits = preview.total
     return (
       <StudioSideDrawer
         backLabel="上一步"
@@ -196,7 +199,7 @@ export function StudioFlywheelNewReviewDrawer({ context, day: openingDay, onClos
         title="确认筛选结果"
         width={520}
       >
-        <StudioFlywheelNewReviewConfirm day={day} judgeModel={judgeModel} limit={limit} name={name} onJudgeModel={setJudgeModel} onName={setName} preview={preview} slice={slice} />
+        <StudioFlywheelNewReviewConfirm day={day} judgeModel={judgeModel} name={name} onJudgeModel={setJudgeModel} onName={setName} preview={preview} slice={slice} />
       </StudioSideDrawer>
     )
   }

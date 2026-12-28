@@ -5,15 +5,17 @@
  * turn), the rows turned back into the expectation a case file holds, when
  * the edit can be saved, and the case the save sends. The checks are those an
  * eval turn can make, named as the eval pages name them. It also says what
- * the drawer's two buttons allow while the model's drafts are awaited, and
- * what a reading of those drafts settles.
+ * the drawer's two buttons allow while the model's drafts are awaited, what
+ * a reading of those drafts settles, and what the drawer asks a person to
+ * confirm when a save was refused for test values equal to the logged
+ * request's.
  * @module @lyteboat/studio-web/client/studio-flywheel-case-draft
  */
 
 import type { JsonValue, LyteboatTurnOutcomeKind } from '@lyteboat/contracts'
 import type { FlywheelCaseDraft } from '@lyteboat/contracts/flywheel'
 import type { StudioEvalExpect } from '@lyteboat/contracts/studio'
-import type { StudioFlywheelCaseDraftAnswer, StudioFlywheelCaseWrite } from '@lyteboat/contracts/studio-flywheel'
+import type { StudioFlywheelCaseDraftAnswer, StudioFlywheelCaseWrite, StudioFlywheelCaseWriteAnswer } from '@lyteboat/contracts/studio-flywheel'
 import { STUDIO_EVAL_OUTCOME_LABELS, studioEvalCheckLabel } from './studio-evals-check-copy.ts'
 
 /** The checks a row can make, in the order the 类型 select lists them; the request count is two rows, its least and its most. */
@@ -227,9 +229,10 @@ export function isStudioFlywheelCaseSavable({ contextKeys, context, turns, check
 
 /**
  * @param edit - one issue's case as edited; savable, as {@link isStudioFlywheelCaseSavable} says.
- * @returns the case the save sends: the context values, the questions without the earlier ones left blank, the target turn last, and its expectation.
+ * @param acknowledgedContextPaths - the places of the context a person confirmed may hold the logged request's value.
+ * @returns the case the save sends: the context values, the questions without the earlier ones left blank, the target turn last, its expectation, and the confirmed places when there are any.
  */
-export function studioFlywheelCaseWriteOf({ issueId, contextKeys, context, turns, checks }: StudioFlywheelCaseEdit): StudioFlywheelCaseWrite {
+export function studioFlywheelCaseWriteOf({ issueId, contextKeys, context, turns, checks }: StudioFlywheelCaseEdit, acknowledgedContextPaths: readonly string[] = []): StudioFlywheelCaseWrite {
   const values = contextKeys.flatMap((key): [string, JsonValue][] => {
     const value = studioFlywheelCaseContextValue(context[key] ?? '')
     return value === undefined ? [] : [[key, value]]
@@ -240,6 +243,33 @@ export function studioFlywheelCaseWriteOf({ issueId, contextKeys, context, turns
     context: Object.fromEntries(values),
     turns: [...earlier, turns.at(-1) ?? ''].map(message => ({ message })),
     expect: studioFlywheelCaseExpectOf(checks),
+    ...acknowledgedContextPaths.length === 0 ? {} : { acknowledgedContextPaths: [...acknowledgedContextPaths] },
+  }
+}
+
+/** What the drawer asks before it writes a case with values the logged request carried. */
+interface StudioFlywheelCaseAcknowledgment {
+  /** What the confirmation says: the fields, by issue when the drawer shows several. */
+  message: string
+  /** The places to send as confirmed, by issue. */
+  paths: ReadonlyMap<string, readonly string[]>
+}
+
+/**
+ * @param issueIds - the issues the drawer shows, in its order; an issue is called 问题 N by its place.
+ * @param cases - what a save answered.
+ * @returns the confirmation for the cases refused only because a test value equals the logged request's at the same place, or null when no case was refused for that.
+ */
+export function studioFlywheelCaseAcknowledgmentOf(issueIds: readonly string[], cases: StudioFlywheelCaseWriteAnswer['cases']): StudioFlywheelCaseAcknowledgment | null {
+  const repeated = cases.flatMap(({ issueId, refusal }) => refusal?.code === 'logged_value' ? [{ issueId, paths: refusal.paths }] : [])
+  if (repeated.length === 0) return null
+  const fieldsText = (paths: readonly string[]): string => paths.map(path => path.startsWith('context.') ? path.slice('context.'.length) : path).join('、')
+  const named = issueIds.length === 1
+    ? repeated.map(({ paths }) => fieldsText(paths)).join('、')
+    : repeated.map(({ issueId, paths }) => `问题 ${String(issueIds.indexOf(issueId) + 1)} 的 ${fieldsText(paths)}`).join('；')
+  return {
+    message: `这些字段填的是线上请求里的原值：${named}。确认它们不是真实客户的标识，再写入。`,
+    paths: new Map(repeated.map(({ issueId, paths }) => [issueId, paths])),
   }
 }
 

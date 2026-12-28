@@ -87,10 +87,10 @@ export async function scoringProcessHost(file: string): Promise<Context> {
 
 /**
  * Start the Studio API and mount the flywheel's store on its host.
- * @param options - `store`: the store's settings, a store that migrates when absent, none at all when false; `config`: the Studio API's.
+ * @param options - `store`: the store's settings, a store that migrates when absent, none at all when false; `config`: the Studio API's; `workspace`: add the `ledger` agent, which has skills and tools.
  */
-export async function studioFlywheelFixture(options: { store?: FlywheelStoreConfig | false; config?: StudioApiConfig } = {}): Promise<StudioFlywheelFixture> {
-  const studio = await studioFixture(options.config ?? {})
+export async function studioFlywheelFixture(options: { store?: FlywheelStoreConfig | false; config?: StudioApiConfig; workspace?: boolean } = {}): Promise<StudioFlywheelFixture> {
+  const studio = await studioFixture(options.config ?? {}, options.workspace === true ? { workspace: true } : {})
   mkdirSync(studio.metricsDir, { recursive: true })
   const file = join(studio.root, 'db', 'lyteboat.sqlite')
   if (options.store !== false) await mountStudioFlywheelStore(studio.ctx, file, options.store ?? { migrate: true })

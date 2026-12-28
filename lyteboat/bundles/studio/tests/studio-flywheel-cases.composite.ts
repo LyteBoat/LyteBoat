@@ -5,7 +5,8 @@
  * issue's case draft with the mobile number of an earlier question taken
  * out, writes the case, and finds its file in the agent's `evals/` directory,
  * loaded by the eval pages without an error; a case that repeats what the
- * served request carried is refused; the scoring process is asked for
+ * served request carried, or names a skill the agent does not have, is
+ * refused; the scoring process is asked for
  * the model's draft; each change is audited under the editor's account. A
  * viewer's same requests are refused. The Studio runs with the formats it
  * redacts when a deployment configures none.
@@ -212,16 +213,27 @@ describe('from a confirmed issue to an eval case on lyteboat studio (in process,
     expect(audited().at(-1)).toMatchObject({ actor: 'eve', action: 'flywheel.case.draft', agentId: 'desk', queued: 1 })
   })
 
-  it('refuses an editor\'s case that repeats the member the served request carried, or whose pattern holds a mobile number, and writes neither a file nor the value', async () => {
+  it('refuses an editor\'s case that repeats the member the served request carried, whose pattern holds a mobile number, or that names a skill the agent does not have, and writes neither a file nor the value', async () => {
     const editor = await login('eve')
     const requested = { issueId: issue.id, turns: [{ message: TARGET_QUESTION }], expect: { outcome: 'completed' } }
     const auditedBefore = audited().length
 
     const repeated = await call('POST', 'flywheel/issues/cases', editor, { agentId: 'desk', cases: [{ ...requested, context: { channel: 'web', member: SERVED_CONTEXT.member } }] })
     const pattern = await call('POST', 'flywheel/issues/cases', editor, { agentId: 'desk', cases: [{ ...requested, context: { channel: 'web', member: 'test-member' }, expect: { text: { matches: '报价|13800138000' } } }] })
+    const misnamed = await call('POST', 'flywheel/issues/cases', editor, { agentId: 'desk', cases: [{ ...requested, context: { channel: 'web', member: 'test-member' }, expect: { skill: 'quote-lookpu', tools: { called: ['lookup_quote'] } } }] })
 
-    expect(repeated).toEqual({ status: 200, body: { cases: [{ issueId: issue.id, caseId: null, file: null, error: 'context.member is the value the logged request carried; give a test value of your own' }] } })
+    expect(repeated).toEqual({
+      status: 200,
+      body: {
+        cases: [{
+          issueId: issue.id, caseId: null, file: null,
+          error: 'context.member is the value the logged request carried; give a test value of your own, or name the place in acknowledgedContextPaths once you know it identifies no real person',
+          refusal: { code: 'logged_value', paths: ['context.member'] },
+        }],
+      },
+    })
     expect(pattern.body).toMatchObject({ cases: [{ issueId: issue.id, caseId: null, file: null, error: expect.stringContaining('expect.text.matches looks like a real phone') as string }] })
+    expect(misnamed.body).toMatchObject({ cases: [{ issueId: issue.id, caseId: null, file: null, refusal: { code: 'unknown_name', field: 'expect.skill', kind: 'skill' } }] })
     expect(caseFiles()).toEqual([])
     expect(audited()).toHaveLength(auditedBefore)
     expect(JSON.stringify(audited())).not.toContain(SERVED_CONTEXT.member)

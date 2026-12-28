@@ -3,7 +3,8 @@
  * admin: starting a review of picked turns or of the lowest-scored turns a
  * filter matches, which needs a scoring process, leaves out the turns a
  * person already decided about, holds no more turns than the deployment
- * configures, and is audited; the list, one review, its
+ * configures, and is audited; the preview that lists the turns a filter's
+ * review would take, and agrees with the review then started; the list, one review, its
  * turns under each filter, and one session's latest review turns; cancelling
  * and deleting, audited; and that a viewer is refused on every one.
  */
@@ -11,8 +12,8 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { FLYWHEEL_REVIEW_MAX_TURNS } from '@lyteboat/contracts/flywheel'
-import type { StudioFlywheelReviewCreateAnswer, StudioFlywheelReviewDetail, StudioFlywheelReviewList, StudioFlywheelReviewTurnsAnswer } from '@lyteboat/contracts/studio-flywheel'
-import { DAY, judgedTurn, recordJudgedTurns, scoredCapability, studioFlywheelFixture, syncFlywheelAgent } from './studio-flywheel-fixture.ts'
+import type { StudioFlywheelReviewCreateAnswer, StudioFlywheelReviewDetail, StudioFlywheelReviewList, StudioFlywheelReviewTurnsAnswer, StudioFlywheelTurnList } from '@lyteboat/contracts/studio-flywheel'
+import { DAY, ONE_DAY, judgedTurn, recordJudgedTurns, scoredCapability, studioFlywheelFixture, syncFlywheelAgent } from './studio-flywheel-fixture.ts'
 import { judgeReviewTurns, reviewJudgedTurns, serveFlywheelAgent } from './studio-flywheel-review-fixture.ts'
 
 type Fixture = Awaited<ReturnType<typeof studioFlywheelFixture>>
@@ -154,6 +155,74 @@ describe('POST flywheel/reviews', () => {
     const { post } = await fixtureWithScoredTurns()
 
     expect(await post('flywheel/reviews', { agentId: 'nobody', turns: [{ sessionId: 's1', turn: 1 }] })).toMatchObject({ status: 404, body: { error: { code: 'not_found' } } })
+  })
+})
+
+describe('flywheel/evaluations with reviewLimit', () => {
+  /** Five scored turns of the day, turn 2 the lowest and already confirmed by a person. */
+  async function fixtureWithDecidedLowestTurn(config: { flywheelReviewMaxTurns?: number } = {}): Promise<Fixture> {
+    const fixture = await studioFlywheelFixture({ config })
+    await syncFlywheelAgent(fixture.ctx)
+    await recordJudgedTurns(fixture.ctx, [
+      judgedTurn(1, { score: 2, verdict: 'fair' }),
+      judgedTurn(2, { score: 1, verdict: 'bad' }),
+      judgedTurn(3),
+      judgedTurn(4, { score: 3, verdict: 'fair' }),
+      judgedTurn(5, { score: 1.5, verdict: 'bad' }),
+    ])
+    await serveFlywheelAgent(fixture.ctx)
+    const { ids } = await reviewJudgedTurns(fixture.ctx, [{ verdict: 'fair' }, { verdict: 'bad' }])
+    await fixture.ctx.flywheelStoreIssues.confirm({ agentId: 'alpha', issueId: ids.get(2) ?? '', state: 'confirmed', actor: 'root' }, Date.now())
+    return fixture
+  }
+
+  it('lists the turns a review of the same day and limit then takes, in its order: the lowest-scored up to the limit, without those a person decided about', async () => {
+    const { ctx, get, post } = await fixtureWithDecidedLowestTurn()
+
+    const newest = await get<StudioFlywheelTurnList>(`flywheel/evaluations?agent=alpha&${ONE_DAY}`, 'admin')
+    const preview = await get<StudioFlywheelTurnList>(`flywheel/evaluations?agent=alpha&${ONE_DAY}&reviewLimit=3`, 'admin')
+    const started = await post<StudioFlywheelReviewCreateAnswer>('flywheel/reviews', { agentId: 'alpha', filter: { day: DAY, limit: 3 } })
+
+    expect(newest.body.rows.map(row => row.turn)).toEqual([5, 4, 3, 2, 1])
+    // Turns 2, 5, and 1 are the three lowest; a person already confirmed turn 2.
+    expect(preview).toMatchObject({ status: 200, body: { total: 2, scored: 2, mean: 1.75, nextOffset: null } })
+    expect(preview.body.rows.map(row => [row.turn, row.score])).toEqual([[5, 1.5], [1, 2]])
+    expect(started).toMatchObject({ status: 200, body: { turns: preview.body.total } })
+    expect((await ctx.flywheelStoreReviews.read('alpha', started.body.reviewId))?.review.scope).toMatchObject({ requestedTurns: 3, turnLimit: 3 })
+    expect((await ctx.flywheelStoreReviews.turns({ agentId: 'alpha', reviewId: started.body.reviewId })).map(turn => turn.turn).toSorted()).toEqual(preview.body.rows.map(row => row.turn).toSorted())
+  })
+
+  it('narrows by the same filter the review is started with, and lists nothing when a person decided about every match', async () => {
+    const { ctx, get, post } = await fixtureWithDecidedLowestTurn()
+
+    const fair = await get<StudioFlywheelTurnList>(`flywheel/evaluations?agent=alpha&${ONE_DAY}&reviewLimit=5&quality=medium`, 'admin')
+    const started = await post<StudioFlywheelReviewCreateAnswer>('flywheel/reviews', { agentId: 'alpha', filter: { day: DAY, limit: 5, quality: 'medium' } })
+    const decided = await get<StudioFlywheelTurnList>(`flywheel/evaluations?agent=alpha&${ONE_DAY}&reviewLimit=1`, 'admin')
+    const refused = await post('flywheel/reviews', { agentId: 'alpha', filter: { day: DAY, limit: 1 } })
+
+    expect((await ctx.flywheelStoreReviews.turns({ agentId: 'alpha', reviewId: started.body.reviewId })).map(turn => turn.turn).toSorted()).toEqual(fair.body.rows.map(row => row.turn).toSorted())
+    expect(fair.body.total).toBe(fair.body.rows.length)
+    expect(fair.body.rows.length).toBeGreaterThan(0)
+    expect(decided.body).toEqual({ total: 0, scored: 0, mean: null, rows: [], nextOffset: null })
+    expect(refused.status).toBe(409)
+  })
+
+  it('creates nothing, and is refused for a viewer, a span of several days, no turn at all, and more turns than one review holds here', async () => {
+    const fixture = await fixtureWithDecidedLowestTurn({ flywheelReviewMaxTurns: 4 })
+    const { ctx, get } = fixture
+    const reviewsBefore = (await ctx.flywheelStoreReviews.list('alpha')).length
+
+    const viewer = await get(`flywheel/evaluations?agent=alpha&${ONE_DAY}&reviewLimit=3`)
+    const severalDays = await get(`flywheel/evaluations?agent=alpha&from=2026-03-09&to=${DAY}&reviewLimit=3`, 'admin')
+    const none = await get(`flywheel/evaluations?agent=alpha&${ONE_DAY}&reviewLimit=0`, 'admin')
+    const tooMany = await get(`flywheel/evaluations?agent=alpha&${ONE_DAY}&reviewLimit=5`, 'admin')
+    const most = await get<StudioFlywheelTurnList>(`flywheel/evaluations?agent=alpha&${ONE_DAY}&reviewLimit=4`, 'admin')
+
+    expect([viewer.status, severalDays.status, none.status, tooMany.status, most.status]).toEqual([403, 400, 400, 400, 200])
+    expect(tooMany.body).toMatchObject({ error: { code: 'invalid_request', message: expect.stringContaining('from 1 to 4 turns here') } })
+    expect(most.body.rows.map(row => row.turn)).toEqual([5, 1, 4])
+    expect((await ctx.flywheelStoreReviews.list('alpha')).length).toBe(reviewsBefore)
+    expect(existsSync(join(fixture.studio.studioDir, 'audit.jsonl'))).toBe(false)
   })
 })
 

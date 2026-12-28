@@ -9,7 +9,11 @@
  * redacting its messages and the texts its answer is checked against. What
  * is written as it stands is refused when a redaction would match it: a
  * context value or key, a pattern, and the name of a skill, a tool, or a card
- * area; so is a context value equal to the one the logged request carried. A
+ * area; so is a skill or a tool the agent does not have. A context value
+ * equal to the one the logged request carried at the same place is refused,
+ * listing the places, until the request names them as acknowledged; the
+ * write's audit line then holds the places, never a value. A refusal a person
+ * can correct in the case's fields carries its parts beside its sentence. A
  * file the eval runner does not accept is removed again, and a case that
  * fails while it is written is reported as that case's error, the others'
  * files standing. An issue gets one case: an existing file is never
@@ -26,7 +30,7 @@ import type { FlywheelCaseDraft, FlywheelIssue, FlywheelIssueStatus, FlywheelTur
 import type { StudioEvalExpect } from '@lyteboat/contracts/studio'
 import {
   studioFlywheelCaseDraftsRequestSchema, studioFlywheelCaseWriteRequestSchema,
-  type StudioFlywheelCaseDraftAnswer, type StudioFlywheelCaseDraftsAnswer, type StudioFlywheelCaseWrite, type StudioFlywheelCaseWriteAnswer,
+  type StudioFlywheelCaseDraftAnswer, type StudioFlywheelCaseDraftsAnswer, type StudioFlywheelCaseRefusal, type StudioFlywheelCaseWrite, type StudioFlywheelCaseWriteAnswer,
 } from '@lyteboat/contracts/studio-flywheel'
 import { StudioApiError, type StudioApiCall, type StudioApiRoute } from './studio-api-router.ts'
 import { studioCallerOf, studioRequestOf } from './studio-auth-routes.ts'
@@ -37,9 +41,21 @@ import { redactStudioFlywheelText, type StudioFlywheelRedactions } from './studi
 import type { StudioFlywheelServices } from './studio-flywheel-services.ts'
 import { settledAgentOf } from './studio-workspace-routes.ts'
 
-type StudioFlywheelCaseServices = Pick<StudioFlywheelServices, 'agents' | 'issues' | 'cases' | 'catalog' | 'sessions' | 'records' | 'redactions' | 'audit' | 'issueWrites' | 'workerStaleMs' | 'warn'>
+type StudioFlywheelCaseServices = Pick<StudioFlywheelServices, 'agents' | 'issues' | 'cases' | 'catalog' | 'inspector' | 'sessions' | 'records' | 'redactions' | 'audit' | 'issueWrites' | 'workerStaleMs' | 'warn'>
 
 type StudioFlywheelCaseWritten = StudioFlywheelCaseWriteAnswer['cases'][number]
+
+/** Why a case is not written: the sentence, and its parts when a person can correct the case in its fields. */
+interface StudioFlywheelCaseProblem {
+  error: string
+  refusal?: StudioFlywheelCaseRefusal
+}
+
+/** The names an expectation may hold: the agent's skills, and its tools that can reach the model. */
+interface StudioFlywheelAgentNames {
+  skill: ReadonlySet<string>
+  tool: ReadonlySet<string>
+}
 
 const CONVERTIBLE_STATUSES: readonly FlywheelIssueStatus[] = FLYWHEEL_ISSUE_ACTION_STATUSES.convert
 
@@ -108,33 +124,42 @@ function contextValuesOf(value: JsonValue, path: string): StudioFlywheelCaseLeaf
   return []
 }
 
-/** Every key of the objects nested inside a context value; a key is text a person wrote, as a value is. The path names its place among its object's keys, since the key itself may be what must not be repeated. */
-function contextNestedKeysOf(value: JsonValue, path: string): StudioFlywheelCaseLeaf[] {
+/** Every key of the objects nested inside a context value; a key is text a person wrote, as a value is. It is named by its object's path and its place among the object's keys, from 1, since the key itself may be what must not be repeated. */
+function contextNestedKeysOf(value: JsonValue, path: string): (StudioFlywheelCaseLeaf & { position: number })[] {
   if (Array.isArray(value)) return value.flatMap((entry, position) => contextNestedKeysOf(entry, `${path}[${String(position)}]`))
   if (typeof value !== 'object' || value === null) return []
   return Object.entries(value).flatMap(([key, entry], position) => [
-    { path: `key ${String(position + 1)} of ${path}`, text: key },
+    { path, text: key, position: position + 1 },
     ...contextNestedKeysOf(entry, `${path}.${key}`),
   ])
 }
 
+function listedNamesOf(names: readonly string[] | undefined, path: string): StudioFlywheelCaseLeaf[] {
+  return (names ?? []).map((text, position) => ({ path: `${path}[${String(position)}]`, text }))
+}
+
+/** The skill and the tools an expectation names, each with the kind of thing it must be a name of. */
+function expectedAgentNamesOf(expect: StudioEvalExpect): (StudioFlywheelCaseLeaf & { kind: keyof StudioFlywheelAgentNames })[] {
+  return [
+    ...typeof expect.skill === 'string' ? [{ path: 'expect.skill', text: expect.skill, kind: 'skill' as const }] : [],
+    ...[...listedNamesOf(expect.tools?.called, 'expect.tools.called'), ...listedNamesOf(expect.tools?.not_called, 'expect.tools.not_called')].map(leaf => ({ ...leaf, kind: 'tool' as const })),
+  ]
+}
+
 /** The pattern and the names of an expectation: the eval runner reads them as they stand, so a placeholder cannot take the place of any part of them. */
 function expectationNamesOf(expect: StudioEvalExpect): StudioFlywheelCaseLeaf[] {
-  const listed = (names: readonly string[] | undefined, path: string): StudioFlywheelCaseLeaf[] => (names ?? []).map((text, position) => ({ path: `${path}[${String(position)}]`, text }))
   return [
-    ...typeof expect.skill === 'string' ? [{ path: 'expect.skill', text: expect.skill }] : [],
-    ...listed(expect.tools?.called, 'expect.tools.called'),
-    ...listed(expect.tools?.not_called, 'expect.tools.not_called'),
-    ...listed(expect.cards?.areas, 'expect.cards.areas'),
+    ...expectedAgentNamesOf(expect),
+    ...listedNamesOf(expect.cards?.areas, 'expect.cards.areas'),
     ...expect.text?.matches === undefined ? [] : [{ path: 'expect.text.matches', text: expect.text.matches }],
   ]
 }
 
 /** @returns the first of the leaves a redaction would match, with the formats that match it. */
-function redactableLeafOf(leaves: readonly StudioFlywheelCaseLeaf[], redactions: StudioFlywheelRedactions): { path: string; formats: string[] } | undefined {
-  for (const { path, text } of leaves) {
-    const formats = Object.keys(redactStudioFlywheelText(text, redactions).counts)
-    if (formats.length > 0) return { path, formats }
+function redactableLeafOf<Leaf extends StudioFlywheelCaseLeaf>(leaves: readonly Leaf[], redactions: StudioFlywheelRedactions): Leaf & { formats: string[] } | undefined {
+  for (const leaf of leaves) {
+    const formats = Object.keys(redactStudioFlywheelText(leaf.text, redactions).counts)
+    if (formats.length > 0) return { ...leaf, formats }
   }
   return undefined
 }
@@ -143,33 +168,82 @@ function redactableLeafOf(leaves: readonly StudioFlywheelCaseLeaf[], redactions:
  * @param contextKeys - the keys the turn's request carried.
  * @param context - the test values a person gave.
  * @param redactions - the compiled formats.
- * @param logged - the context the turn's request carried in the session log, when the log still holds it; it is compared here and goes nowhere else.
- * @returns why the context cannot go into a case file, or undefined when it can: it must give every key the turn's request carried a value, give no other key, hold nothing a redaction would match (a placeholder is no test value), and repeat no text or number of the logged request at the same place.
+ * @returns why the context cannot go into a case file, or undefined when it can: it must give every key the turn's request carried a value, give no other key, and hold nothing a redaction would match (a placeholder is no test value).
  */
-function caseContextProblemOf(contextKeys: readonly string[], context: StudioFlywheelCaseWrite['context'], redactions: StudioFlywheelRedactions, logged: { [key: string]: JsonValue } | undefined): string | undefined {
+function caseContextProblemOf(contextKeys: readonly string[], context: StudioFlywheelCaseWrite['context'], redactions: StudioFlywheelRedactions): StudioFlywheelCaseProblem | undefined {
   const isBlank = (value: JsonValue | undefined): boolean => value === undefined || value === null || (typeof value === 'string' && value.trim() === '')
   const missing = contextKeys.filter(key => isBlank(context[key]))
-  if (missing.length > 0) return `the request context needs a test value for ${missing.join(', ')}`
+  if (missing.length > 0) return { error: `the request context needs a test value for ${missing.join(', ')}`, refusal: { code: 'context_missing', keys: missing } }
   const unknown = Object.keys(context).filter(key => !contextKeys.includes(key))
-  if (unknown.length > 0) return `the turn's request carried no context key ${unknown.join(', ')}; the case takes ${contextKeys.length === 0 ? 'no context' : `only ${contextKeys.join(', ')}`}`
-  const values = contextValuesOf(context, 'context')
-  const redactable = redactableLeafOf(values, redactions)
-  if (redactable !== undefined) return `${redactable.path} looks like a real ${redactable.formats.join(', ')}; give a test value, which is written to the case file as it is`
+  if (unknown.length > 0) {
+    return {
+      error: `the turn's request carried no context key ${unknown.join(', ')}; the case takes ${contextKeys.length === 0 ? 'no context' : `only ${contextKeys.join(', ')}`}`,
+      refusal: { code: 'context_unknown', keys: unknown },
+    }
+  }
+  const redactable = redactableLeafOf(contextValuesOf(context, 'context'), redactions)
+  if (redactable !== undefined) {
+    return {
+      error: `${redactable.path} looks like a real ${redactable.formats.join(', ')}; give a test value, which is written to the case file as it is`,
+      refusal: { code: 'redactable', field: redactable.path, formats: redactable.formats },
+    }
+  }
   const redactableKey = redactableLeafOf(Object.entries(context).flatMap(([key, value]) => contextNestedKeysOf(value, `context.${key}`)), redactions)
-  if (redactableKey !== undefined) return `${redactableKey.path} looks like a real ${redactableKey.formats.join(', ')}; a key is written to the case file as it is, so name it otherwise`
-  const loggedValues = new Map(contextValuesOf(logged ?? {}, 'context').map(({ path, text }) => [path, text]))
-  const repeated = values.find(({ path, text }) => text.trim() !== '' && loggedValues.get(path) === text)
-  if (repeated !== undefined) return `${repeated.path} is the value the logged request carried; give a test value of your own`
+  if (redactableKey !== undefined) {
+    return {
+      error: `key ${String(redactableKey.position)} of ${redactableKey.path} looks like a real ${redactableKey.formats.join(', ')}; a key is written to the case file as it is, so name it otherwise`,
+      refusal: { code: 'redactable', field: redactableKey.path, key: redactableKey.position, formats: redactableKey.formats },
+    }
+  }
   return undefined
 }
 
-/** @returns why the expectation cannot go into a case file as it stands, or undefined when it can. */
-function caseExpectationProblemOf(expect: StudioEvalExpect, redactions: StudioFlywheelRedactions): string | undefined {
+/** A context text as it is compared with the logged one: without the space around it, and in one compatibility form, so a fullwidth or padded copy is still the same value. */
+function comparableContextText(text: string): string {
+  return text.normalize('NFKC').trim()
+}
+
+/**
+ * @param context - the test values a person gave.
+ * @param logged - the context the turn's request carried in the session log, when the log still holds it; it is compared here and goes nowhere else.
+ * @returns the places where a test value is the text or number the logged request carried at the same place.
+ */
+function repeatedContextPathsOf(context: StudioFlywheelCaseWrite['context'], logged: { [key: string]: JsonValue } | undefined): string[] {
+  const loggedValues = new Map(contextValuesOf(logged ?? {}, 'context').map(({ path, text }) => [path, comparableContextText(text)]))
+  return contextValuesOf(context, 'context').filter(({ path, text }) => comparableContextText(text) !== '' && loggedValues.get(path) === comparableContextText(text)).map(leaf => leaf.path)
+}
+
+/**
+ * @param expect - what the target turn must show.
+ * @param redactions - the compiled formats.
+ * @param names - the agent's skill and tool names; read only when the expectation names one, and undefined when the agent is not mounted.
+ * @returns why the expectation cannot go into a case file as it stands, or undefined when it can.
+ */
+async function caseExpectationProblemOf(expect: StudioEvalExpect, redactions: StudioFlywheelRedactions, names: () => Promise<StudioFlywheelAgentNames | undefined>): Promise<StudioFlywheelCaseProblem | undefined> {
   const redactable = redactableLeafOf(expectationNamesOf(expect), redactions)
-  if (redactable !== undefined) return `${redactable.path} looks like a real ${redactable.formats.join(', ')}; a pattern and a name are written to the case file as they are, so write it without that value`
+  if (redactable !== undefined) {
+    return {
+      error: `${redactable.path} looks like a real ${redactable.formats.join(', ')}; a pattern and a name are written to the case file as they are, so write it without that value`,
+      refusal: { code: 'redactable', field: redactable.path, formats: redactable.formats },
+    }
+  }
   const placeholder = redactions.find(redaction => expect.text?.matches?.includes(redaction.placeholder) === true)?.placeholder
-  if (placeholder !== undefined) return `expect.text.matches holds the placeholder ${placeholder}, which stands for a redacted value and is no pattern; write the pattern without it`
-  return undefined
+  if (placeholder !== undefined) {
+    return {
+      error: `expect.text.matches holds the placeholder ${placeholder}, which stands for a redacted value and is no pattern; write the pattern without it`,
+      refusal: { code: 'placeholder_pattern', field: 'expect.text.matches', placeholder },
+    }
+  }
+  const named = expectedAgentNamesOf(expect)
+  if (named.length === 0) return undefined
+  const known = await names()
+  if (known === undefined) return { error: 'the agent is not mounted, so the skill and the tools the case names cannot be checked; get the agent to load first' }
+  const stranger = named.find(({ kind, text }) => !known[kind].has(text))
+  if (stranger === undefined) return undefined
+  return {
+    error: `${stranger.path} names no ${stranger.kind} the agent has${stranger.kind === 'tool' ? ' and its model can reach' : ''}; a name is written to the case file as it is, so check its spelling`,
+    refusal: { code: 'unknown_name', field: stranger.path, kind: stranger.kind },
+  }
 }
 
 /** Whether an expectation makes at least one check; a list without an entry checks nothing. */
@@ -197,9 +271,24 @@ function withoutAgentDir(message: string, agentDir: string): string {
   return message.split(`${agentDir}${sep}`).join('')
 }
 
+/** @returns the agent's skill names and the names of its tools that can reach the model; undefined when the agent is not mounted. */
+async function agentNamesOf({ inspector }: StudioFlywheelCaseServices, agentId: string): Promise<StudioFlywheelAgentNames | undefined> {
+  const [skills, tools] = await Promise.all([inspector.skills(agentId), inspector.tools(agentId)])
+  if (skills === undefined || tools === undefined) return undefined
+  // A tool the policy hides never reaches the model, so no turn can be expected to call it.
+  return { skill: new Set(skills.skills.map(skill => skill.name)), tool: new Set(tools.filter(tool => tool.reach !== 'hidden').map(tool => tool.name)) }
+}
+
+/** The agent a request's cases are written for: its directory, and its names, read once however many cases ask. */
+interface StudioFlywheelCaseAgent {
+  id: string
+  dir: string
+  names(): Promise<StudioFlywheelAgentNames | undefined>
+}
+
 /** Write one case's file and link it; a file the eval runner does not load, or that makes another file not load, is removed again, and so is one whose link fails. */
-async function writeFlywheelCase(services: StudioFlywheelCaseServices, agent: { id: string; dir: string }, requested: StudioFlywheelCaseWrite, actor: string): Promise<StudioFlywheelCaseWritten> {
-  const refused = (error: string): StudioFlywheelCaseWritten => ({ issueId: requested.issueId, caseId: null, file: null, error })
+async function writeFlywheelCase(services: StudioFlywheelCaseServices, agent: StudioFlywheelCaseAgent, requested: StudioFlywheelCaseWrite, actor: string): Promise<StudioFlywheelCaseWritten> {
+  const refused = (error: string, refusal?: StudioFlywheelCaseRefusal): StudioFlywheelCaseWritten => ({ issueId: requested.issueId, caseId: null, file: null, error, ...refusal === undefined ? {} : { refusal } })
   const issue = await services.issues.read(agent.id, requested.issueId)
   if (issue === undefined) return refused(`agent ${agent.id} has no issue ${requested.issueId}`)
   const unconvertible = unconvertibleReasonOf(issue)
@@ -208,11 +297,18 @@ async function writeFlywheelCase(services: StudioFlywheelCaseServices, agent: { 
   // The names of the request context the case needs: its model-written draft's, else the turn's own.
   const contextKeys = issue.caseDraft?.status === 'ready' ? issue.caseDraft.draft.contextKeys : material?.contextKeys
   if (contextKeys === undefined) return refused(logGoneMessage(issue))
-  const contextProblem = caseContextProblemOf(contextKeys, requested.context, services.redactions, await loggedContextOf(services, issue, material))
-  if (contextProblem !== undefined) return refused(contextProblem)
+  const contextProblem = caseContextProblemOf(contextKeys, requested.context, services.redactions)
+  if (contextProblem !== undefined) return refused(contextProblem.error, contextProblem.refusal)
+  const repeated = repeatedContextPathsOf(requested.context, await loggedContextOf(services, issue, material))
+  if (repeated.some(path => requested.acknowledgedContextPaths?.includes(path) !== true)) {
+    return refused(
+      `${repeated.join(', ')} ${repeated.length === 1 ? 'is the value' : 'are the values'} the logged request carried; give ${repeated.length === 1 ? 'a test value' : 'test values'} of your own, or name ${repeated.length === 1 ? 'the place' : 'these places'} in acknowledgedContextPaths once you know ${repeated.length === 1 ? 'it identifies' : 'they identify'} no real person`,
+      { code: 'logged_value', paths: repeated },
+    )
+  }
   if (!hasCaseExpectation(requested.expect)) return refused('the last turn needs at least one expectation; a case that checks nothing guards nothing')
-  const expectationProblem = caseExpectationProblemOf(requested.expect, services.redactions)
-  if (expectationProblem !== undefined) return refused(expectationProblem)
+  const expectationProblem = await caseExpectationProblemOf(requested.expect, services.redactions, agent.names)
+  if (expectationProblem !== undefined) return refused(expectationProblem.error, expectationProblem.refusal)
   const unloadedBefore = new Set(services.records.cases(agent.dir).filter(listing => listing.error !== undefined).map(listing => listing.file))
   const write = await writeStudioFlywheelCaseFile(agent.dir, issue, { context: requested.context, ...redactStudioFlywheelCaseTexts(requested, services.redactions) })
   if (!write.written) {
@@ -237,7 +333,8 @@ async function writeFlywheelCase(services: StudioFlywheelCaseServices, agent: { 
     throw error
   }
   services.issueWrites.record()
-  await services.audit.record({ actor, action: 'flywheel.case.write', agentId: agent.id, issueId: issue.id, caseId: write.caseId, file: write.file })
+  // The places a person acknowledged, by name only: what they hold is in no audit line.
+  await services.audit.record({ actor, action: 'flywheel.case.write', agentId: agent.id, issueId: issue.id, caseId: write.caseId, file: write.file, ...repeated.length === 0 ? {} : { acknowledgedContextPaths: repeated } })
   return { issueId: issue.id, caseId: write.caseId, file: write.file, error: null }
 }
 
@@ -246,11 +343,13 @@ async function writeFlywheelCases(services: StudioFlywheelCaseServices, call: St
   const { agentId, cases } = await studioRequestOf(call, studioFlywheelCaseWriteRequestSchema)
   await studioFlywheelAgentOf(services.agents, agentId)
   const { dir } = await settledAgentOf(services.catalog, agentId)
+  let names: Promise<StudioFlywheelAgentNames | undefined> | undefined
+  const agent: StudioFlywheelCaseAgent = { id: agentId, dir, names: () => names ??= agentNamesOf(services, agentId) }
   const written: StudioFlywheelCaseWritten[] = []
   // One after another: each write is checked against the files the earlier ones made.
   for (const requested of cases) {
     try {
-      written.push(await writeFlywheelCase(services, { id: agentId, dir }, requested, actor))
+      written.push(await writeFlywheelCase(services, agent, requested, actor))
     } catch (error: unknown) {
       // The cases written before it stand, so the answer still says which they are; the cause goes to the log, where a path does no harm.
       services.warn(`lyteboat studio api: writing the eval case of issue ${requested.issueId} of ${agentId} failed: ${error instanceof Error ? error.stack ?? error.message : String(error)}`)
@@ -262,7 +361,7 @@ async function writeFlywheelCases(services: StudioFlywheelCaseServices, call: St
 
 /**
  * The routes.
- * @param services - the flywheel's store services, the agent catalog, the session logs, the eval case files, the redactions, the audit log, the count of issue changes, how old a scoring process's heartbeat may be, and where a failed write is reported.
+ * @param services - the flywheel's store services, the agent catalog and inspector, the session logs, the eval case files, the redactions, the audit log, the count of issue changes, how old a scoring process's heartbeat may be, and where a failed write is reported.
  */
 export function studioFlywheelCaseRoutes(services: StudioFlywheelCaseServices): StudioApiRoute[] {
   return [

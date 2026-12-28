@@ -408,7 +408,12 @@ export type StudioFlywheelTurnRow = {
  * {@link FlywheelTurnFilter} (a flag is `1`): one page of the judged turns
  * that match, {@link STUDIO_FLYWHEEL_TURNS_PAGE} a page, the newest question
  * first. `total`, `scored`, and `mean` are over every match, not the page.
- * A viewer who sends `review` is refused as `forbidden`.
+ * A viewer who sends `review` is refused as `forbidden`. With `reviewLimit`
+ * (editor; `from` and `to` one day) the answer is instead what `POST
+ * flywheel/reviews` would take for the same day, filter, and limit, and
+ * nothing is written: the lowest-scored matches up to the limit, without the
+ * turns a person already confirmed or rejected, in the review's order, on
+ * one page, `total`, `scored`, and `mean` over these turns.
  */
 export type StudioFlywheelTurnList = {
   total: number
@@ -641,6 +646,12 @@ export type StudioFlywheelCaseWrite = {
   context: { [key: string]: JsonValue }
   turns: { message: string }[]
   expect: StudioEvalExpect
+  /**
+   * The places of the context (`context.<key>`, as a `logged_value` refusal
+   * lists them) where the test value may equal the one the logged request
+   * carried: a person looked at them and says they identify no real person.
+   */
+  acknowledgedContextPaths?: string[]
 }
 
 /** `POST flywheel/issues/cases` (editor): write each case as a new file under the agent's `evals/`. */
@@ -657,15 +668,35 @@ export const studioFlywheelCaseWriteRequestSchema: z.ZodType<StudioFlywheelCaseW
     context: z.record(z.string(), lyteboatJsonValueSchema),
     turns: z.array(z.strictObject({ message: z.string().refine(text => text.trim() !== '', 'must not be blank') })).min(1),
     expect: studioEvalExpectSchema,
+    acknowledgedContextPaths: z.array(z.string().min(1).max(1024)).max(256).exactOptional(),
   })).min(1).max(STUDIO_FLYWHEEL_CASES_LIMIT),
 })
+
+/**
+ * Why a case was not written, in the parts a page words in its own language;
+ * the `error` beside it says the same in English. A `field` is a place of the
+ * case: `context.<key>` with the path inside its value, or `expect.<check>`
+ * with the entry's index.
+ */
+export type StudioFlywheelCaseRefusal =
+  /** The context lacks a test value for `keys`, or holds `keys` the turn's request did not carry. */
+  | { code: 'context_missing' | 'context_unknown'; keys: string[] }
+  /** A redaction format matches the field, or, with `key`, the key at that place (from 1) of the object the field holds. */
+  | { code: 'redactable'; field: string; key?: number; formats: string[] }
+  /** The context repeats the logged request's value at `paths`; a request that names them in `acknowledgedContextPaths` is let through. */
+  | { code: 'logged_value'; paths: string[] }
+  /** The field names a skill or a tool the agent does not have. */
+  | { code: 'unknown_name'; field: string; kind: 'skill' | 'tool' }
+  /** The pattern holds a redaction's placeholder. */
+  | { code: 'placeholder_pattern'; field: string; placeholder: string }
 
 /**
  * What `POST flywheel/issues/cases` answers, one entry per case in the
  * request's order: the case's id and file, or why it was not written. An
  * `error` names files relative to the agent's directory, never a path of the
- * server.
+ * server. `refusal` is beside the `error` of a case a person can correct in
+ * its fields.
  */
 export type StudioFlywheelCaseWriteAnswer = {
-  cases: { issueId: string; caseId: string | null; file: string | null; error: string | null }[]
+  cases: { issueId: string; caseId: string | null; file: string | null; error: string | null; refusal?: StudioFlywheelCaseRefusal }[]
 }

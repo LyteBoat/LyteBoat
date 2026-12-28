@@ -1,7 +1,7 @@
 /**
  * What the Studio takes out of an eval case's text: each default format in
  * each way people write it, the order they are tried in, the runs they leave
- * alone, a format a deployment adds, the formats refused when they are
+ * alone (short numbers in a row among them), a format a deployment adds, the formats refused when they are
  * compiled, and the default formats a configured list leaves out.
  */
 import { describe, expect, test } from 'vitest'
@@ -52,6 +52,29 @@ describe('redactStudioFlywheelText', () => {
     expect(redact('card 3782 822463 10005')).toEqual({ text: 'card {{ACCOUNT_NO}}', counts: { account_no: 1 } })
   })
 
+  test.each([
+    ['three years in a row', '2021 2022 2023'],
+    ['three years joined by hyphens', '2021-2022-2023'],
+    ['three amounts in a row', '销量 5000 6000 7000 件'],
+    ['two six-digit amounts', '预算 100000 200000 元'],
+    ['three zero-padded codes', '编号 0001 0002 0003'],
+    ['a compact date and a time', '20241228 103000'],
+    ['a dated order reference', '订单 20241228-000123'],
+  ])('leaves alone %s, grouped digits that add up to fewer than fifteen', (_run, text) => {
+    expect(redact(text)).toEqual({ text, counts: {} })
+  })
+
+  test('still takes a card number written in groups of four, and with it four four-digit numbers in a row', () => {
+    expect(redact('card 6222 0212 3456 7890')).toEqual({ text: 'card {{ACCOUNT_NO}}', counts: { account_no: 1 } })
+    expect(redact('2021 2022 2023 2024 这四年')).toEqual({ text: '{{ACCOUNT_NO}} 这四年', counts: { account_no: 1 } })
+  })
+
+  test('still takes an unbroken run of twelve or more digits, alone or as the head of a grouped number', () => {
+    expect(redact('stamp 1735344000000')).toEqual({ text: 'stamp {{ACCOUNT_NO}}', counts: { account_no: 1 } })
+    expect(redact('card 622202123456 7890')).toEqual({ text: 'card {{ACCOUNT_NO}}', counts: { account_no: 1 } })
+    expect(redact('run 1234567890123 45')).toEqual({ text: 'run {{ACCOUNT_NO}} 45', counts: { account_no: 1 } })
+  })
+
   test('takes an address written with a fullwidth at sign', () => {
     expect(redact('write to pat.lee＠mail.example.org please')).toEqual({ text: 'write to {{EMAIL}} please', counts: { email: 1 } })
   })
@@ -95,6 +118,8 @@ describe('the default formats', () => {
     ['a megabyte of digits', '1'.repeat(1_000_000)],
     ['a megabyte of grouped digits', '1234 '.repeat(200_000)],
     ['a megabyte of eleven-digit groups', `${'1'.repeat(11)} `.repeat(83_333)],
+    ['a megabyte of grouped runs one digit short of an account', '1234 1234 123456x'.repeat(61_680)],
+    ['a megabyte of four-digit groups a letter ends', `${'1234 '.repeat(200_000)}x`],
     ['a megabyte of almost-mobile numbers', '138-0013-800 '.repeat(76_923)],
     ['a megabyte of at signs', 'a@'.repeat(500_000)],
     ['a megabyte of dotted names after an at sign', `a@${'a.'.repeat(500_000)}`],
