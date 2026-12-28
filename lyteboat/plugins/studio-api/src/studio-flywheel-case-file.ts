@@ -7,9 +7,13 @@
  * @module @lyteboat/studio-api/studio-flywheel-case-file
  */
 
+import { lstat, mkdir, rm, writeFile } from 'node:fs/promises'
+import { basename, join } from 'node:path'
+import { dump } from 'js-yaml'
 import type { JsonValue } from '@lyteboat/contracts'
 import type { FlywheelIssue } from '@lyteboat/contracts/flywheel'
 import type { StudioEvalExpect } from '@lyteboat/contracts/studio'
+import { editableStudioSkillFile } from './studio-skill-hotfix.ts'
 
 /** One case as it is written: its context values, its messages, and what the last of them must show. */
 interface StudioFlywheelCaseContent {
@@ -43,6 +47,29 @@ export function studioFlywheelCaseFileOf(caseId: string): string {
   return `evals/${caseId}.yml`
 }
 
+function isPresent(path: string): Promise<boolean> {
+  // Not followed: a link stands at its path whether or not it leads anywhere.
+  return lstat(path).then(() => true, () => false)
+}
+
+/** The real `evals/` of an agent's directory, made when missing; undefined when it leads out of the agent's directory, or nowhere. */
+async function caseDirectoryOf(agentDir: string): Promise<string | undefined> {
+  const evalsDir = join(agentDir, 'evals')
+  if (!await isPresent(evalsDir)) await mkdir(evalsDir, { recursive: true })
+  return editableStudioSkillFile(evalsDir, agentDir)
+}
+
+function caseFileTextOf(caseId: string, issue: FlywheelIssue, content: StudioFlywheelCaseContent): string {
+  const lastTurn = content.turns.length - 1
+  const evalCase = {
+    id: caseId,
+    source: { session_id: issue.sessionId, turn: issue.turn },
+    ...Object.keys(content.context).length === 0 ? {} : { context: content.context },
+    turns: content.turns.map(({ message }, position) => position === lastTurn ? { message, expect: content.expect } : { message }),
+  }
+  return dump({ cases: [evalCase] }, { lineWidth: -1, noRefs: true })
+}
+
 /**
  * Write an issue's case file, creating `evals/` when it is missing.
  * @param agentDir - the agent's directory.
@@ -50,9 +77,20 @@ export function studioFlywheelCaseFileOf(caseId: string): string {
  * @param content - the case, already redacted.
  * @returns the file written, or why none was: an existing file is left untouched.
  */
-export function writeStudioFlywheelCaseFile(agentDir: string, issue: FlywheelIssue, content: StudioFlywheelCaseContent): Promise<StudioFlywheelCaseFileWrite> {
-  void [agentDir, issue, content]
-  throw new Error('not implemented')
+export async function writeStudioFlywheelCaseFile(agentDir: string, issue: FlywheelIssue, content: StudioFlywheelCaseContent): Promise<StudioFlywheelCaseFileWrite> {
+  const caseId = studioFlywheelCaseIdOf(issue)
+  const file = studioFlywheelCaseFileOf(caseId)
+  const evalsDir = await caseDirectoryOf(agentDir)
+  if (evalsDir === undefined) return { written: false, reason: 'outside_agent', message: `evals/ of the agent leads out of the agent's directory, so ${file} is not written` }
+  const path = join(evalsDir, basename(file))
+  try {
+    // `wx` creates the file or fails: a case is written once and never replaced, a link at its path included.
+    await writeFile(path, caseFileTextOf(caseId, issue, content), { flag: 'wx' })
+  } catch (error: unknown) {
+    if (await isPresent(path)) return { written: false, reason: 'conflict', message: `${file} exists already; a case file is never replaced` }
+    throw error
+  }
+  return { written: true, caseId, file }
 }
 
 /**
@@ -60,7 +98,6 @@ export function writeStudioFlywheelCaseFile(agentDir: string, issue: FlywheelIss
  * @param agentDir - the agent's directory.
  * @param file - the file, relative to the agent's directory, as the write answered it.
  */
-export function removeStudioFlywheelCaseFile(agentDir: string, file: string): Promise<void> {
-  void [agentDir, file]
-  throw new Error('not implemented')
+export async function removeStudioFlywheelCaseFile(agentDir: string, file: string): Promise<void> {
+  await rm(join(agentDir, file), { force: true })
 }

@@ -19,6 +19,7 @@ import { endFlywheelJobAttempt, flywheelJobOf, flywheelJobRow, markFlywheelJobTa
 import { settleFlywheelReview } from './review-rows.ts'
 import { sharedFlywheelDatabase } from './shared-flywheel-database.ts'
 import { flywheelRateTierFactor, flywheelSettledTokens, liveFlywheelReservations } from './token-budget.ts'
+import { flywheelEvaluationId } from './turn-evaluation-rows.ts'
 
 /** What a process asks when it takes a job. */
 export interface FlywheelJobClaimRequest {
@@ -64,11 +65,17 @@ export interface FlywheelJobQuery {
   kinds?: FlywheelJobKind[]
   statuses?: FlywheelJobStatus[]
   errorCode?: string
-  /** Only the jobs queued at or after this time (epoch ms). */
+  /** Only the jobs queued at or after this time (epoch ms), and before `createdBefore`. */
   createdSince?: number
+  createdBefore?: number
   limit: number
   offset?: number
+  /** Read, for each job of a turn, the head of the turn's question where the turn has an evaluation whose long text is kept. */
+  withQuestions?: true
 }
+
+/** A listed job; `question` is the head of its turn's question, read only when the query asks for questions. */
+type FlywheelListedJob = FlywheelJob & { question?: string }
 
 /** The `flywheelStoreJobs` service. */
 export interface FlywheelStoreJobs {
@@ -132,7 +139,7 @@ export interface FlywheelStoreJobs {
    * @param query - which jobs.
    * @returns one page and the count of all that match.
    */
-  list(query: FlywheelJobQuery): Promise<{ jobs: FlywheelJob[]; total: number }>
+  list(query: FlywheelJobQuery): Promise<{ jobs: FlywheelListedJob[]; total: number }>
   /**
    * @param agentId - one agent's jobs; absent: every agent's.
    * @param created - only the jobs queued from `since` up to, not including, `until` (epoch ms); absent: whenever.
@@ -283,18 +290,34 @@ export default class FlywheelStoreJobsService extends Service implements Flywhee
     return abandoned
   }
 
-  async list(query: FlywheelJobQuery): Promise<{ jobs: FlywheelJob[]; total: number }> {
+  async list(query: FlywheelJobQuery): Promise<{ jobs: FlywheelListedJob[]; total: number }> {
     // No dialect agrees on an empty `in ()`; no kind or status matches none.
     if (query.kinds?.length === 0 || query.statuses?.length === 0) return { jobs: [], total: 0 }
-    let matching = this.database.handle().selectFrom('flywheel_jobs')
+    const db = this.database.handle()
+    let matching = db.selectFrom('flywheel_jobs')
     if (query.agentId !== undefined) matching = matching.where('agent_id', '=', query.agentId)
     if (query.kinds !== undefined) matching = matching.where('kind', 'in', query.kinds)
     if (query.statuses !== undefined) matching = matching.where('status', 'in', query.statuses)
     if (query.errorCode !== undefined) matching = matching.where('error_code', '=', query.errorCode)
     if (query.createdSince !== undefined) matching = matching.where('created_at', '>=', query.createdSince)
+    if (query.createdBefore !== undefined) matching = matching.where('created_at', '<', query.createdBefore)
     const { total } = await matching.select(({ fn }) => fn.countAll<number>().as('total')).executeTakeFirstOrThrow()
     const rows = await matching.selectAll().orderBy('created_at', 'desc').orderBy('id', 'desc').limit(query.limit).offset(query.offset ?? 0).execute()
-    return { jobs: rows.map(flywheelJobOf), total: Number(total) }
+    const jobs = rows.map(flywheelJobOf)
+    if (query.withQuestions !== true) return { jobs, total: Number(total) }
+    const evaluationIds = jobs.map(({ target }) => (target.kind === 'report' ? undefined : flywheelEvaluationId(target)))
+    const askedOf = evaluationIds.filter(id => id !== undefined)
+    const questions = new Map<string, string>()
+    // No dialect agrees on an empty `in ()`.
+    if (askedOf.length > 0) {
+      const kept = await db.selectFrom('flywheel_turn_evidence').select(['evaluation_id', 'question_excerpt']).where('evaluation_id', 'in', askedOf).execute()
+      for (const row of kept) questions.set(row.evaluation_id, row.question_excerpt)
+    }
+    const listed = jobs.map((job, position): FlywheelListedJob => {
+      const question = questions.get(evaluationIds[position] ?? '')
+      return question === undefined ? job : { ...job, question }
+    })
+    return { jobs: listed, total: Number(total) }
   }
 
   async counts(agentId?: string, created?: { since: number; until: number }): Promise<Record<FlywheelJobKind, Record<FlywheelJobStatus, number>>> {

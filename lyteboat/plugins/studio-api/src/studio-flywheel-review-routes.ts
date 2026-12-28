@@ -13,50 +13,132 @@
  * @module @lyteboat/studio-api/studio-flywheel-review-routes
  */
 
+import { z } from 'zod'
+import { FLYWHEEL_CONFIRM_STATES, FLYWHEEL_FAILURE_CATEGORIES, FLYWHEEL_VERDICTS } from '@lyteboat/contracts/flywheel'
+import type { FlywheelReviewKind, FlywheelReviewScope } from '@lyteboat/contracts/flywheel'
 import {
-  studioFlywheelAgentRequestSchema, studioFlywheelReviewCreateRequestSchema,
-  type StudioFlywheelReviewCreateAnswer, type StudioFlywheelReviewDetail, type StudioFlywheelReviewList, type StudioFlywheelReviewTurnsAnswer,
+  STUDIO_FLYWHEEL_ISSUES_LIMIT, studioFlywheelAgentRequestSchema, studioFlywheelReviewCreateRequestSchema,
+  type StudioFlywheelReviewCreateAnswer, type StudioFlywheelReviewCreateRequest, type StudioFlywheelReviewDetail, type StudioFlywheelReviewList, type StudioFlywheelReviewTurnsAnswer,
 } from '@lyteboat/contracts/studio-flywheel'
-import type { StudioApiCall, StudioApiRoute } from './studio-api-router.ts'
+import type { FlywheelReviewTurnSeed } from '@lyteboat/flywheel-store/reviews'
+import { StudioApiError, type StudioApiCall, type StudioApiRoute } from './studio-api-router.ts'
+import { studioCallerOf, studioRequestOf } from './studio-auth-routes.ts'
 import { studioFlywheelIssueOf } from './studio-flywheel-issue-answer.ts'
-import { assertStudioFlywheelAgentScorable } from './studio-flywheel-query.ts'
+import { assertStudioFlywheelAgentScorable, studioFlywheelAgentIdOf, studioFlywheelAgentOf, studioFlywheelDay } from './studio-flywheel-query.ts'
+import { studioFlywheelFilteredTurnSeeds, studioFlywheelPickedTurnSeeds, undecidedStudioFlywheelTurnSeeds } from './studio-flywheel-review-targets.ts'
 import type { StudioFlywheelServices } from './studio-flywheel-services.ts'
 
 type StudioFlywheelReviewServices = Pick<StudioFlywheelServices, 'store' | 'agents' | 'reviews' | 'issues' | 'audit' | 'workerStaleMs'>
 
-function flywheelReviewList(services: StudioFlywheelReviewServices, call: StudioApiCall): Promise<StudioFlywheelReviewList> {
-  void [services, call]
-  throw new Error('not implemented')
+/** A query parameter that names one of a closed set; undefined when absent. */
+function choiceOf<const Choices extends readonly [string, ...string[]]>(query: URLSearchParams, name: string, choices: Choices): Choices[number] | undefined {
+  const text = query.get(name)
+  if (text === null || text === '') return undefined
+  const parsed = z.enum(choices).safeParse(text)
+  if (!parsed.success) throw new StudioApiError('invalid_request', `${name} must be one of ${choices.join(', ')}`)
+  return parsed.data
 }
 
-function flywheelReviewDetail(services: StudioFlywheelReviewServices, call: StudioApiCall): Promise<StudioFlywheelReviewDetail> {
-  void [services, call]
-  throw new Error('not implemented')
+async function flywheelReviewList({ agents, reviews }: StudioFlywheelReviewServices, call: StudioApiCall): Promise<StudioFlywheelReviewList> {
+  const { agentId } = await studioFlywheelAgentOf(agents, studioFlywheelAgentIdOf(call.query))
+  return { reviews: await reviews.list(agentId) }
 }
 
-function createFlywheelReview(services: StudioFlywheelReviewServices, call: StudioApiCall): Promise<StudioFlywheelReviewCreateAnswer> {
-  void [services, call, studioFlywheelReviewCreateRequestSchema, assertStudioFlywheelAgentScorable]
-  throw new Error('not implemented')
+async function flywheelReviewDetail({ agents, reviews }: StudioFlywheelReviewServices, call: StudioApiCall): Promise<StudioFlywheelReviewDetail> {
+  const { agentId } = await studioFlywheelAgentOf(agents, studioFlywheelAgentIdOf(call.query))
+  const reviewId = call.params['id'] ?? ''
+  const reading = await reviews.read(agentId, reviewId)
+  if (reading === undefined) throw new StudioApiError('not_found', `agent ${agentId} has no deep review ${reviewId}`)
+  return reading
 }
 
-function cancelFlywheelReview(services: StudioFlywheelReviewServices, call: StudioApiCall): Promise<{ cancelled: true }> {
-  void [services, call, studioFlywheelAgentRequestSchema]
-  throw new Error('not implemented')
+/** The turns a request asks to review, with what the review records of how they were chosen. */
+async function requestedReviewTurns(services: StudioFlywheelReviewServices, request: StudioFlywheelReviewCreateRequest): Promise<{ kind: FlywheelReviewKind; seeds: FlywheelReviewTurnSeed[]; scope: Pick<FlywheelReviewScope, 'turnLimit' | 'day' | 'filter'> }> {
+  const { agentId } = request
+  if (request.filter === undefined) {
+    const seeds = await studioFlywheelPickedTurnSeeds(services, agentId, request.turns ?? [])
+    return { kind: 'selected', seeds, scope: { turnLimit: seeds.length } }
+  }
+  const { day, limit, ...filter } = request.filter
+  studioFlywheelDay(day, 'filter.day')
+  return { kind: 'filtered', seeds: await studioFlywheelFilteredTurnSeeds(services, agentId, day, filter, limit), scope: { turnLimit: limit, day, filter } }
 }
 
-function removeFlywheelReview(services: StudioFlywheelReviewServices, call: StudioApiCall): Promise<{ removed: true }> {
-  void [services, call]
-  throw new Error('not implemented')
+async function createFlywheelReview(services: StudioFlywheelReviewServices, call: StudioApiCall): Promise<StudioFlywheelReviewCreateAnswer> {
+  const { agents, reviews, audit, workerStaleMs } = services
+  const actor = studioCallerOf(call).userId
+  const request = await studioRequestOf(call, studioFlywheelReviewCreateRequestSchema)
+  const { agentId } = request
+  const now = Date.now()
+  assertStudioFlywheelAgentScorable(await studioFlywheelAgentOf(agents, agentId, now), now, workerStaleMs)
+  const { kind, seeds: requested, scope } = await requestedReviewTurns(services, request)
+  const seeds = await undecidedStudioFlywheelTurnSeeds(services, agentId, requested)
+  if (seeds.length === 0) {
+    throw new StudioApiError('conflict', requested.length === 0 ? `no judged turn of agent ${agentId} matches, so there is nothing to review` : 'a person already confirmed or rejected every one of these turns, so there is nothing left to review')
+  }
+  // `provider/model`: the provider has no slash, the model may.
+  const [provider = '', ...model] = request.judgeModel?.split('/') ?? []
+  const { review, turns } = await reviews.create({
+    agentId,
+    kind,
+    name: request.name ?? `深度评审 · ${String(seeds.length)} 轮`,
+    scope: { requestedTurns: requested.length, ...scope, ...request.judgeModel === undefined ? {} : { judgeModel: { provider, model: model.join('/') } } },
+    createdBy: actor,
+    turns: seeds,
+  }, now)
+  await audit.record({ actor, action: 'flywheel.review.create', agentId, reviewId: review.id, kind, turns: turns.length })
+  return { reviewId: review.id, turns: turns.length }
 }
 
-function flywheelReviewTurns(services: StudioFlywheelReviewServices, call: StudioApiCall): Promise<StudioFlywheelReviewTurnsAnswer> {
-  void [services, call, studioFlywheelIssueOf]
-  throw new Error('not implemented')
+async function cancelFlywheelReview({ agents, reviews, audit }: StudioFlywheelReviewServices, call: StudioApiCall): Promise<{ cancelled: true }> {
+  const actor = studioCallerOf(call).userId
+  const request = await studioRequestOf(call, studioFlywheelAgentRequestSchema)
+  const reviewId = call.params['id'] ?? ''
+  const { agentId } = await studioFlywheelAgentOf(agents, request.agentId)
+  const outcome = await reviews.cancel(agentId, reviewId, Date.now())
+  if (outcome === 'not_found') throw new StudioApiError('not_found', `agent ${agentId} has no deep review ${reviewId}`)
+  if (outcome === 'not_running') throw new StudioApiError('conflict', `deep review ${reviewId} has already ended`)
+  await audit.record({ actor, action: 'flywheel.review.cancel', agentId, reviewId })
+  return { cancelled: true }
 }
 
-function flywheelSessionReviewTurns(services: StudioFlywheelReviewServices, call: StudioApiCall): Promise<StudioFlywheelReviewTurnsAnswer> {
-  void [services, call]
-  throw new Error('not implemented')
+async function removeFlywheelReview({ agents, reviews, audit }: StudioFlywheelReviewServices, call: StudioApiCall): Promise<{ removed: true }> {
+  const actor = studioCallerOf(call).userId
+  const reviewId = call.params['id'] ?? ''
+  const { agentId } = await studioFlywheelAgentOf(agents, studioFlywheelAgentIdOf(call.query))
+  const outcome = await reviews.remove(agentId, reviewId)
+  if (outcome === 'not_found') throw new StudioApiError('not_found', `agent ${agentId} has no deep review ${reviewId}`)
+  if (outcome === 'running') throw new StudioApiError('conflict', `deep review ${reviewId} is still running; cancel it before deleting it`)
+  await audit.record({ actor, action: 'flywheel.review.delete', agentId, reviewId })
+  return { removed: true }
+}
+
+async function flywheelReviewTurns({ agents, reviews }: StudioFlywheelReviewServices, call: StudioApiCall): Promise<StudioFlywheelReviewTurnsAnswer> {
+  const { query } = call
+  const verdict = choiceOf(query, 'verdict', FLYWHEEL_VERDICTS)
+  const category = choiceOf(query, 'category', FLYWHEEL_FAILURE_CATEGORIES)
+  const confirmState = choiceOf(query, 'confirm', FLYWHEEL_CONFIRM_STATES)
+  const skill = query.get('skill') ?? ''
+  const { agentId } = await studioFlywheelAgentOf(agents, studioFlywheelAgentIdOf(query))
+  const reviewId = call.params['id'] ?? ''
+  const reading = await reviews.read(agentId, reviewId)
+  if (reading === undefined) throw new StudioApiError('not_found', `agent ${agentId} has no deep review ${reviewId}`)
+  const turns = await reviews.turns({
+    agentId,
+    reviewId,
+    ...verdict === undefined ? {} : { verdicts: [verdict] },
+    ...category === undefined ? {} : { category },
+    ...skill === '' ? {} : { skill },
+    ...confirmState === undefined ? {} : { confirmState },
+  })
+  return { turns: turns.map(turn => studioFlywheelIssueOf(turn, reading.review.name)) }
+}
+
+async function flywheelSessionReviewTurns({ agents, reviews, issues }: StudioFlywheelReviewServices, call: StudioApiCall): Promise<StudioFlywheelReviewTurnsAnswer> {
+  const { agentId } = await studioFlywheelAgentOf(agents, call.params['id'] ?? '')
+  const latest = await issues.list({ agentId, sessionId: call.params['sid'] ?? '', latestPerTurn: true, limit: STUDIO_FLYWHEEL_ISSUES_LIMIT })
+  const names = new Map((await reviews.list(agentId)).map(review => [review.id, review.name]))
+  return { turns: latest.issues.map(issue => studioFlywheelIssueOf(issue, names.get(issue.reviewId) ?? null)) }
 }
 
 /**

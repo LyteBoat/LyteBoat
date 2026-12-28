@@ -280,12 +280,22 @@ describe('the river\'s layout with scores', () => {
     expect(insightBand).toEqual({ key: 'good', tone: 'flow', from: { x: 888, ...good }, to: { x: 1130, y: insight.y, height: 80 } })
   })
 
+  test('puts 飞轮 between 业务洞察 and the evals, with the low turns flowing into the middle of it', () => {
+    const { insight, flywheel, flywheelBand, low } = layout.scores ?? { insight: { y: 0, height: 0 }, flywheel: { y: 0, height: 0 }, flywheelBand: null, low: { y: 0, height: 0 } }
+
+    expect(flywheel.y).toBeGreaterThanOrEqual(insight.y + insight.height + 34)
+    expect(layout.output.y).toBe(flywheel.y + flywheel.height + 42)
+    expect(flywheelBand).toEqual({ key: 'low', tone: 'low', from: { x: 888, ...low }, to: { x: 1130, y: flywheel.y + (flywheel.height - low.height) / 2, height: low.height } })
+    expect(low.height).toBeLessThanOrEqual(flywheel.height)
+  })
+
   test('centers the one band when nothing is scored, and sends nothing to 业务洞察', () => {
     const unscoredLayout = studioRiverLayout(scoredModelOf([fleetAgent('desk', { refund: 10 })], summaryOf()), 1440)
     const { unscored, insightBand, bands } = unscoredLayout.scores ?? { unscored: { y: 0, height: 0 }, insightBand: undefined, bands: [] }
 
     expect(unscored.y + unscored.height / 2).toBeCloseTo(52 + (unscoredLayout.height - 20 - 52) / 2)
     expect(insightBand).toBeNull()
+    expect(unscoredLayout.scores?.flywheelBand).toBeNull()
     expect(bands.map(band => band.tone)).toEqual(['unscored'])
   })
 

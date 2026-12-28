@@ -9,6 +9,7 @@
 
 import { randomBytes } from 'node:crypto'
 import { Context, Service } from '@deepseek-ai/cordis'
+import type { ExpressionBuilder } from 'kysely'
 import { z } from 'zod'
 import { FLYWHEEL_FAILURE_CATEGORIES, FLYWHEEL_REVIEW_MAX_TURNS } from '@lyteboat/contracts/flywheel'
 import type {
@@ -24,10 +25,10 @@ import type {
 } from '@lyteboat/contracts/flywheel'
 import { assertFlywheelTextFits } from './flywheel-column-lengths.ts'
 import type { FlywheelDatabase } from './flywheel-database.ts'
-import type { FlywheelIssuesTable, FlywheelReviewsTable } from './flywheel-tables.ts'
+import type { FlywheelIssuesTable, FlywheelReviewsTable, FlywheelTables } from './flywheel-tables.ts'
 import { flywheelIssueId, flywheelIssueOf, judgedFlywheelIssueColumns, pendingFlywheelIssueRow, type FlywheelReviewTurnSeed } from './issue-rows.ts'
 import { chargeFlywheelJobAttempt, endFlywheelJobAttempt, flywheelJobRow, isFlywheelJobClaimCurrent } from './job-rows.ts'
-import { countFlywheelReviewTurns, flywheelReviewOf, settleFlywheelReview } from './review-rows.ts'
+import { countFlywheelReviewTurns, endFlywheelReviewWithoutWaitingTurns, flywheelReviewOf, settleFlywheelReview } from './review-rows.ts'
 import { sharedFlywheelDatabase } from './shared-flywheel-database.ts'
 
 export type { FlywheelReviewTurnSeed }
@@ -63,7 +64,7 @@ export interface FlywheelReviewReading {
   skills: string[]
 }
 
-/** Which turns of a review a listing covers, in the order they were asked. */
+/** Which turns of a review a listing covers, the worst verdict first. */
 export interface FlywheelReviewTurnQuery {
   agentId: string
   reviewId: string
@@ -71,6 +72,7 @@ export interface FlywheelReviewTurnQuery {
   /** A person's correction counts before the review's own category. */
   category?: FlywheelFailureCategory
   skill?: string
+  /** Only turns whose verdict asks for a person's decision (any but `good`) and whose decision stands so. */
   confirmState?: FlywheelConfirmState
 }
 
@@ -129,7 +131,7 @@ export interface FlywheelStoreReviews {
   read(agentId: string, reviewId: string): Promise<FlywheelReviewReading | undefined>
   /**
    * @param query - which turns of which review.
-   * @returns the turns; none when the agent has no such review.
+   * @returns the turns, by verdict (`bad`, `fair`, `uncertain`, `good`, then the turns without one), within a verdict the turns without a score first and then the lowest score first; none when the agent has no such review.
    */
   turns(query: FlywheelReviewTurnQuery): Promise<FlywheelIssue[]>
 }
@@ -141,6 +143,14 @@ declare module '@deepseek-ai/cordis' {
 }
 
 const categorySchema = z.enum(FLYWHEEL_FAILURE_CATEGORIES)
+
+/** The verdicts a person decides about: every one but `good`. */
+const VERDICTS_TO_DECIDE: readonly FlywheelVerdict[] = ['bad', 'fair', 'uncertain']
+
+/** A turn's place by verdict in a review's listing; a turn without a verdict comes last. */
+function verdictRank({ eb }: ExpressionBuilder<FlywheelTables, 'flywheel_issues'>) {
+  return eb.case().when('verdict', '=', 'bad').then(0).when('verdict', '=', 'fair').then(1).when('verdict', '=', 'uncertain').then(2).when('verdict', '=', 'good').then(3).else(4).end()
+}
 
 function assertReviewCreatable(creation: FlywheelReviewCreation): void {
   const { turns, scope } = creation
@@ -218,18 +228,42 @@ export default class FlywheelStoreReviewsService extends Service implements Flyw
   }
 
   cancel(agentId: string, reviewId: string, now: number): Promise<'cancelled' | 'not_running' | 'not_found'> {
-    void [agentId, reviewId, now]
-    throw new Error('not implemented')
+    const db = this.database.handle()
+    return db.transaction().execute(async (trx) => {
+      const review = await trx.selectFrom('flywheel_reviews').select('status').where('id', '=', reviewId).where('agent_id', '=', agentId).executeTakeFirst()
+      if (review === undefined) return 'not_found'
+      if (review.status !== 'running') return 'not_running'
+      // Not through `endFlywheelJobAttempt`: a job that ends there marks its turn an error turn, and a turn a person stopped is a skipped one.
+      await trx.updateTable('flywheel_jobs')
+        .set(({ eb }) => ({ status: 'cancelled', fence: eb('fence', '+', 1), lease_until: null, reserved_tokens: 0, ended_at: now, updated_at: now }))
+        .where('kind', '=', 'review').where('review_id', '=', reviewId).where('agent_id', '=', agentId).where('status', 'in', ['queued', 'running'])
+        .execute()
+      await trx.updateTable('flywheel_issues').set({ judge_status: 'skipped', updated_at: now })
+        .where('review_id', '=', reviewId).where('agent_id', '=', agentId).where('judge_status', '=', 'pending')
+        .execute()
+      // In this transaction: ended after it, a job finishing in between would end the review as completed.
+      await endFlywheelReviewWithoutWaitingTurns(trx, reviewId, now, 'cancelled')
+      return 'cancelled'
+    })
   }
 
   remove(agentId: string, reviewId: string): Promise<'removed' | 'running' | 'not_found'> {
-    void [agentId, reviewId]
-    throw new Error('not implemented')
+    return this.database.handle().transaction().execute(async (trx) => {
+      const review = await trx.selectFrom('flywheel_reviews').select('status').where('id', '=', reviewId).where('agent_id', '=', agentId).executeTakeFirst()
+      if (review === undefined) return 'not_found'
+      if (review.status === 'running') return 'running'
+      await trx.deleteFrom('flywheel_issues').where('review_id', '=', reviewId).where('agent_id', '=', agentId).where('status', 'in', ['open', 'dismissed']).execute()
+      await trx.deleteFrom('flywheel_reviews').where('id', '=', reviewId).where('agent_id', '=', agentId).execute()
+      return 'removed'
+    })
   }
 
-  list(agentId: string): Promise<FlywheelReview[]> {
-    void agentId
-    throw new Error('not implemented')
+  async list(agentId: string): Promise<FlywheelReview[]> {
+    const db = this.database.handle()
+    const rows = await db.selectFrom('flywheel_reviews').selectAll().where('agent_id', '=', agentId).orderBy('created_at', 'desc').orderBy('id', 'desc').execute()
+    // A review that ended holds its summary; only the others are counted, all in one statement.
+    const counted = await countFlywheelReviewTurns(db, rows.filter(row => row.summary === null).map(row => row.id))
+    return rows.map(row => flywheelReviewOf(row, counted.get(row.id)))
   }
 
   async read(agentId: string, reviewId: string): Promise<FlywheelReviewReading | undefined> {
@@ -252,8 +286,20 @@ export default class FlywheelStoreReviewsService extends Service implements Flyw
     return { review: flywheelReviewOf(row, counted.get(reviewId)), categories, skills: [...skills].sort() }
   }
 
-  turns(query: FlywheelReviewTurnQuery): Promise<FlywheelIssue[]> {
-    void query
-    throw new Error('not implemented')
+  async turns(query: FlywheelReviewTurnQuery): Promise<FlywheelIssue[]> {
+    const { verdicts, category, skill, confirmState } = query
+    // No dialect agrees on an empty `in ()`; no verdict matches none.
+    if (verdicts?.length === 0) return []
+    let matching = this.database.handle().selectFrom('flywheel_issues').selectAll().where('review_id', '=', query.reviewId).where('agent_id', '=', query.agentId)
+    if (verdicts !== undefined) matching = matching.where('verdict', 'in', verdicts)
+    if (category !== undefined) matching = matching.where(({ eb, fn }) => eb(fn.coalesce('category_override', 'failure_category'), '=', category))
+    if (skill !== undefined) matching = matching.where('skill', '=', skill)
+    if (confirmState !== undefined) matching = matching.where('confirm_state', '=', confirmState).where('verdict', 'in', VERDICTS_TO_DECIDE)
+    const rows = await matching
+      .orderBy(verdictRank)
+      .orderBy(({ eb }) => eb.case().when('score', 'is', null).then(0).else(1).end())
+      .orderBy('score').orderBy('asked_at').orderBy('id')
+      .execute()
+    return rows.map(flywheelIssueOf)
   }
 }

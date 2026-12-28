@@ -56,9 +56,19 @@ export function compileStudioFlywheelRedactions(rules: readonly StudioFlywheelRe
 /**
  * @param text - a text.
  * @param redactions - the compiled formats.
- * @returns the text with every match of every format replaced by its placeholder, and how many matches each format had, by name; a text that already holds placeholders comes back unchanged.
+ * @returns the text with every match of every format replaced by its placeholder, and how many matches each format that matched had, by name; a text that already holds placeholders comes back unchanged.
  */
 export function redactStudioFlywheelText(text: string, redactions: StudioFlywheelRedactions): { text: string; counts: Record<string, number> } {
-  void [text, redactions]
-  throw new Error('not implemented')
+  const counts: Record<string, number> = {}
+  let redacted = text
+  for (const { name, pattern, placeholder } of redactions) {
+    let matches = 0
+    // A replacer, so a `$` in a configured placeholder is written as it stands.
+    redacted = redacted.replace(pattern, () => {
+      matches += 1
+      return placeholder
+    })
+    if (matches > 0) counts[name] = matches
+  }
+  return { text: redacted, counts }
 }

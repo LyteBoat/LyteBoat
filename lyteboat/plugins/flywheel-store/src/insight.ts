@@ -76,7 +76,7 @@ export interface FlywheelStoreInsight {
   calendar(agentId: string, month: string): Promise<FlywheelInsightCalendarDay[]>
   /**
    * @param days - the span.
-   * @returns every agent the store knows that has a judged turn in the span, by id, its turns by primary capability, and the users across them.
+   * @returns every agent the store knows that has a judged turn in the span or an issue, by id, its turns by primary capability, its issues with the span as their window, and the users across them.
    */
   fleetSummary(days: FlywheelDayRange): Promise<FlywheelInsightFleet>
   /**

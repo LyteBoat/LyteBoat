@@ -8,7 +8,12 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import type { FlywheelCaseDrafting, FlywheelJobTarget, FlywheelJudgeFailure, FlywheelJudgeModel } from '@lyteboat/contracts/flywheel'
+import type {} from '@lyteboat/agent-inspector'
+import { FLYWHEEL_CASE_PRIOR_TURNS } from '@lyteboat/contracts/flywheel'
+import type { FlywheelCaseDrafting, FlywheelJobTarget, FlywheelJudgeFailure, FlywheelJudgeModel, FlywheelTurnMaterial } from '@lyteboat/contracts/flywheel'
+import type {} from '@lyteboat/flywheel-judge'
+import type {} from '@lyteboat/flywheel-store/issues'
+import type {} from '@lyteboat/session-index'
 import type { FlywheelServedAgent } from './served-agents.ts'
 
 /** What one attempt at an eval case draft came to. */
@@ -22,17 +27,39 @@ type FlywheelDraftAttemptOutcome =
 /** The reading of an issue's material and the call to the judge. */
 export class FlywheelDraftJob {
   /** @param ctx - the worker's context. */
-  constructor(protected readonly ctx: Context) {}
+  constructor(private readonly ctx: Context) {}
 
   /**
    * @param target - the issue, by its review and turn.
    * @param agent - the agent, with the model its turns are judged with.
    * @param signal - aborts the model calls.
-   * @returns the draft, the judge's failure, or why the attempt could not ask the judge.
+   * @returns the draft; the judge's failure; or why the attempt could not ask the judge: the issue is gone (`issue_missing`) or has its case already (`case_written`), the session's log cannot be read (`session_unreadable`) or no longer holds the turn (`session_missing`), or the catalog does not hold the agent (`agent_missing`).
    * @throws when the store cannot be read; the attempt is then left to its lease.
    */
-  run(target: Extract<FlywheelJobTarget, { kind: 'draft' }>, agent: FlywheelServedAgent & { model: FlywheelJudgeModel }, signal: AbortSignal): Promise<FlywheelDraftAttemptOutcome> {
-    void [target, agent, signal]
-    throw new Error('not implemented')
+  async run(target: Extract<FlywheelJobTarget, { kind: 'draft' }>, agent: FlywheelServedAgent & { model: FlywheelJudgeModel }, signal: AbortSignal): Promise<FlywheelDraftAttemptOutcome> {
+    const { agentId, reviewId, sessionId, turn } = target
+    const issue = await this.ctx.flywheelStoreIssues.read(agentId, { reviewId, sessionId, turn })
+    if (issue === undefined) return { kind: 'unrunnable', errorCode: 'issue_missing' }
+    // A person may write the case from the draft read off the log while the job waits; the model's draft would then be kept nowhere.
+    if (issue.caseId !== undefined) return { kind: 'unrunnable', errorCode: 'case_written' }
+    let material: FlywheelTurnMaterial | undefined
+    try {
+      material = await this.ctx.sessionIndex.turnMaterial({ agentId, sessionId, turn }, { prior: FLYWHEEL_CASE_PRIOR_TURNS, nextQuestion: false })
+    } catch (error: unknown) {
+      this.ctx.logger.warn(`lyteboat flywheel worker: the eval case draft of issue ${issue.id}: session ${sessionId} cannot be read: ${error instanceof Error ? error.message : String(error)}`)
+      return { kind: 'unrunnable', errorCode: 'session_unreadable' }
+    }
+    if (material === undefined) return { kind: 'unrunnable', errorCode: 'session_missing' }
+    const [skills, tools] = await Promise.all([this.ctx.agentInspector.skills(agentId), this.ctx.agentInspector.tools(agentId)])
+    if (skills === undefined || tools === undefined) return { kind: 'unrunnable', errorCode: 'agent_missing' }
+    const outcome = await this.ctx.flywheelJudge.draftEvalCase({
+      material,
+      issue,
+      skills: skills.skills.map(skill => skill.name),
+      // A tool the policy hides never reaches the model, so no turn can be expected to call it.
+      tools: tools.filter(tool => tool.reach !== 'hidden').map(tool => tool.name),
+      model: agent.model,
+    }, signal)
+    return outcome.ok ? { kind: 'drafted', drafting: outcome.drafting } : { kind: 'failed', failure: outcome.failure }
   }
 }

@@ -3,17 +3,19 @@
  * when), a rule where a new turn begins, and the row's detail under it once
  * opened. Skill activations, side model calls, compaction markers, and the end
  * of a turn that left nothing else are rows only lyteboat has. A linked turn is scrolled to and marked.
- * A judged turn's question shows the turn's automatic score where the row has nothing else to say.
+ * A judged turn's question shows the turn's automatic score where the row has nothing else to say;
+ * for an editor it shows the turn's deep review instead once there is one, and a checkbox while turns are picked for a review.
  * @module @lyteboat/studio-web/client/studio-session-timeline
  */
 
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { StudioFlywheelTurnScore } from '@lyteboat/contracts/studio-flywheel'
 import { StudioFlywheelScoreBadge } from './studio-flywheel-score-badge.tsx'
-import { studioFlywheelScoreOfRow, type StudioFlywheelScoresByTurn } from './studio-flywheel-score-session.ts'
+import { studioFlywheelReviewableTurnOf, studioFlywheelScoreOfRow, studioFlywheelSessionRowBadge, type StudioFlywheelScoresByTurn } from './studio-flywheel-score-session.ts'
 import { ChevronRightIcon } from './studio-icons.tsx'
 import { summarizeStudioSessionText } from './studio-session-format.ts'
 import { StudioSessionRowDetail } from './studio-session-item-detail.tsx'
+import { StudioSessionReviewCell, StudioSessionReviewLines, type StudioSessionReviewControls } from './studio-session-review.tsx'
 import {
   studioSessionRowIndexOfTurn,
   studioSessionRowNotes,
@@ -84,8 +86,31 @@ function StudioSessionNote({ note: { text, ms, tone, lyteboatOnly } }: { note: S
   )
 }
 
-/** @param score - the turn's automatic score; its badge gives way to the row's own notes. */
-function StudioSessionRowLine({ row, notes, score }: { row: StudioSessionRow; notes: readonly StudioSessionRowNote[]; score: StudioFlywheelTurnScore | undefined }) {
+/** What a row's status cell says: a checkbox while turns are picked for a review, else the row's own notes, else the turn's review or automatic score. */
+function StudioSessionRowStatus({ row: { item }, notes, score, review }: {
+  row: StudioSessionRow
+  notes: readonly StudioSessionRowNote[]
+  score: StudioFlywheelTurnScore | undefined
+  review: StudioSessionReviewControls | null
+}) {
+  const turn = review === null ? undefined : studioFlywheelReviewableTurnOf(item)
+  if (review !== null && turn !== undefined && review.selecting) return <StudioSessionReviewCell badge={undefined} controls={review} turn={turn} />
+  if (notes.length > 0) return <>{notes.map(note => <StudioSessionNote key={note.text} note={note} />)}</>
+  const badge = studioFlywheelSessionRowBadge(turn === undefined ? undefined : review?.reviews.get(turn), score)
+  if (badge?.kind === 'score') return <StudioFlywheelScoreBadge score={badge.score} />
+  return review !== null && turn !== undefined ? <StudioSessionReviewCell badge={badge} controls={review} turn={turn} /> : null
+}
+
+/**
+ * @param score - the turn's automatic score; its badge gives way to the row's own notes.
+ * @param review - the session's reviews and how to start one; null for who may not see them.
+ */
+function StudioSessionRowLine({ row, notes, score, review }: {
+  row: StudioSessionRow
+  notes: readonly StudioSessionRowNote[]
+  score: StudioFlywheelTurnScore | undefined
+  review: StudioSessionReviewControls | null
+}) {
   const { item } = row
   const { line, full } = studioSessionRowSummary(row)
   const mono = item.kind === 'tool' || item.kind === 'skill' || item.kind === 'aux'
@@ -97,20 +122,19 @@ function StudioSessionRowLine({ row, notes, score }: { row: StudioSessionRow; no
         {(item.kind === 'user' || item.kind === 'assistant') && item.imported && <span className="sd-tag" title="来自外部历史，不是本会话里说的">外部历史</span>}
         {line}
       </span>
-      <span className="sd-status">
-        {notes.length === 0 && score !== undefined ? <StudioFlywheelScoreBadge score={score} /> : notes.map(note => <StudioSessionNote key={note.text} note={note} />)}
-      </span>
+      <span className="sd-status"><StudioSessionRowStatus notes={notes} review={review} row={row} score={score} /></span>
       <span className="sd-time mono" title={new Date(item.time).toISOString()}>{studioSessionTimestampText(item.time)}</span>
     </>
   )
 }
 
-function StudioSessionTimelineRow({ row, index, open, linked, score, traceTemplate, onToggle, onOpenRecord }: {
+function StudioSessionTimelineRow({ row, index, open, linked, score, review, traceTemplate, onToggle, onOpenRecord }: {
   row: StudioSessionRow
   index: number
   open: boolean
   linked: boolean
   score: StudioFlywheelTurnScore | undefined
+  review: StudioSessionReviewControls | null
   traceTemplate: string | undefined
   onToggle(): void
   onOpenRecord(): void
@@ -125,10 +149,11 @@ function StudioSessionTimelineRow({ row, index, open, linked, score, traceTempla
   if (!studioSessionRowOpens(row)) {
     return (
       <li className={itemClass} data-timeline-index={index}>
-        <div className={`${rowClass} studio-session-still-row`}><StudioSessionRowLine notes={notes} row={row} score={score} /></div>
+        <div className={`${rowClass} studio-session-still-row`}><StudioSessionRowLine notes={notes} review={review} row={row} score={score} /></div>
       </li>
     )
   }
+  const reviewTurn = review === null ? undefined : studioFlywheelReviewableTurnOf(row.item)
   const toggleOnKey = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.key !== 'Enter' && event.key !== ' ') return
     event.preventDefault()
@@ -137,10 +162,21 @@ function StudioSessionTimelineRow({ row, index, open, linked, score, traceTempla
   return (
     <li className={itemClass} data-timeline-index={index}>
       <div aria-expanded={open} className={rowClass} onClick={onToggle} onKeyDown={toggleOnKey} role="button" tabIndex={0}>
-        <StudioSessionRowLine notes={notes} row={row} score={score} />
+        <StudioSessionRowLine notes={notes} review={review} row={row} score={score} />
         <ChevronRightIcon className={`sd-chev${open ? ' open' : ''}`} />
       </div>
-      {open && <div className="sd-detail"><StudioSessionRowDetail index={index} onOpenRecord={onOpenRecord} row={row} score={score} traceTemplate={traceTemplate} /></div>}
+      {open && (
+        <div className="sd-detail">
+          <StudioSessionRowDetail
+            index={index}
+            onOpenRecord={onOpenRecord}
+            review={review !== null && reviewTurn !== undefined ? <StudioSessionReviewLines controls={review} turn={reviewTurn} /> : undefined}
+            row={row}
+            score={score}
+            traceTemplate={traceTemplate}
+          />
+        </div>
+      )}
     </li>
   )
 }
@@ -150,12 +186,14 @@ function StudioSessionTimelineRow({ row, index, open, linked, score, traceTempla
  * @param rows - the session's rows.
  * @param expanded - the indexes of the opened rows.
  * @param scores - the session's judged turns; empty when there are none to show.
+ * @param review - the session's deep reviews and how to start one; null for who may not see them.
  * @param linkedTurn - the turn a link asked for; read as the timeline mounts.
  */
-export function StudioSessionTimeline({ rows, expanded, scores, linkedTurn, traceTemplate, onToggle, onOpenRecord }: {
+export function StudioSessionTimeline({ rows, expanded, scores, review, linkedTurn, traceTemplate, onToggle, onOpenRecord }: {
   rows: readonly StudioSessionRow[]
   expanded: ReadonlySet<number>
   scores: StudioFlywheelScoresByTurn
+  review: StudioSessionReviewControls | null
   linkedTurn: number | undefined
   traceTemplate: string | undefined
   onToggle(index: number): void
@@ -183,6 +221,7 @@ export function StudioSessionTimeline({ rows, expanded, scores, linkedTurn, trac
             onOpenRecord={() => onOpenRecord(index)}
             onToggle={() => onToggle(index)}
             open={expanded.has(index)}
+            review={review}
             row={row}
             score={studioFlywheelScoreOfRow(scores, row.item)}
             traceTemplate={traceTemplate}

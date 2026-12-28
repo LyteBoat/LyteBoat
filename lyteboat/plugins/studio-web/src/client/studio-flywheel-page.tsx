@@ -4,28 +4,34 @@
  * agent the user last looked at when the flywheel knows it, else the first it
  * knows; `/rsi/:agentId` its first tab; a tab the user may not see turns back
  * to 对话明细. The days are in the URL; a URL without them gets the agent's
- * latest day with a judged turn, or its today. The page shows one drawer at a
- * time and is routed only while the Studio shows the flywheel.
+ * latest day with a judged turn, or its today. The head is the one 业务洞察
+ * has; the 问题 tab carries the count of issues nobody decided about. The
+ * page shows one drawer at a time and is routed only while the Studio shows
+ * the flywheel.
  * @module @lyteboat/studio-web/client/studio-flywheel-page
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { NavLink, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { studioApi } from './studio-api-client.ts'
 import { canEditStudioFlywheel, useStudioAuth } from './studio-auth-context.tsx'
 import { useStudioReading } from './studio-call-state.ts'
 import { studioWithDayRange, type StudioDayRange } from './studio-days.ts'
 import { StudioFlywheelDrawerHost } from './studio-flywheel-drawer-host.tsx'
+import { studioFlywheelHeaderTabs } from './studio-flywheel-header-tabs.ts'
 import { StudioFlywheelIssuesTab } from './studio-flywheel-issues-tab.tsx'
 import { StudioFlywheelReviewsTab } from './studio-flywheel-reviews-tab.tsx'
 import { StudioFlywheelTurnsTab } from './studio-flywheel-turns-tab.tsx'
 import {
-  STUDIO_FLYWHEEL_TABS, studioFlywheelDaysSearch, studioFlywheelIssuesPath, studioFlywheelPath, studioFlywheelTabOf, studioFlywheelTabsFor, studioFlywheelTurnsPath,
+  STUDIO_FLYWHEEL_TABS, studioFlywheelDaysSearch, studioFlywheelIssuesPath, studioFlywheelPath, studioFlywheelTabOf, studioFlywheelTurnsPath,
   type StudioFlywheelDrawer, type StudioFlywheelTabId, type StudioFlywheelWorkspace,
 } from './studio-flywheel-workspace.ts'
 import { studioInsightDaysIn, studioInsightOpeningDay } from './studio-insight-days.ts'
+import { StudioInsightHeader } from './studio-insight-header.tsx'
 import { StudioInsightLoadError } from './studio-insight-primitives.tsx'
 import { useStudioInsightReading } from './studio-insight-reading.ts'
+import { StudioInsightScoringOff, useStudioInsightScoringWatch } from './studio-insight-scoring-frame.tsx'
+import { isStudioInsightScoringUnderWay } from './studio-insight-status-badge.ts'
 import { studioInsightLandingAgentId } from './studio-insight-workspace.ts'
 import { readStudioLastAgentId } from './studio-last-agent.ts'
 
@@ -73,18 +79,22 @@ function StudioFlywheelAgentPage({ agentId, tab, editable }: { agentId: string; 
   }, [openingDay, setSearchParams])
 
   const status = useStudioInsightReading(useMemo(() => (known && toDay !== null ? () => studioApi.flywheelStatus(agentId, toDay) : null), [known, agentId, toDay]), refreshKey)
-  const readable = known && ((status.answer?.evaluationEnabled ?? false) || (availability.answer?.latestDay ?? null) !== null)
+  const scored = status.answer?.evaluationEnabled ?? false
+  const hasHistory = (availability.answer?.latestDay ?? null) !== null
+  const readable = known && (scored || hasHistory)
   const alignment = useStudioInsightReading(
     useMemo(() => (readable && fromDay !== null && toDay !== null ? () => studioApi.flywheelAlignment(agentId, { fromDay, toDay }) : null), [readable, agentId, fromDay, toDay]),
     refreshKey,
   )
+  useStudioInsightScoringWatch(isStudioInsightScoringUnderWay(status.answer), status.reload, reloadWorkspace)
 
   const selectRange = useCallback((next: StudioDayRange) => setSearchParams(current => studioWithDayRange(current, next), { replace: true }), [setSearchParams])
+  const agentName = agent?.name ?? agentId
   const daysSearch = range === null ? '' : `?${studioWithDayRange(new URLSearchParams(), range).toString()}`
   // The tabs wait for the scoring state and the days, so none of them reads with a day the URL has not got yet.
   const workspace: StudioFlywheelWorkspace | null = status.answer === null || range === null ? null : {
     agentId,
-    agentName: agent?.name ?? agentId,
+    agentName,
     editable,
     range,
     alignment: alignment.answer,
@@ -109,18 +119,26 @@ function StudioFlywheelAgentPage({ agentId, tab, editable }: { agentId: string; 
 
   return (
     <div className="flywheel-page">
-      <div className="flywheel-head">
-        <h1 className="sr-only">飞轮</h1>
-        <nav aria-label="飞轮分区" className="flywheel-tabs">
-          {studioFlywheelTabsFor(editable).map(entry => (
-            <NavLink className={`flywheel-tab ${entry.id === tab ? 'active' : ''}`} key={entry.id} to={studioFlywheelPath(agentId, entry.id, daysSearch)}>{entry.label}</NavLink>
-          ))}
-        </nav>
-      </div>
+      <StudioInsightHeader
+        activeTab={tab}
+        agentId={agentId}
+        latestDay={availability.answer?.latestDay ?? null}
+        onOpenRun={() => { if (toDay !== null) setDrawer({ kind: 'run', day: toDay }) }}
+        onRefresh={reloadWorkspace}
+        onSelectRange={selectRange}
+        range={range}
+        status={status.answer}
+        tabHref={id => studioFlywheelPath(agentId, id, daysSearch)}
+        tabs={studioFlywheelHeaderTabs(editable, status.answer?.openIssues ?? null)}
+        title="飞轮"
+        today={today}
+      />
+      {alignment.loading && alignment.answer !== null && <div aria-hidden="true" className="flywheel-loading-line" />}
       <div className="flywheel-body">
         {loadError !== null && <StudioInsightLoadError error={loadError} onRetry={reloadWorkspace} />}
         {loadError === null && workspace === null && !unknownAgent && <div className="empty-surface">载入中…</div>}
         {unknownAgent && <div className="flywheel-empty-page">{agentId} 没有接入飞轮</div>}
+        {status.answer !== null && !scored && <StudioInsightScoringOff agentId={agentId} agentName={agentName} editable={editable} hasHistory={hasHistory} onEnabled={reloadWorkspace} />}
         {workspace !== null && readable && <StudioFlywheelTabBody tab={tab} workspace={workspace} />}
       </div>
       {drawer !== null && workspace !== null && <StudioFlywheelDrawerHost context={workspace} drawer={drawer} onClose={() => setDrawer(null)} />}

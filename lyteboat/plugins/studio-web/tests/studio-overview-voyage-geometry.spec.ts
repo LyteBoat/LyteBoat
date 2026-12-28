@@ -53,12 +53,12 @@ test('a boat starts at the size nano draws it', () => {
 })
 
 describe('the ports', () => {
-  test('lie along the river in the order evals, agents, 业务洞察, where the drawing has them', () => {
+  test('lie along the river in the order evals, agents, 飞轮, 业务洞察, where the drawing has them', () => {
     const river = studioVoyageRiver(1440)
 
-    const [evals, agents, insight] = (['evals', 'agents', 'insight'] as const).map(portId => studioVoyagePortPlace(river, portId))
+    const [evals, agents, flywheel, insight] = (['evals', 'agents', 'flywheel', 'insight'] as const).map(portId => studioVoyagePortPlace(river, portId))
 
-    expect([evals?.share, agents?.share, insight?.share]).toEqual([0.116, 0.536, 0.872])
+    expect([evals?.share, agents?.share, flywheel?.share, insight?.share]).toEqual([0.116, 0.536, 0.791, 0.872])
     expect(insight).toMatchObject(studioVoyagePoint(river, 0.872))
     expect((insight?.x ?? 0) > (evals?.x ?? 0)).toBe(true)
   })

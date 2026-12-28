@@ -2,8 +2,9 @@
  * One session's detail: its head (the title, who and how big, and the buttons
  * for the session's facts, its stored log, and every row at once), the stored
  * log when asked for, and the timeline, with the flywheel's score on each
- * judged turn while the Studio shows the flywheel. Mounted per session, so
- * what is opened starts fresh with each.
+ * judged turn while the Studio shows the flywheel; an editor also sees each
+ * turn's deep review, and picks turns to review with the head's 「深度评审」.
+ * Mounted per session, so what is opened starts fresh with each.
  * @module @lyteboat/studio-web/client/studio-session-detail
  */
 
@@ -14,9 +15,11 @@ import { studioApi } from './studio-api-client.ts'
 import { useStudioCall } from './studio-call-state.ts'
 import { StudioCopyButton } from './studio-code-body.tsx'
 import { useStudioFlywheelSessionScores } from './studio-flywheel-score-reading.ts'
+import { studioFlywheelReviewableTurnOf } from './studio-flywheel-score-session.ts'
 import { CollapseAllIcon, ExpandAllIcon, InfoIcon, RawRecordIcon } from './studio-icons.tsx'
 import { StudioSessionInfoDrawer } from './studio-session-info-drawer.tsx'
 import { StudioSessionOwnerBadge } from './studio-session-owner.tsx'
+import { StudioSessionReviewBar, StudioSessionReviewDrawer, StudioSessionReviewIcon, useStudioSessionReview } from './studio-session-review.tsx'
 import { StudioSessionRawPanel, StudioSessionRecordDrawer, studioSessionJsonl } from './studio-session-raw.tsx'
 import { studioSessionFiguresOf, studioSessionRowsOf, studioSessionTimestampText, type StudioSessionFigures } from './studio-session-rows.ts'
 import { StudioSessionTimeline, studioSessionRowOpens } from './studio-session-timeline.tsx'
@@ -97,6 +100,11 @@ export function StudioSessionPane({ agentId, selection, traceTemplate, rawOpen, 
   const rows = useMemo(() => studioSessionRowsOf(detail?.items ?? []), [detail])
   const figures = useMemo(() => studioSessionFiguresOf(detail?.items ?? []), [detail])
   const scores = useStudioFlywheelSessionScores(agentId, sessionId)
+  const reviewableTurns = useMemo(() => [...new Set(rows.flatMap((row) => {
+    const turn = studioFlywheelReviewableTurnOf(row.item)
+    return turn === undefined ? [] : [turn]
+  }))], [rows])
+  const review = useStudioSessionReview(agentId, sessionId, reviewableTurns)
   const openable = useMemo(() => rows.flatMap((row, index) => studioSessionRowOpens(row) ? [index] : []), [rows])
   const { expanded, allExpanded, toggle, toggleAll } = useStudioSessionExpansion(openable)
   const [infoOpen, setInfoOpen] = useState(false)
@@ -118,6 +126,11 @@ export function StudioSessionPane({ agentId, selection, traceTemplate, rawOpen, 
               <StudioSessionHeadButton disabled={detail === null} label="会话信息" onClick={() => setInfoOpen(true)}><InfoIcon /></StudioSessionHeadButton>
               <StudioSessionHeadButton label={rawOpen ? '收起原始记录' : '原始记录'} onClick={onToggleRaw} pressed={rawOpen}><RawRecordIcon /></StudioSessionHeadButton>
               <span aria-hidden="true" className="sd-actions-sep" />
+              {review !== null && (
+                <StudioSessionHeadButton disabled={detail === null} label={review.selecting ? '退出深度评审' : '深度评审'} onClick={review.toggleSelecting} pressed={review.selecting}>
+                  <StudioSessionReviewIcon />
+                </StudioSessionHeadButton>
+              )}
               <StudioSessionHeadButton disabled={detail === null} label={allExpanded ? '全部收起' : '全部展开'} onClick={toggleAll}>
                 {allExpanded ? <CollapseAllIcon /> : <ExpandAllIcon />}
               </StudioSessionHeadButton>
@@ -133,13 +146,16 @@ export function StudioSessionPane({ agentId, selection, traceTemplate, rawOpen, 
             linkedTurn={selection.linkedTurn}
             onOpenRecord={setRecordIndex}
             onToggle={toggle}
+            review={review}
             rows={rows}
             scores={scores}
             traceTemplate={traceTemplate}
           />
         )}
+        {detail !== null && review !== null && review.selecting && <StudioSessionReviewBar controls={review} turns={reviewableTurns} />}
       </div>
       {infoOpen && detail !== null && <StudioSessionInfoDrawer detail={detail} figures={figures} onClose={() => setInfoOpen(false)} />}
+      {review !== null && <StudioSessionReviewDrawer controls={review} />}
       {recordIndex !== null && recordRow !== undefined && (
         <StudioSessionRecordDrawer agentId={agentId} index={recordIndex} onClose={() => setRecordIndex(null)} row={recordRow} sessionId={sessionId} />
       )}

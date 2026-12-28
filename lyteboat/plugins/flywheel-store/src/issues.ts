@@ -12,6 +12,8 @@ import type { FlywheelConfirmState, FlywheelFailureCategory, FlywheelIssue, Flyw
 import { assertFlywheelTextFits } from './flywheel-column-lengths.ts'
 import type { FlywheelDatabase } from './flywheel-database.ts'
 import type { FlywheelIssuesTable } from './flywheel-tables.ts'
+import { moveFlywheelIssues } from './issue-actions.ts'
+import { countFlywheelIssuesByStatus, isFlywheelLedgerRow, latestFlywheelIssueRowPerTurn } from './issue-ledger.ts'
 import { flywheelIssueId, flywheelIssueOf } from './issue-rows.ts'
 import { sharedFlywheelDatabase } from './shared-flywheel-database.ts'
 
@@ -36,7 +38,7 @@ export interface FlywheelIssueQuery {
   statuses?: FlywheelIssueStatus[]
   /** Only one session's review turns, issues or not. */
   sessionId?: string
-  /** With `sessionId`: of each turn, only the row of its latest judged review. */
+  /** With `sessionId`: of each turn, only the row of the latest review that judged it, and where none did, the row written last. */
   latestPerTurn?: true
   limit: number
 }
@@ -56,7 +58,7 @@ export interface FlywheelStoreIssues {
   confirm(confirmation: FlywheelIssueConfirmation, now: number): Promise<FlywheelIssue | 'not_found' | 'not_judged'>
   /**
    * @param query - which issues.
-   * @returns the agent's issues by status, whatever the query's statuses, and the rows that match. A row counts as an issue when it is not `dismissed` and is past `open`, or `open` with a verdict that is not `good`.
+   * @returns the agent's issues by status, whatever the query's statuses, and the rows that match, at most `limit`. A row counts as an issue when it is not `dismissed` and is past `open`, or `open` with a verdict that is not `good`; `counts.dismissed` is how many were dismissed.
    */
   list(query: FlywheelIssueQuery): Promise<{ counts: Record<FlywheelIssueStatus, number>; issues: FlywheelIssue[] }>
   /**
@@ -132,9 +134,23 @@ export default class FlywheelStoreIssuesService extends Service implements Flywh
     })
   }
 
-  list(query: FlywheelIssueQuery): Promise<{ counts: Record<FlywheelIssueStatus, number>; issues: FlywheelIssue[] }> {
-    void query
-    throw new Error('not implemented')
+  async list(query: FlywheelIssueQuery): Promise<{ counts: Record<FlywheelIssueStatus, number>; issues: FlywheelIssue[] }> {
+    const { agentId, statuses, sessionId } = query
+    const db = this.database.handle()
+    const counts = await countFlywheelIssuesByStatus(db, agentId)
+    // No dialect agrees on an empty `in ()`; no status matches none.
+    if (statuses?.length === 0) return { counts, issues: [] }
+    let matching = db.selectFrom('flywheel_issues').selectAll().where('agent_id', '=', agentId)
+    if (statuses !== undefined) matching = matching.where('status', 'in', statuses)
+    if (sessionId !== undefined) matching = matching.where('session_id', '=', sessionId)
+    else matching = matching.where(isFlywheelLedgerRow)
+    if (sessionId === undefined && statuses === undefined) matching = matching.where('status', '<>', 'dismissed')
+    matching = matching.orderBy('asked_at', 'desc').orderBy('id', 'desc')
+    // Which row stands for a turn is decided over all of the turn's rows, so the limit cuts after it.
+    const rows = query.latestPerTurn === true
+      ? latestFlywheelIssueRowPerTurn(await matching.execute()).slice(0, query.limit)
+      : await matching.limit(query.limit).execute()
+    return { counts, issues: rows.map(flywheelIssueOf) }
   }
 
   async read(agentId: string, issue: string | (Pick<FlywheelTurnRef, 'sessionId' | 'turn'> & { reviewId: string })): Promise<FlywheelIssue | undefined> {
@@ -144,12 +160,10 @@ export default class FlywheelStoreIssuesService extends Service implements Flywh
   }
 
   markFixed(agentId: string, issueIds: string[], fixVersion: string, now: number): Promise<number | 'status_not_allowed'> {
-    void [agentId, issueIds, fixVersion, now]
-    throw new Error('not implemented')
+    return moveFlywheelIssues(this.database.handle(), { agentId, issueIds, action: 'fix', columns: { status: 'fixed', fix_version: fixVersion, fixed_at: now, updated_at: now } })
   }
 
   verify(agentId: string, issueIds: string[], action: 'verified' | 'reopened', now: number): Promise<number | 'status_not_allowed'> {
-    void [agentId, issueIds, action, now]
-    throw new Error('not implemented')
+    return moveFlywheelIssues(this.database.handle(), { agentId, issueIds, action: action === 'verified' ? 'verify' : 'reopen', columns: { status: action, verified_at: now, updated_at: now } })
   }
 }

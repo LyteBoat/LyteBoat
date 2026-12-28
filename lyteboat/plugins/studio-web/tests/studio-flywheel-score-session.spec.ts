@@ -1,7 +1,18 @@
 import { describe, expect, test } from 'vitest'
 import type { StudioTimelineItem } from '@lyteboat/contracts/studio'
-import type { StudioFlywheelSessionScores, StudioFlywheelTurnScore } from '@lyteboat/contracts/studio-flywheel'
-import { readStudioFlywheelSessionScores, studioFlywheelScoreBadgeText, studioFlywheelScoreOfRow } from '../src/client/studio-flywheel-score-session.ts'
+import type { StudioFlywheelIssue, StudioFlywheelSessionScores, StudioFlywheelTurnScore } from '@lyteboat/contracts/studio-flywheel'
+import {
+  readStudioFlywheelSessionScores,
+  studioFlywheelReviewableTurnOf,
+  studioFlywheelReviewHumanText,
+  studioFlywheelReviewLockText,
+  studioFlywheelReviewsByTurn,
+  studioFlywheelReviewStanding,
+  studioFlywheelScoreBadgeText,
+  studioFlywheelScoreOfRow,
+  studioFlywheelSessionRowBadge,
+  studioFlywheelTurnsToReview,
+} from '../src/client/studio-flywheel-score-session.ts'
 
 const turnScore = (turn: number, fields: Partial<StudioFlywheelTurnScore> = {}): StudioFlywheelTurnScore => ({
   turn, score: 4.2, verdict: 'good', boundary: 'in_scope', verification: 'light_only', dimensionScores: { task_resolution: 4, groundedness: 4, skill_match: 5 }, evaluatedAt: 1, ...fields,
@@ -104,5 +115,97 @@ describe('a score\'s badge', () => {
       tone: 'idle',
       title: '自动评分：任务解决 — · 结果忠实 — · 技能匹配 —',
     })
+  })
+})
+
+const reviewTurn = (turn: number, fields: Partial<StudioFlywheelIssue> = {}): StudioFlywheelIssue => ({
+  id: `issue-${String(turn)}`, agentId: 'desk', reviewId: 'review-1', sessionId: 'session-1', turn, askedAt: 1, judgeStatus: 'done', verdict: 'bad', score: 1.5, confirmState: 'pending', status: 'open', reviewName: '深度评审', caseFile: null, ...fields,
+})
+
+describe('the badge a session row shows', () => {
+  test('is the review\'s verdict and total, over the automatic score, when a review judged the turn', () => {
+    const review = reviewTurn(2, { review: { summary: '没有核对订单就退款' } as NonNullable<StudioFlywheelIssue['review']> })
+
+    expect(studioFlywheelSessionRowBadge(review, turnScore(2))).toEqual({ kind: 'review', review, text: '差 1.5', tone: 'err', title: '没有核对订单就退款' })
+  })
+
+  test('is the verdict alone, with a title that offers the details, when the review kept no total and no summary', () => {
+    const { score: _score, ...withoutScore } = reviewTurn(2, { verdict: 'good' })
+
+    expect(studioFlywheelSessionRowBadge(withoutScore, undefined)).toMatchObject({ kind: 'review', text: '好', title: '查看评审详情' })
+  })
+
+  test('says a review is on its way, or failed, whatever the automatic score', () => {
+    const { verdict: _verdict, ...unjudged } = reviewTurn(2)
+
+    expect(studioFlywheelSessionRowBadge({ ...unjudged, judgeStatus: 'pending' }, turnScore(2))).toEqual({ kind: 'standing', text: '评审中…', tone: 'muted' })
+    expect(studioFlywheelSessionRowBadge({ ...unjudged, judgeStatus: 'error' }, turnScore(2))).toEqual({ kind: 'standing', text: '评审出错', tone: 'err' })
+  })
+
+  test('is the automatic score when the turn was never reviewed or its review was skipped', () => {
+    const score = turnScore(2)
+    const { verdict: _verdict, ...unjudged } = reviewTurn(2)
+
+    expect(studioFlywheelSessionRowBadge(undefined, score)).toEqual({ kind: 'score', score })
+    expect(studioFlywheelSessionRowBadge({ ...unjudged, judgeStatus: 'skipped' }, score)).toEqual({ kind: 'score', score })
+    expect(studioFlywheelSessionRowBadge({ ...unjudged, judgeStatus: 'done' }, score)).toEqual({ kind: 'score', score })
+  })
+
+  test('is absent when the turn has neither a review nor a score', () => {
+    expect(studioFlywheelSessionRowBadge(undefined, undefined)).toBeUndefined()
+  })
+})
+
+describe('a session\'s deep reviews', () => {
+  test('are keyed by turn', () => {
+    const reviews = studioFlywheelReviewsByTurn([reviewTurn(1), reviewTurn(4, { verdict: 'good' })])
+
+    expect([...reviews.keys()]).toEqual([1, 4])
+    expect(reviews.get(4)?.verdict).toBe('good')
+  })
+
+  test('can be asked for the turns a question of this session opened', () => {
+    const user = { kind: 'user', turn: 3, imported: false } as StudioTimelineItem
+
+    expect(studioFlywheelReviewableTurnOf(user)).toBe(3)
+    expect(studioFlywheelReviewableTurnOf({ ...user, imported: true } as StudioTimelineItem)).toBeUndefined()
+    expect(studioFlywheelReviewableTurnOf({ kind: 'assistant', turn: 3 } as StudioTimelineItem)).toBeUndefined()
+  })
+
+  test('stand as judged, running, failed, or none', () => {
+    const { verdict: _verdict, ...unjudged } = reviewTurn(1)
+
+    expect(studioFlywheelReviewStanding(reviewTurn(1))).toBe('judged')
+    expect(studioFlywheelReviewStanding({ ...unjudged, judgeStatus: 'pending' })).toBe('running')
+    expect(studioFlywheelReviewStanding({ ...unjudged, judgeStatus: 'error' })).toBe('failed')
+    expect(studioFlywheelReviewStanding({ ...unjudged, judgeStatus: 'skipped' })).toBe('none')
+    expect(studioFlywheelReviewStanding(undefined)).toBe('none')
+  })
+
+  test('cannot be asked again once a person confirmed or rejected the turn', () => {
+    expect(studioFlywheelReviewLockText(reviewTurn(1, { confirmState: 'confirmed' }))).toBe('已人工确认，不再重评')
+    expect(studioFlywheelReviewLockText(reviewTurn(1, { confirmState: 'rejected' }))).toBe('已人工驳回，不再重评')
+    expect(studioFlywheelReviewLockText(reviewTurn(1))).toBeNull()
+    expect(studioFlywheelReviewLockText(undefined)).toBeNull()
+  })
+
+  test('say what a person decided, or that a verdict other than good waits for one', () => {
+    expect(studioFlywheelReviewHumanText(reviewTurn(1, { confirmState: 'confirmed' }))).toBe('已人工确认')
+    expect(studioFlywheelReviewHumanText(reviewTurn(1, { confirmState: 'rejected' }))).toBe('已人工驳回')
+    expect(studioFlywheelReviewHumanText(reviewTurn(1, { verdict: 'fair' }))).toBe('待人工确认')
+    expect(studioFlywheelReviewHumanText(reviewTurn(1, { verdict: 'good' }))).toBeNull()
+  })
+
+  test('preselect the turns no person decided and no review judged or is judging', () => {
+    const { verdict: _verdict, ...unjudged } = reviewTurn(3)
+    const reviews = studioFlywheelReviewsByTurn([
+      reviewTurn(1),
+      reviewTurn(2, { confirmState: 'rejected' }),
+      { ...unjudged, judgeStatus: 'pending' },
+      { ...unjudged, turn: 4, judgeStatus: 'error' },
+      { ...unjudged, turn: 5, judgeStatus: 'skipped' },
+    ])
+
+    expect(studioFlywheelTurnsToReview([1, 2, 3, 4, 5, 6], reviews)).toEqual([4, 5, 6])
   })
 })

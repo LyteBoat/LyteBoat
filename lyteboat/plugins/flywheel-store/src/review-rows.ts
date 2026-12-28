@@ -6,7 +6,7 @@
  * @module @lyteboat/flywheel-store/review-rows
  */
 
-import type { Kysely } from 'kysely'
+import type { Kysely, Transaction } from 'kysely'
 import { z } from 'zod'
 import { FLYWHEEL_REVIEW_KINDS, FLYWHEEL_REVIEW_STATUSES, FLYWHEEL_VERDICTS, flywheelReviewScopeSchema, flywheelReviewSummarySchema } from '@lyteboat/contracts/flywheel'
 import type { FlywheelReview, FlywheelReviewStatus, FlywheelReviewSummary } from '@lyteboat/contracts/flywheel'
@@ -79,20 +79,30 @@ export function flywheelReviewOf(row: FlywheelReviewsTable, counted: FlywheelRev
  * @param db - the database, outside any transaction.
  * @param reviewId - the review.
  * @param now - the time.
- * @param endedAs - the state it ends in; `cancelled` for a review a person stopped, whose waiting turns the caller has set `skipped`.
  * @returns whether this call ended the review.
  */
-export function settleFlywheelReview(db: Kysely<FlywheelTables>, reviewId: string, now: number, endedAs: Exclude<FlywheelReviewStatus, 'running'> = 'completed'): Promise<boolean> {
-  return db.transaction().execute(async (trx) => {
-    const ended = await trx.updateTable('flywheel_reviews')
-      .set({ status: endedAs, ended_at: now, updated_at: now })
-      .where('id', '=', reviewId)
-      .where('status', '=', 'running')
-      .where(({ not, exists, selectFrom }) => not(exists(selectFrom('flywheel_issues').select('flywheel_issues.id').where('flywheel_issues.review_id', '=', reviewId).where('flywheel_issues.judge_status', '=', 'pending'))))
-      .executeTakeFirst()
-    if (ended.numUpdatedRows === 0n) return false
-    const summary = (await countFlywheelReviewTurns(trx, [reviewId])).get(reviewId) ?? emptySummary()
-    await trx.updateTable('flywheel_reviews').set({ summary: JSON.stringify(summary) }).where('id', '=', reviewId).execute()
-    return true
-  })
+export function settleFlywheelReview(db: Kysely<FlywheelTables>, reviewId: string, now: number): Promise<boolean> {
+  return db.transaction().execute(trx => endFlywheelReviewWithoutWaitingTurns(trx, reviewId, now, 'completed'))
+}
+
+/**
+ * End a running review that has no turn waiting for its judgment, inside the
+ * caller's transaction.
+ * @param trx - the transaction that left the review without a waiting turn.
+ * @param reviewId - the review.
+ * @param now - the time.
+ * @param endedAs - the state it ends in; `cancelled` for a review a person stopped, whose waiting turns the same transaction set `skipped`.
+ * @returns whether this call ended the review.
+ */
+export async function endFlywheelReviewWithoutWaitingTurns(trx: Transaction<FlywheelTables>, reviewId: string, now: number, endedAs: Exclude<FlywheelReviewStatus, 'running'>): Promise<boolean> {
+  const ended = await trx.updateTable('flywheel_reviews')
+    .set({ status: endedAs, ended_at: now, updated_at: now })
+    .where('id', '=', reviewId)
+    .where('status', '=', 'running')
+    .where(({ not, exists, selectFrom }) => not(exists(selectFrom('flywheel_issues').select('flywheel_issues.id').where('flywheel_issues.review_id', '=', reviewId).where('flywheel_issues.judge_status', '=', 'pending'))))
+    .executeTakeFirst()
+  if (ended.numUpdatedRows === 0n) return false
+  const summary = (await countFlywheelReviewTurns(trx, [reviewId])).get(reviewId) ?? emptySummary()
+  await trx.updateTable('flywheel_reviews').set({ summary: JSON.stringify(summary) }).where('id', '=', reviewId).execute()
+  return true
 }

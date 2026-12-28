@@ -27,10 +27,10 @@ interface StudioVoyageSpan {
 }
 
 /** A page that is a port on the river. */
-export type StudioVoyagePortId = 'evals' | 'agents' | 'insight'
+export type StudioVoyagePortId = 'evals' | 'agents' | 'flywheel' | 'insight'
 
-/** Where the ports lie, as shares of the river's length in the 1440 drawing: evaluated before release, on to the agents, and last what their conversations tell. */
-const PORT_DESIGN_SHARES: Readonly<Record<StudioVoyagePortId, number>> = { evals: 0.116, agents: 0.536, insight: 0.872 }
+/** Where the ports lie, as shares of the river's length in the 1440 drawing: evaluated before release, on to the agents, then what went wrong in their conversations, and last what the conversations tell. */
+const PORT_DESIGN_SHARES: Readonly<Record<StudioVoyagePortId, number>> = { evals: 0.116, agents: 0.536, flywheel: 0.791, insight: 0.872 }
 
 /** A stretch of the river between two places, as shares of its length. */
 export interface StudioVoyageStretch {

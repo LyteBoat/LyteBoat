@@ -1,6 +1,7 @@
 /**
  * The 业务洞察 page's 日报: the report of the range's last day, its quotes
- * linked to the turns they cite, the attempt that is pending or failed, and,
+ * opening the turns they cite in a drawer over the report, the attempt that
+ * is pending or failed, and,
  * for an editor, writing it again. A pending attempt is read again until it
  * ends, as long as a scoring process is there to write it; without one the
  * tab says the attempt waits and stops reading. A failed one is shown with
@@ -8,7 +9,7 @@
  * @module @lyteboat/studio-web/client/studio-insight-report-tab
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import type { StudioFlywheelReport } from '@lyteboat/contracts/studio-flywheel'
 import { studioApi, studioErrorCode, studioErrorMessage } from './studio-api-client.ts'
 import { useStudioPolling } from './studio-call-state.ts'
@@ -16,20 +17,40 @@ import { useStudioAlert } from './studio-confirm-dialog.tsx'
 import { studioInsightGenerateErrorText } from './studio-insight-error-copy.ts'
 import { StudioInsightLoadError, StudioInsightSectionHead } from './studio-insight-primitives.tsx'
 import { useStudioInsightReading } from './studio-insight-reading.ts'
+import { studioInsightReportCitationOf } from './studio-insight-report-citation.ts'
 import { studioInsightReportDocument } from './studio-insight-report-document.ts'
 import { STUDIO_INSIGHT_REPORT_WAITING_NOTICE, isStudioInsightReportAwaited, studioInsightReportAttempt, studioInsightReportSubtitle } from './studio-insight-report-text.ts'
 import type { StudioInsightWorkspace } from './studio-insight-workspace.ts'
 
 const REPORT_POLL_MS = 2500
 
-/** The report's text; a quote mark the report knows the turn of opens the session at that turn. */
-function StudioInsightReportDocument({ agentId, markdown, references }: { agentId: string; markdown: string; references: StudioFlywheelReport['references'] }) {
+/**
+ * The report's text. A quote mark the report knows the turn of is a link to the session at that turn; a plain click on it
+ * shows the turn over the report instead, so the reader keeps their place, and the link still opens in a new tab.
+ */
+function StudioInsightReportDocument({ agentId, markdown, references, onOpenTurn }: {
+  agentId: string
+  markdown: string
+  references: StudioFlywheelReport['references']
+  onOpenTurn(target: { sessionId: string; turn: number }): void
+}) {
   const document = useMemo(() => studioInsightReportDocument(agentId, markdown, references), [agentId, markdown, references])
-  return <div className="flywheel-doc flywheel-report">{document}</div>
+
+  // Asked before the link's own handler, which leaves a click somebody already answered alone.
+  function openCitation(event: MouseEvent<HTMLDivElement>): void {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    const mark = event.target instanceof Element ? event.target.closest('a.flywheel-ref') : null
+    const target = mark === null ? null : studioInsightReportCitationOf(mark.textContent, references)
+    if (target === null) return
+    event.preventDefault()
+    onOpenTurn(target)
+  }
+
+  return <div className="flywheel-doc flywheel-report" onClickCapture={openCitation}>{document}</div>
 }
 
 function StudioInsightDayReport({ workspace, day }: { workspace: StudioInsightWorkspace; day: string }) {
-  const { agentId, editable, reload: reloadPage } = workspace
+  const { agentId, editable, openDrawer, reload: reloadPage } = workspace
   const alert = useStudioAlert()
   const [starting, setStarting] = useState(false)
   const reading = useStudioInsightReading(useCallback(() => studioApi.flywheelReport(agentId, day), [agentId, day]), workspace.refreshKey)
@@ -94,7 +115,7 @@ function StudioInsightDayReport({ workspace, day }: { workspace: StudioInsightWo
       {report !== null && report.markdown !== null && report.outdated && !pending && (
         <div className="flywheel-notice">这份日报生成以后，当天有对话重新评过分，正文里的数字可能和其他页对不上。{editable && '请重新生成。'}</div>
       )}
-      {report !== null && report.markdown !== null && <StudioInsightReportDocument agentId={agentId} markdown={report.markdown} references={report.references} />}
+      {report !== null && report.markdown !== null && <StudioInsightReportDocument agentId={agentId} markdown={report.markdown} onOpenTurn={target => openDrawer({ kind: 'turn', target })} references={report.references} />}
     </section>
   )
 }

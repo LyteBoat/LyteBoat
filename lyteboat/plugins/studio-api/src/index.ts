@@ -139,7 +139,7 @@ export default class StudioApiRoutes {
     maxBodyBytes: z.natural().default(1024 * 1024),
     lyteboatBin: z.string(),
     flywheelWorkerStaleMs: z.natural().min(1).default(STUDIO_DEFAULT_FLYWHEEL_WORKER_STALE_MS),
-    flywheelRedactions: z.array(z.object({ name: z.string().required(), pattern: z.string().required(), placeholder: z.string().required() })),
+    flywheelRedactions: z.array(z.object({ name: z.string().required(), pattern: z.string().required(), placeholder: z.string().required() })).default([...STUDIO_FLYWHEEL_DEFAULT_REDACTIONS]),
   })
 
   /**

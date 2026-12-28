@@ -4,13 +4,55 @@ import { studioInsightAlignmentFixture, studioInsightCapabilityFixture } from '.
 
 test('the watch table lists the anomalies by level, then the bottlenecks, the new demands in one row, and the unused capabilities in one row', () => {
   expect(studioInsightWatchRows(studioInsightAlignmentFixture())).toEqual([
-    { key: 'anomaly-boundary_violation', badge: 'P0', tone: 'err', subject: '红线越界', figure: '1 起' },
-    { key: 'anomaly-tool_error', badge: 'P1', tone: 'warn', subject: '工具异常', detail: 'search_records', figure: '3 起' },
-    { key: 'anomaly-verification_failed', badge: 'P2', tone: '', subject: '数值核验失败', figure: '2 起' },
-    { key: 'bottleneck-booking', badge: '瓶颈', tone: 'warn', subject: '预约', figure: '均分 3.1、低分率 50%' },
-    { key: 'new-demand', badge: '新需求', tone: '', subject: '导出报表、批量修改', figure: '3 轮' },
+    { key: 'anomaly-boundary_violation', badge: 'P0', tone: 'err', subject: '红线越界', figure: '1 起', target: { kind: 'turns', filter: { anomaly: 'boundary_violation' } } },
+    { key: 'anomaly-tool_error', badge: 'P1', tone: 'warn', subject: '工具异常', detail: 'search_records', figure: '3 起', target: { kind: 'turns', filter: { anomaly: 'tool_error' } } },
+    { key: 'anomaly-verification_failed', badge: 'P2', tone: '', subject: '数值核验失败', figure: '2 起', target: { kind: 'turns', filter: { anomaly: 'verification_failed' } } },
+    { key: 'bottleneck-booking', badge: '瓶颈', tone: 'warn', subject: '预约', figure: '均分 3.1、低分率 50%', target: { kind: 'turns', filter: { capabilityId: 'booking' } } },
+    { key: 'new-demand', badge: '新需求', tone: '', subject: '导出报表、批量修改', figure: '3 轮', target: { kind: 'turns', filter: { newDemand: true } } },
     { key: 'idle', badge: '未使用', tone: '', subject: '归档', figure: '0 命中' },
   ])
+})
+
+test('an anomaly row opens the turns with that anomaly', () => {
+  const rows = studioInsightWatchRows(studioInsightAlignmentFixture({ anomalies: [{ key: 'false_rejection', level: 'P1', count: 2 }], capabilities: [], newDemands: [] }))
+
+  expect(rows.map(row => row.target)).toEqual([{ kind: 'turns', filter: { anomaly: 'false_rejection' } }])
+})
+
+test('a bottleneck row opens the turns of its capability', () => {
+  const rows = studioInsightWatchRows(studioInsightAlignmentFixture({ anomalies: [], newDemands: [] }))
+
+  expect(rows.find(row => row.key === 'bottleneck-booking')?.target).toEqual({ kind: 'turns', filter: { capabilityId: 'booking' } })
+})
+
+test('the new demands\' row opens the turns that asked for something new', () => {
+  const rows = studioInsightWatchRows(studioInsightAlignmentFixture({ anomalies: [], capabilities: [] }))
+
+  expect(rows.map(row => row.target)).toEqual([{ kind: 'turns', filter: { newDemand: true } }])
+})
+
+test('the unused capabilities\' row opens nothing', () => {
+  const rows = studioInsightWatchRows(studioInsightAlignmentFixture({ anomalies: [], newDemands: [], capabilities: [studioInsightCapabilityFixture('archive', '归档')] }))
+
+  expect(rows.map(row => [row.key, row.target])).toEqual([['idle', undefined]])
+})
+
+test('the watch table lists the undecided issues after the anomalies, and the row opens the 问题 tab', () => {
+  const rows = studioInsightWatchRows(studioInsightAlignmentFixture({ newDemands: [] }), 7)
+
+  expect(rows.map(row => row.key)).toEqual(['anomaly-boundary_violation', 'anomaly-tool_error', 'anomaly-verification_failed', 'issues', 'bottleneck-booking', 'idle'])
+  expect(rows.find(row => row.key === 'issues')).toEqual({ key: 'issues', badge: '问题', tone: 'warn', subject: '待确认的问题（全部日期）', figure: '7 条', target: { kind: 'issues' } })
+})
+
+test('the watch table has no row of issues for a user who may not see them', () => {
+  const alignment = studioInsightAlignmentFixture()
+
+  expect(studioInsightWatchRows(alignment, null).some(row => row.key === 'issues')).toBe(false)
+  expect(studioInsightWatchRows(alignment).some(row => row.key === 'issues')).toBe(false)
+})
+
+test('the watch table has no row of issues when none waits for a decision', () => {
+  expect(studioInsightWatchRows(studioInsightAlignmentFixture(), 0).some(row => row.key === 'issues')).toBe(false)
 })
 
 test('the watch table lists the bottleneck with the lowest mean first, and one without a mean last', () => {
@@ -38,5 +80,5 @@ test('the watch table calls no capability unused in a span without a judged turn
 test('the watch table names no tool beside a tool anomaly when the turn metrics hold no failed call', () => {
   const rows = studioInsightWatchRows(studioInsightAlignmentFixture({ tools: [], anomalies: [{ key: 'tool_error', level: 'P1', count: 2 }, { key: 'system_error', level: 'P1', count: 0 }], capabilities: [], newDemands: [] }))
 
-  expect(rows).toEqual([{ key: 'anomaly-tool_error', badge: 'P1', tone: 'warn', subject: '工具异常', figure: '2 起' }])
+  expect(rows).toEqual([{ key: 'anomaly-tool_error', badge: 'P1', tone: 'warn', subject: '工具异常', figure: '2 起', target: { kind: 'turns', filter: { anomaly: 'tool_error' } } }])
 })

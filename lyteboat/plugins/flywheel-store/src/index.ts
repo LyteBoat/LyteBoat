@@ -16,15 +16,16 @@
 
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import type { FlywheelDayRange, FlywheelEvaluationRecord, FlywheelJobClaim, FlywheelStoredEvaluation, FlywheelTurnFilter, FlywheelTurnRef, FlywheelTurnReviewLink, FlywheelVerdict } from '@lyteboat/contracts/flywheel'
+import type { FlywheelDayRange, FlywheelEvaluationRecord, FlywheelIssueStatus, FlywheelJobClaim, FlywheelStoredEvaluation, FlywheelTurnFilter, FlywheelTurnRef, FlywheelTurnReviewLink, FlywheelVerdict } from '@lyteboat/contracts/flywheel'
 import type {} from '@lyteboat/datasource-sql'
 import { FlywheelDatabase, flywheelDatabase } from './flywheel-database.ts'
 import { FLYWHEEL_TABLES_OWNER, flywheelMigrations } from './flywheel-migrations.ts'
 import { flywheelDayOf } from './flywheel-day.ts'
 import type { FlywheelTurnEvidenceTable } from './flywheel-tables.ts'
-import { flywheelScoreAggregates } from './insight-score-summary.ts'
 import { chargeFlywheelJobAttempt, endFlywheelJobAttempt, isFlywheelJobClaimCurrent } from './job-rows.ts'
+import { readFlywheelListedEvaluationRows } from './turn-evaluation-listing.ts'
 import { flywheelEvaluationId, storedFlywheelEvaluationOf, writeFlywheelEvaluation } from './turn-evaluation-rows.ts'
+import { readFlywheelTurnReviewLinks } from './turn-review-links.ts'
 
 /** Whether this process can use the flywheel's tables, and why not. */
 export type FlywheelStoreAvailability =
@@ -59,7 +60,7 @@ export interface FlywheelEvaluationQuery {
   sessionId?: string
   verdicts?: FlywheelVerdict[]
   capabilityId?: string
-  /** The conditions a list of judged turns shares with the statistics; a turn must meet all that are given. */
+  /** The conditions a list of judged turns shares with the statistics; a turn must meet all that are given. A filter narrows the turns of `days`, which it needs. */
   filter?: FlywheelTurnFilter
   /** Newest question first (`asked`, the default), or lowest score first with the turns that have no score that counts last (`score`). */
   order?: 'asked' | 'score'
@@ -132,6 +133,7 @@ export interface FlywheelStore {
   /**
    * @param query - which evaluations.
    * @returns one page, and the count and scores of all that match.
+   * @throws when the query has a filter and no span of days.
    */
   listEvaluations(query: FlywheelEvaluationQuery): Promise<FlywheelEvaluationPage>
   /**
@@ -180,6 +182,9 @@ const Config: z<Config> = z.object({
   timeZone: z.string().default(DEFAULT_TIME_ZONE),
   probeIntervalMs: z.natural().min(100).default(DEFAULT_PROBE_INTERVAL_MS),
 })
+
+/** The statuses of an issue a person confirmed and nobody fixed yet: its long text outlives the retention. */
+const ISSUE_STATUSES_KEPT_WHOLE: readonly FlywheelIssueStatus[] = ['confirmed', 'converted', 'reopened']
 
 /** Host service: the judged turns, and the database handle the package's other services share. */
 export default class FlywheelStoreService extends Service implements FlywheelStore {
@@ -239,29 +244,23 @@ export default class FlywheelStoreService extends Service implements FlywheelSto
   }
 
   async listEvaluations(query: FlywheelEvaluationQuery): Promise<FlywheelEvaluationPage> {
-    if (query.days !== undefined || query.filter !== undefined || query.order !== undefined || query.withReviews !== undefined) throw new Error('not implemented')
-    const db = this[flywheelDatabase].handle()
     // No dialect agrees on an empty `in ()`; no verdict matches none.
     if (query.verdicts?.length === 0) return { evaluations: [], total: 0, scored: 0, scoreSum: 0 }
-    let matching = db.selectFrom('flywheel_turn_evaluations').where('agent_id', '=', query.agentId)
-    if (query.since !== undefined) matching = matching.where('asked_at', '>=', query.since)
-    if (query.until !== undefined) matching = matching.where('asked_at', '<', query.until)
-    if (query.sessionId !== undefined) matching = matching.where('session_id', '=', query.sessionId)
-    if (query.verdicts !== undefined) matching = matching.where('verdict', 'in', query.verdicts)
-    if (query.capabilityId !== undefined) matching = matching.where('capability_id', '=', query.capabilityId)
-    const { total, scored, score_sum: scoreSum } = await matching
-      .select(({ fn }) => [fn.countAll<number>().as('total'), flywheelScoreAggregates.scoredCount.as('scored'), flywheelScoreAggregates.scoreSum.as('score_sum')])
-      .executeTakeFirstOrThrow()
-    const rows = await matching.selectAll()
-      .orderBy('asked_at', 'desc').orderBy('session_id').orderBy('turn', 'desc')
-      .limit(query.limit).offset(query.offset ?? 0)
-      .execute()
+    const db = this[flywheelDatabase].handle()
+    const { rows, total, scored, scoreSum, reviews: agentReviews } = await readFlywheelListedEvaluationRows(db, query)
     const evidence = new Map<string, FlywheelTurnEvidenceTable>()
     if (query.withEvidence === true && rows.length > 0) {
       const kept = await db.selectFrom('flywheel_turn_evidence').selectAll().where('evaluation_id', 'in', rows.map(row => row.id)).execute()
       for (const row of kept) evidence.set(row.evaluation_id, row)
     }
-    return { evaluations: rows.map(row => storedFlywheelEvaluationOf(row, evidence.get(row.id))), total: Number(total), scored: Number(scored), scoreSum: Number(scoreSum ?? 0) }
+    const reviews = query.withReviews === true
+      ? agentReviews ?? await readFlywheelTurnReviewLinks(db, query.agentId, [...new Set(rows.map(row => row.session_id))])
+      : undefined
+    const evaluations = rows.map((row) => {
+      const review = reviews?.get(row.id)
+      return { ...storedFlywheelEvaluationOf(row, evidence.get(row.id)), ...(review === undefined ? {} : { review }) }
+    })
+    return { evaluations, total, scored, scoreSum }
   }
 
   async readEvaluation(turn: FlywheelTurnRef): Promise<FlywheelStoredEvaluation | undefined> {
@@ -288,7 +287,12 @@ export default class FlywheelStoreService extends Service implements FlywheelSto
         .where('day', '<', firstKeptDay)
         .where(({ eb, or }) => or([eb('markdown', 'is not', null), eb('error', 'is not', null)]))
         .executeTakeFirst()
-      return { evidence: Number(evidence.numDeletedRows), jobs: Number(jobs.numDeletedRows), reports: Number(reports.numUpdatedRows), issues: 0 }
+      const issues = await trx.updateTable('flywheel_issues').set({ question_excerpt: null, judgment: null, case_draft: null })
+        .where('asked_at', '<', before)
+        .where('status', 'not in', ISSUE_STATUSES_KEPT_WHOLE)
+        .where(({ eb, or }) => or([eb('question_excerpt', 'is not', null), eb('judgment', 'is not', null), eb('case_draft', 'is not', null)]))
+        .executeTakeFirst()
+      return { evidence: Number(evidence.numDeletedRows), jobs: Number(jobs.numDeletedRows), reports: Number(reports.numUpdatedRows), issues: Number(issues.numUpdatedRows) }
     })
   }
 }

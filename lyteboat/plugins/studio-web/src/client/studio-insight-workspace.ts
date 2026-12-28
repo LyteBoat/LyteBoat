@@ -8,6 +8,7 @@
 
 import type { StudioFlywheelAgent, StudioFlywheelAlignment } from '@lyteboat/contracts/studio-flywheel'
 import type { StudioDayRange } from './studio-days.ts'
+import type { StudioFlywheelDrawer } from './studio-flywheel-workspace.ts'
 
 /** The page's root path. */
 export const STUDIO_INSIGHT_PATH = '/business'
@@ -58,10 +59,14 @@ export interface StudioInsightWorkspace {
   range: StudioDayRange
   /** The range's statistics; null until they are first read. */
   alignment: StudioFlywheelAlignment | null
+  /** The agent's issues nobody has confirmed or rejected, whatever the day; null for a user who may not see issues. */
+  openIssues: number | null
   /** Changes whenever the page reads again; a tab's own readings follow it. */
   refreshKey: number
   /** Show other days. */
   selectRange(range: StudioDayRange): void
   /** Read everything on the page again. */
   reload(): void
+  /** Show a drawer of the flywheel over the page, in place of the one on screen. */
+  openDrawer(drawer: StudioFlywheelDrawer): void
 }

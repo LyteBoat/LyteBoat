@@ -12,35 +12,111 @@
  * @module @lyteboat/studio-api/studio-flywheel-issue-routes
  */
 
+import { FLYWHEEL_ISSUE_ACTION_STATUSES, FLYWHEEL_ISSUE_STATUSES, FLYWHEEL_REVIEW_MAX_TURNS } from '@lyteboat/contracts/flywheel'
+import type { FlywheelIssue, FlywheelIssueStatus } from '@lyteboat/contracts/flywheel'
 import {
-  studioFlywheelIssueConfirmRequestSchema, studioFlywheelIssueFixRequestSchema, studioFlywheelIssueVerifyRequestSchema,
+  STUDIO_FLYWHEEL_ISSUES_LIMIT, studioFlywheelIssueConfirmRequestSchema, studioFlywheelIssueFixRequestSchema, studioFlywheelIssueVerifyRequestSchema,
   type StudioFlywheelIssue, type StudioFlywheelIssueActionAnswer, type StudioFlywheelIssueList,
 } from '@lyteboat/contracts/studio-flywheel'
-import type { StudioApiCall, StudioApiRoute } from './studio-api-router.ts'
+import { StudioApiError, type StudioApiCall, type StudioApiRoute } from './studio-api-router.ts'
+import { studioCallerOf, studioRequestOf } from './studio-auth-routes.ts'
 import { studioFlywheelIssueOf } from './studio-flywheel-issue-answer.ts'
-import { assertStudioFlywheelAgentScorable } from './studio-flywheel-query.ts'
+import { assertStudioFlywheelAgentScorable, studioFlywheelAgentIdOf, studioFlywheelAgentOf } from './studio-flywheel-query.ts'
+import { studioFlywheelRecheckTurnSeeds } from './studio-flywheel-review-targets.ts'
 import type { StudioFlywheelServices } from './studio-flywheel-services.ts'
 
 type StudioFlywheelIssueServices = Pick<StudioFlywheelServices, 'store' | 'agents' | 'reviews' | 'issues' | 'audit' | 'workerStaleMs'>
 
-function flywheelIssueList(services: StudioFlywheelIssueServices, call: StudioApiCall): Promise<StudioFlywheelIssueList> {
-  void [services, call, studioFlywheelIssueOf]
-  throw new Error('not implemented')
+/** How many fix versions a recheck's name lists; its scope keeps them all. */
+const RECHECK_NAME_VERSIONS = 2
+
+function issueStatusOf(query: URLSearchParams): FlywheelIssueStatus | undefined {
+  const status = query.get('status')
+  if (status === null || status === '') return undefined
+  const known = FLYWHEEL_ISSUE_STATUSES.find(candidate => candidate === status)
+  if (known === undefined) throw new StudioApiError('invalid_request', `status must be one of ${FLYWHEEL_ISSUE_STATUSES.join(', ')}`)
+  return known
 }
 
-function confirmFlywheelIssue(services: StudioFlywheelIssueServices, call: StudioApiCall): Promise<StudioFlywheelIssue> {
-  void [services, call, studioFlywheelIssueConfirmRequestSchema]
-  throw new Error('not implemented')
+/** The refusal of a whole batch; `moved` says what the issues were to be. */
+function statusRefusal(moved: string): StudioApiError {
+  return new StudioApiError('conflict', `one of the issues is not this agent's, or its status does not allow it to be ${moved}; nothing was changed`)
 }
 
-function fixFlywheelIssues(services: StudioFlywheelIssueServices, call: StudioApiCall): Promise<StudioFlywheelIssueActionAnswer> {
-  void [services, call, studioFlywheelIssueFixRequestSchema]
-  throw new Error('not implemented')
+async function flywheelIssueList({ agents, reviews, issues }: StudioFlywheelIssueServices, call: StudioApiCall): Promise<StudioFlywheelIssueList> {
+  const status = issueStatusOf(call.query)
+  const { agentId } = await studioFlywheelAgentOf(agents, studioFlywheelAgentIdOf(call.query))
+  const ledger = await issues.list({ agentId, ...status === undefined ? {} : { statuses: [status] }, limit: STUDIO_FLYWHEEL_ISSUES_LIMIT })
+  const names = new Map((await reviews.list(agentId)).map(review => [review.id, review.name]))
+  return { counts: ledger.counts, issues: ledger.issues.map(issue => studioFlywheelIssueOf(issue, names.get(issue.reviewId) ?? null)) }
 }
 
-function verifyFlywheelIssues(services: StudioFlywheelIssueServices, call: StudioApiCall): Promise<StudioFlywheelIssueActionAnswer> {
-  void [services, call, studioFlywheelIssueVerifyRequestSchema, assertStudioFlywheelAgentScorable]
-  throw new Error('not implemented')
+async function confirmFlywheelIssue({ agents, reviews, issues, audit }: StudioFlywheelIssueServices, call: StudioApiCall): Promise<StudioFlywheelIssue> {
+  const actor = studioCallerOf(call).userId
+  const { agentId: requestedAgent, state, category, rootCause } = await studioRequestOf(call, studioFlywheelIssueConfirmRequestSchema)
+  const issueId = call.params['id'] ?? ''
+  const { agentId } = await studioFlywheelAgentOf(agents, requestedAgent)
+  const issue = await issues.confirm({ agentId, issueId, state, ...category === undefined ? {} : { category }, ...rootCause === undefined ? {} : { rootCause }, actor }, Date.now())
+  if (issue === 'not_found') throw new StudioApiError('not_found', `agent ${agentId} has no review turn ${issueId}`)
+  if (issue === 'not_judged') throw new StudioApiError('conflict', `review turn ${issueId} has no judgment to decide about`)
+  await audit.record({ actor, action: 'flywheel.issue.confirm', agentId, issueId, state })
+  return studioFlywheelIssueOf(issue, (await reviews.read(agentId, issue.reviewId))?.review.name ?? null)
+}
+
+async function fixFlywheelIssues({ agents, issues, audit }: StudioFlywheelIssueServices, call: StudioApiCall): Promise<StudioFlywheelIssueActionAnswer> {
+  const actor = studioCallerOf(call).userId
+  const request = await studioRequestOf(call, studioFlywheelIssueFixRequestSchema)
+  const { issueIds, fixVersion } = request
+  const { agentId } = await studioFlywheelAgentOf(agents, request.agentId)
+  const updated = await issues.markFixed(agentId, issueIds, fixVersion, Date.now())
+  if (updated === 'status_not_allowed') throw statusRefusal('marked fixed')
+  await audit.record({ actor, action: 'flywheel.issue.fix', agentId, fixVersion, issues: updated, issueIds: issueIds.join(',') })
+  return { updated, reviewId: null }
+}
+
+/** Start a review of the turns asked since the earliest fix of the issues; no issue changes. */
+async function recheckFlywheelIssues(services: StudioFlywheelIssueServices, recheck: { actor: string; agentId: string; issueIds: readonly string[]; now: number }): Promise<string> {
+  const { reviews, issues } = services
+  const { actor, agentId, now } = recheck
+  const allowed: readonly FlywheelIssueStatus[] = FLYWHEEL_ISSUE_ACTION_STATUSES.recheck
+  const fixed: FlywheelIssue[] = []
+  for (const issueId of new Set(recheck.issueIds)) {
+    const issue = await issues.read(agentId, issueId)
+    if (issue === undefined || !allowed.includes(issue.status)) throw statusRefusal('rechecked')
+    fixed.push(issue)
+  }
+  const seeds = await studioFlywheelRecheckTurnSeeds(services, agentId, Math.min(...fixed.map(issue => issue.fixedAt ?? issue.askedAt)))
+  if (seeds.length === 0) throw new StudioApiError('conflict', `no judged turn of agent ${agentId} was asked since the fix, so there is nothing to recheck yet`)
+  const fixVersions = [...new Set(fixed.flatMap(issue => issue.fixVersion === undefined ? [] : [issue.fixVersion]))].sort()
+  const { review } = await reviews.create({
+    agentId,
+    kind: 'recheck',
+    name: `修复复检 · ${fixVersions.slice(0, RECHECK_NAME_VERSIONS).join(', ')}`,
+    scope: { requestedTurns: seeds.length, turnLimit: FLYWHEEL_REVIEW_MAX_TURNS, fixVersions },
+    createdBy: actor,
+    turns: seeds,
+  }, now)
+  return review.id
+}
+
+async function verifyFlywheelIssues(services: StudioFlywheelIssueServices, call: StudioApiCall): Promise<StudioFlywheelIssueActionAnswer> {
+  const { agents, issues, audit, workerStaleMs } = services
+  const actor = studioCallerOf(call).userId
+  const request = await studioRequestOf(call, studioFlywheelIssueVerifyRequestSchema)
+  const { issueIds, action } = request
+  const now = Date.now()
+  const agent = await studioFlywheelAgentOf(agents, request.agentId, now)
+  const { agentId } = agent
+  if (action === 'recheck') {
+    assertStudioFlywheelAgentScorable(agent, now, workerStaleMs)
+    const reviewId = await recheckFlywheelIssues(services, { actor, agentId, issueIds, now })
+    await audit.record({ actor, action: 'flywheel.issue.verify', agentId, verification: action, reviewId, issues: issueIds.length, issueIds: issueIds.join(',') })
+    return { updated: 0, reviewId }
+  }
+  const updated = await issues.verify(agentId, issueIds, action, now)
+  if (updated === 'status_not_allowed') throw statusRefusal(action === 'verified' ? 'marked verified' : 'reopened')
+  await audit.record({ actor, action: 'flywheel.issue.verify', agentId, verification: action, issues: updated, issueIds: issueIds.join(',') })
+  return { updated, reviewId: null }
 }
 
 /**
