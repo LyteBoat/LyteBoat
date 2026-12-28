@@ -2499,7 +2499,7 @@ patch 里一行的 `config` 整个换掉原来那一行的，不合并。`flywhe
 **预算与保留期。** 每个 agent 有自己的 token 预算，默认每天 2000 万、每分钟 20 万，打分和写日报共用。排队超过两天还没轮到的任务放弃，以 `expired` 失败（`jobMaxAgeMs`）。评分的长文本（问题摘录、证据、模型原始输出）、日报的正文和引用、已结束的任务默认留 90 天，到期清理；分数和结论留着。日报按它写的是哪一天算。这些都是 `flywheel-worker` 行的配置（`lyteboat/plugins/flywheel-worker/src/flywheel-worker-config.ts`），用 `--patch` 改：
 
 ```yaml
-# flywheel.patch.yml：lyteboat flywheel --agents ./agents --patch ./flywheel.patch.yml
+# flywheel.patch.yml：lyteboat flywheel --patch ./flywheel.patch.yml --agents ./agents，--patch 要写在 --agents 前面
 - id: flywheel-worker
   config:
     dailyTokenLimit: 5000000

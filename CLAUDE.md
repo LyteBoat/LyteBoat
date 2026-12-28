@@ -233,7 +233,7 @@ Conventions:
 | Everything | `pnpm run check` (lint + test + dsh-compat) |
 | Show one test's console output | `npx vitest run <file> --silent=false --reporter=verbose` |
 | dsh's own web app and one-shot task (the native base) | `node lyteboat/apps/cli/lib/bin.js web --no-open` · `node lyteboat/apps/cli/lib/bin.js headless "task"` (needs `DEEPSEEK_API_KEY` or a scripted model via `DEEPSEEK_BASE_URL`) |
-| A plugin file | `node lyteboat/apps/cli/lib/bin.js serve --agents ./examples/agents --plugin ./my-plugin.mjs` (on the business base; `headless --plugin` on the native one-shot) |
+| A plugin file | `node lyteboat/apps/cli/lib/bin.js serve --plugin ./my-plugin.mjs --agents ./examples/agents` (on the business base; `headless --plugin` on the native one-shot) |
 | Run an agent's eval cases | `node lyteboat/apps/cli/lib/bin.js eval --agents ./examples/agents --agent finance` (a real run: needs `DEEPSEEK_API_KEY`) |
 | Replay a recorded eval run (no key) | `node lyteboat/apps/cli/lib/bin.js eval --agents ./examples/agents --agent finance --model replay --from examples/agents/finance/evals/baseline` |
 | Serve agents over HTTP | `node lyteboat/apps/cli/lib/bin.js serve --agents ./examples/agents` (`POST /chat`; `--port`, `--host`, `--auth shared-secret`) |
