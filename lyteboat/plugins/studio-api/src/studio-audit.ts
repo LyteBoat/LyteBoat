@@ -15,6 +15,7 @@ type StudioAuditAction =
   | 'flywheel.demand.merge' | 'flywheel.report.generate' | 'flywheel.scoring.set' | 'flywheel.day.reassess'
   | 'flywheel.review.create' | 'flywheel.review.cancel' | 'flywheel.review.delete'
   | 'flywheel.issue.confirm' | 'flywheel.issue.fix' | 'flywheel.issue.verify' | 'flywheel.case.draft' | 'flywheel.case.write'
+  | 'ontology.confirm' | 'ontology.cancel'
 
 /** One line of the audit log, beside its time. */
 interface StudioAuditEntry {

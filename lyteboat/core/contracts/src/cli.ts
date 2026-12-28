@@ -1,8 +1,10 @@
 /**
  * The JSON the lyteboat launcher prints for scripts and for the Studio, which
  * reads another process's output: `lyteboat inspect --result json` (what an
- * agent is made of, once mounted) and `lyteboat flywheel status --result
- * json` (the scoring database, its agents, and its job counts).
+ * agent is made of, once mounted), `lyteboat flywheel status --result
+ * json` (the scoring database, its agents, and its job counts), and `lyteboat
+ * ontology check | build | search | impact --result json` (what the checks
+ * found, what each domain holds, the nodes a search hit, and what a change touches).
  * Types, the rule ids of a skill's deterministic checks, the row ids of the
  * mode runners the launcher checks, and the zod schemas a reader validates that
  * output with; no other runtime behavior.
@@ -13,6 +15,7 @@ import { z } from 'zod'
 import { lyteboatAgentIdentitySchema } from './index.ts'
 import type { LyteboatAgentIdentity } from './index.ts'
 import type { FlywheelAgentState, FlywheelJobKind, FlywheelJobStatus } from './flywheel.ts'
+import type { OntologyDomainData, OntologyIssue } from './ontology.ts'
 import type { StudioSkillRouting, StudioTool } from './studio.ts'
 
 /**
@@ -20,7 +23,7 @@ import type { StudioSkillRouting, StudioTool } from './studio.ts'
  * launcher (and the composition harness, which mirrors it) fails a startup that
  * leaves an enabled one inactive.
  */
-export const LYTEBOAT_MODE_RUNNER_IDS = ['lyteboat-serve', 'lyteboat-eval', 'lyteboat-studio', 'lyteboat-inspect', 'lyteboat-flywheel'] as const
+export const LYTEBOAT_MODE_RUNNER_IDS = ['lyteboat-serve', 'lyteboat-eval', 'lyteboat-studio', 'lyteboat-inspect', 'lyteboat-flywheel', 'lyteboat-ontology'] as const
 
 /**
  * A skill's deterministic checks: its lyteboat metadata parses; every tool it
@@ -154,3 +157,52 @@ export type LyteboatFlywheelStatus = {
   /** How many jobs are in each status, by kind; absent when the database is not usable. */
   jobs?: Record<FlywheelJobKind, Record<FlywheelJobStatus, number>>
 }
+
+/** What the checks found on an ontology, as `lyteboat ontology check` and `build` print it. */
+interface LyteboatOntologyFindings {
+  /** Every finding, errors and warnings, in the order of the checks; a `filePath` is relative to the ontology root. */
+  issues: OntologyIssue[]
+  errors: number
+  warnings: number
+}
+
+/** What `lyteboat ontology check --result json` prints. */
+export interface LyteboatOntologyCheckResult extends LyteboatOntologyFindings {
+  command: 'check'
+}
+
+/** What `lyteboat ontology build --result json` prints. */
+export interface LyteboatOntologyBuildResult extends LyteboatOntologyFindings {
+  command: 'build'
+  /** The hash of the source the graph was compiled from. */
+  versionId: string
+  nodes: number
+  edges: number
+  /** Each domain, with how many nodes it has of each kind. */
+  domains: (OntologyDomainData & { nodeCounts: Record<string, number> })[]
+}
+
+/** What `lyteboat ontology search --result json` prints. */
+export interface LyteboatOntologySearchResult {
+  command: 'search'
+  query: string
+  /** The nodes that matched, best first; empty when none did. */
+  hits: { nodeId: string; kind: string; label: string; matchedText: string; description: string }[]
+}
+
+/** What `lyteboat ontology impact --result json` prints. */
+export interface LyteboatOntologyImpactResult {
+  command: 'impact'
+  nodeId: string
+  /** False: the ontology has no such node, and the lists are empty. */
+  found: boolean
+  /** The business nodes a change touches, tests included. `depth` counts the layers of business relations from 1 and `viaId` is the node of the layer before; a node reached only through the code has depth 0 and an empty `viaId`. */
+  nodes: { nodeId: string; kind: string; label: string; depth: number; viaId: string; filePath: string; line: number }[]
+  /** The functions and classes a change touches that are no business node. */
+  codeNodes: { nodeId: string; filePath: string; line: number }[]
+  /** The code's side hit its limit, and `codeNodes` is a part of it. */
+  truncated: boolean
+}
+
+/** What `lyteboat ontology … --result json` prints, by command. */
+export type LyteboatOntologyCliResult = LyteboatOntologyCheckResult | LyteboatOntologyBuildResult | LyteboatOntologySearchResult | LyteboatOntologyImpactResult

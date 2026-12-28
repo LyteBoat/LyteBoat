@@ -1,8 +1,8 @@
 /**
  * The service app's command-line provider: it parses `--agents` or
- * `--release`, `--host`, `--port`, `--auth`, and `--secret-env`, checks them,
- * and publishes {@link LYTEBOAT_SERVE_STARTUP_SERVICE}, which the agent
- * catalog, web server, and chat-api rows read from lazy config. A release
+ * `--release`, `--ontology`, `--host`, `--port`, `--auth`, and `--secret-env`,
+ * checks them, and publishes {@link LYTEBOAT_SERVE_STARTUP_SERVICE}, which the
+ * agent catalog, ontology, web server, and chat-api rows read from lazy config. A release
  * lock (`lyteboat release` writes it) lies in its agent's directory; serving
  * it declares that agent alone, pinned to what the lock says. The lock's dsh
  * release is checked here, before any row that reads the invocation starts,
@@ -29,6 +29,8 @@ export interface LyteboatServeStartupValues {
   include: string[]
   /** What each released agent must be, by id; empty without `--release`. */
   pinnedAgents: Record<string, AgentCatalogPin>
+  /** The ontology root (`--ontology`), absolute; absent: no ontology is loaded, and an agent that names a domain fails to mount. */
+  ontologyRoot?: string
   /** The listen host: loopback, or every interface. */
   host: '127.0.0.1' | '0.0.0.0'
   /** The listen port; 0 asks the OS for one. */
@@ -68,6 +70,14 @@ function readReleaseLock(program: Command, file: string, dshBase: string): { dir
   return { dir, release }
 }
 
+/** The `--ontology` directory, absolute; undefined when the flag is absent. A path that is no directory is a usage error. */
+function ontologyRootOf(program: Command, dir: string | undefined): string | undefined {
+  if (dir === undefined) return undefined
+  const root = resolve(dir)
+  if (!existsSync(root) || !statSync(root).isDirectory()) program.error(`error: --ontology directory not found: ${root}`)
+  return root
+}
+
 function command(): Command {
   return new Command()
     .name('lyteboat serve')
@@ -75,6 +85,7 @@ function command(): Command {
     .helpOption('-h, --help', 'show this help')
     .option('--agents <dir>', 'a directory of agents to serve (repeatable)', collect)
     .option('--release <file>', 'an agent\'s release lock, <agent>/agent.release.json: serve that agent, pinned to the lock (repeatable; not with --agents)', collect)
+    .option('--ontology <dir>', 'the ontology root: each subdirectory with a src/index.ts is one domain; needed by an agent that names ontology domains')
     .option('--host <host>', 'listen on 127.0.0.1 (the default) or 0.0.0.0', '127.0.0.1')
     .option('--port <port>', 'listen port; 0 picks a free one', '8080')
     .option('--auth <mode>', 'none (only on 127.0.0.1) or shared-secret (Authorization: Bearer <secret>)', 'none')
@@ -83,6 +94,7 @@ function command(): Command {
 Examples:
   lyteboat serve --agents ./agents                              serve on http://127.0.0.1:8080 without auth
   lyteboat serve --release ./agents/finance/agent.release.json  serve finance exactly as released
+  lyteboat serve --agents ./agents --ontology ./ontology        serve agents that name domains of ./ontology
   LYTEBOAT_CHAT_SECRET=… lyteboat serve --agents ./agents --host 0.0.0.0 --auth shared-secret
                                                                  serve on every interface behind a bearer token
 `)
@@ -93,7 +105,8 @@ export default class LyteboatServeStartup {
   static inject = ['cmdlineArgs', 'lyteboatDistro']
 
   /**
-   * Parse and provide the invocation. A missing or unknown agent root, a lock
+   * Parse and provide the invocation. A missing or unknown agent root, an
+   * `--ontology` that is no directory, a lock
    * that cannot be served, both `--agents` and `--release`, a host other than
    * the two, a bad port, or `--auth none` on every interface is a usage error,
    * so nothing is provided.
@@ -102,7 +115,7 @@ export default class LyteboatServeStartup {
   constructor(ctx: Context) {
     const program = command()
     program.action(() => {
-      const options = program.opts<{ agents?: string[]; release?: string[]; host: string; port: string; auth: string; secretEnv: string }>()
+      const options = program.opts<{ agents?: string[]; release?: string[]; ontology?: string; host: string; port: string; auth: string; secretEnv: string }>()
       const releaseFiles = options.release ?? []
       if (releaseFiles.length > 0 && options.agents !== undefined) program.error('error: --release and --agents are exclusive: serve released agents, or every agent of the directories')
       const releases = releaseFiles.map(file => readReleaseLock(program, file, ctx.lyteboatDistro.dsh))
@@ -114,6 +127,7 @@ export default class LyteboatServeStartup {
       for (const dir of agentRoots) {
         if (!existsSync(dir) || !statSync(dir).isDirectory()) program.error(`error: --agents directory not found: ${dir}`)
       }
+      const ontologyRoot = ontologyRootOf(program, options.ontology)
       const pinnedAgents = Object.fromEntries(releases.map(({ release: { agent, files } }) => [agent.id, { version: agent.version, digest: agent.digest, files }]))
       if (options.host !== '127.0.0.1' && options.host !== '0.0.0.0') program.error('error: --host must be 127.0.0.1 or 0.0.0.0')
       const port = Number(options.port)
@@ -127,6 +141,7 @@ export default class LyteboatServeStartup {
         agentRoots,
         include,
         pinnedAgents,
+        ...ontologyRoot === undefined ? {} : { ontologyRoot },
         host,
         port,
         auth,

@@ -1,6 +1,7 @@
 /**
  * The inspect app's command-line provider. `lyteboat inspect --agents <dir>
- * --agent <id>` names the agent to mount and inspect; `--result json` prints
+ * --agent <id>` names the agent to mount and inspect; `--ontology <dir>` is
+ * the ontology root an agent that names domains needs; `--result json` prints
  * the finding as one JSON object instead of text. A bad flag or a missing
  * directory is a usage error (exit 2), so nothing is provided.
  * @module @lyteboat/inspect/startup
@@ -20,6 +21,8 @@ export interface LyteboatInspectStartupValues {
   /** Absolute agent roots. */
   agentRoots: string[]
   agent: string
+  /** The ontology root (`--ontology`), absolute; absent: no ontology is loaded, and an agent that names a domain fails to mount. */
+  ontologyRoot?: string
   result: 'text' | 'json'
 }
 
@@ -33,6 +36,14 @@ const collect = (value: string, previous: string[] = []): string[] => [...previo
 
 const USAGE = { exitCode: 2 }
 
+/** The `--ontology` directory, absolute; undefined when the flag is absent. A path that is no directory is a usage error. */
+function ontologyRootOf(program: Command, dir: string | undefined): string | undefined {
+  if (dir === undefined) return undefined
+  const root = resolve(dir)
+  if (!existsSync(root) || !statSync(root).isDirectory()) program.error(`error: --ontology directory not found: ${root}`, USAGE)
+  return root
+}
+
 function command(): Command {
   return new Command()
     .name('lyteboat inspect')
@@ -40,6 +51,7 @@ function command(): Command {
     .helpOption('-h, --help', 'show this help')
     .option('--agents <dir>', 'a directory of agents (repeatable, at least one)', collect)
     .option('--agent <id>', 'the agent to inspect')
+    .option('--ontology <dir>', 'the ontology root: each subdirectory with a src/index.ts is one domain; needed by an agent that names ontology domains')
     .option('--result <format>', 'text, or json (one object on stdout)', 'text')
     .addHelpText('after', `
 Examples:
@@ -59,7 +71,7 @@ export default class LyteboatInspectStartup {
   constructor(ctx: Context) {
     const program = command()
     program.action(() => {
-      const options = program.opts<{ agents?: string[]; agent?: string; result: string }>()
+      const options = program.opts<{ agents?: string[]; agent?: string; ontology?: string; result: string }>()
       const agentRoots = (options.agents ?? []).map(dir => resolve(dir))
       if (agentRoots.length === 0) program.error('error: at least one --agents directory is required', USAGE)
       for (const dir of agentRoots) {
@@ -67,10 +79,12 @@ export default class LyteboatInspectStartup {
       }
       const agent = options.agent ?? ''
       if (agent === '') program.error('error: --agent is required', USAGE)
+      const ontologyRoot = ontologyRootOf(program, options.ontology)
       if (options.result !== 'text' && options.result !== 'json') program.error('error: --result must be text or json', USAGE)
       ctx.provide(LYTEBOAT_INSPECT_STARTUP_SERVICE, {
         agentRoots,
         agent,
+        ...ontologyRoot === undefined ? {} : { ontologyRoot },
         // program.error() exits, but TypeScript cannot narrow through it.
         result: options.result === 'json' ? 'json' : 'text',
       } satisfies LyteboatInspectStartupValues)

@@ -1,0 +1,409 @@
+[
+  {
+    "name": "submit",
+    "tool": "ontology_execute",
+    "arguments": {
+      "mode": "submit",
+      "action": "order.CancelOrder",
+      "subject_id": "SO-1002",
+      "params": {
+        "reason": "不想要了"
+      }
+    },
+    "user_id": "U001",
+    "content": {
+      "action": "order.CancelOrder",
+      "subject_id": "SO-1002",
+      "params": {
+        "reason": "不想要了"
+      },
+      "mode": "submit",
+      "status": "pending_confirmation",
+      "reason": "",
+      "next": "等用户在页面上确认。不替用户确认，不重复提交。用户说确认过了，用 status 带 execution_id 查。用户说不办了，用 cancel 带 execution_id 取消。notices 里的提醒要告诉用户。",
+      "notices": [
+        "取消以后货款原路退回，一般三个工作日到账"
+      ],
+      "param_errors": [],
+      "rules": [
+        {
+          "rule_id": "order.no_parcel_shipped",
+          "subject_id": "SO-1002",
+          "status": "accept",
+          "reason": "",
+          "missing": []
+        }
+      ],
+      "missing": [],
+      "evidence": [
+        {
+          "fact": "order",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "0ee72b69a28cef9f"
+        },
+        {
+          "fact": "parcels",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "19fcae7ed8d9c6db"
+        }
+      ],
+      "needs_confirmation": true,
+      "execution_id": "<execution:submit>",
+      "receipt": null
+    },
+    "for_model": "{\"action\": \"order.CancelOrder\", \"subject_id\": \"SO-1002\", \"params\": {\"reason\": \"不想要了\"}, \"mode\": \"submit\", \"status\": \"pending_confirmation\", \"reason\": \"\", \"next\": \"等用户在页面上确认。不替用户确认，不重复提交。用户说确认过了，用 status 带 execution_id 查。用户说不办了，用 cancel 带 execution_id 取消。notices 里的提醒要告诉用户。\", \"notices\": [\"取消以后货款原路退回，一般三个工作日到账\"], \"param_errors\": [], \"rules\": [{\"rule_id\": \"order.no_parcel_shipped\", \"subject_id\": \"SO-1002\", \"status\": \"accept\", \"reason\": \"\", \"missing\": []}], \"missing\": [], \"evidence\": [{\"fact\": \"order\", \"source\": \"order.DemoOrderSource\", \"found\": true, \"reason\": \"\"}, {\"fact\": \"parcels\", \"source\": \"order.DemoOrderSource\", \"found\": true, \"reason\": \"\"}], \"needs_confirmation\": true, \"execution_id\": \"<execution:submit>\", \"receipt\": null}",
+    "events": [
+      {
+        "custom_type": "ontology_confirmation",
+        "payload": {
+          "execution_id": "<execution:submit>",
+          "action": "order.CancelOrder",
+          "action_label": "取消订单",
+          "subject_id": "SO-1002",
+          "params": {
+            "reason": "不想要了"
+          },
+          "notices": [
+            "取消以后货款原路退回，一般三个工作日到账"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "status-while-pending",
+    "tool": "ontology_execute",
+    "arguments": {
+      "mode": "status",
+      "execution_id": "<execution:submit>"
+    },
+    "user_id": "U001",
+    "content": {
+      "action": "order.CancelOrder",
+      "subject_id": "SO-1002",
+      "params": {
+        "reason": "不想要了"
+      },
+      "mode": "submit",
+      "status": "pending_confirmation",
+      "reason": "",
+      "next": "等用户在页面上确认。不替用户确认，不重复提交。用户说确认过了，用 status 带 execution_id 查。用户说不办了，用 cancel 带 execution_id 取消。notices 里的提醒要告诉用户。",
+      "notices": [
+        "取消以后货款原路退回，一般三个工作日到账"
+      ],
+      "param_errors": [],
+      "rules": [],
+      "missing": [],
+      "evidence": [],
+      "needs_confirmation": true,
+      "execution_id": "<execution:submit>",
+      "receipt": null
+    },
+    "for_model": "{\"action\": \"order.CancelOrder\", \"subject_id\": \"SO-1002\", \"params\": {\"reason\": \"不想要了\"}, \"mode\": \"submit\", \"status\": \"pending_confirmation\", \"reason\": \"\", \"next\": \"等用户在页面上确认。不替用户确认，不重复提交。用户说确认过了，用 status 带 execution_id 查。用户说不办了，用 cancel 带 execution_id 取消。notices 里的提醒要告诉用户。\", \"notices\": [\"取消以后货款原路退回，一般三个工作日到账\"], \"param_errors\": [], \"rules\": [], \"missing\": [], \"evidence\": [], \"needs_confirmation\": true, \"execution_id\": \"<execution:submit>\", \"receipt\": null}",
+    "events": []
+  },
+  {
+    "name": "submit-again-in-the-same-turn",
+    "tool": "ontology_execute",
+    "arguments": {
+      "mode": "submit",
+      "action": "order.CancelOrder",
+      "subject_id": "SO-1002",
+      "params": {
+        "reason": "不想要了"
+      }
+    },
+    "user_id": "U001",
+    "content": {
+      "action": "order.CancelOrder",
+      "subject_id": "SO-1002",
+      "params": {
+        "reason": "不想要了"
+      },
+      "mode": "submit",
+      "status": "pending_confirmation",
+      "reason": "",
+      "next": "等用户在页面上确认。不替用户确认，不重复提交。用户说确认过了，用 status 带 execution_id 查。用户说不办了，用 cancel 带 execution_id 取消。notices 里的提醒要告诉用户。",
+      "notices": [
+        "取消以后货款原路退回，一般三个工作日到账"
+      ],
+      "param_errors": [],
+      "rules": [],
+      "missing": [],
+      "evidence": [],
+      "needs_confirmation": true,
+      "execution_id": "<execution:submit>",
+      "receipt": null
+    },
+    "for_model": "{\"action\": \"order.CancelOrder\", \"subject_id\": \"SO-1002\", \"params\": {\"reason\": \"不想要了\"}, \"mode\": \"submit\", \"status\": \"pending_confirmation\", \"reason\": \"\", \"next\": \"等用户在页面上确认。不替用户确认，不重复提交。用户说确认过了，用 status 带 execution_id 查。用户说不办了，用 cancel 带 execution_id 取消。notices 里的提醒要告诉用户。\", \"notices\": [\"取消以后货款原路退回，一般三个工作日到账\"], \"param_errors\": [], \"rules\": [], \"missing\": [], \"evidence\": [], \"needs_confirmation\": true, \"execution_id\": \"<execution:submit>\", \"receipt\": null}",
+    "events": [
+      {
+        "custom_type": "ontology_confirmation",
+        "payload": {
+          "execution_id": "<execution:submit>",
+          "action": "order.CancelOrder",
+          "action_label": "取消订单",
+          "subject_id": "SO-1002",
+          "params": {
+            "reason": "不想要了"
+          },
+          "notices": [
+            "取消以后货款原路退回，一般三个工作日到账"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "name": "status-by-another-user",
+    "interface": "status",
+    "execution_id": "<execution:submit>",
+    "user_id": "U002",
+    "content": {
+      "action": "",
+      "subject_id": "",
+      "params": {},
+      "mode": "submit",
+      "status": "invalid",
+      "reason": "没有这笔办理",
+      "next": "没有这个动作、这个对象或这笔办理，或者调用的写法不对。照 reason 改；编号是用户给的，请用户核对。",
+      "notices": [],
+      "param_errors": [],
+      "rules": [],
+      "missing": [],
+      "evidence": [],
+      "needs_confirmation": false,
+      "execution_id": "",
+      "receipt": null
+    }
+  },
+  {
+    "name": "confirm-by-another-user",
+    "interface": "confirm",
+    "execution_id": "<execution:submit>",
+    "user_id": "U002",
+    "content": {
+      "action": "",
+      "subject_id": "",
+      "params": {},
+      "mode": "submit",
+      "status": "invalid",
+      "reason": "没有这笔办理",
+      "next": "没有这个动作、这个对象或这笔办理，或者调用的写法不对。照 reason 改；编号是用户给的，请用户核对。",
+      "notices": [],
+      "param_errors": [],
+      "rules": [],
+      "missing": [],
+      "evidence": [],
+      "needs_confirmation": false,
+      "execution_id": "",
+      "receipt": null
+    }
+  },
+  {
+    "name": "confirm",
+    "interface": "confirm",
+    "execution_id": "<execution:submit>",
+    "user_id": "U001",
+    "content": {
+      "action": "order.CancelOrder",
+      "subject_id": "SO-1002",
+      "params": {
+        "reason": "不想要了"
+      },
+      "mode": "submit",
+      "status": "succeeded",
+      "reason": "",
+      "next": "办成了。把 receipt 告诉用户。notices 里的提醒要告诉用户。",
+      "notices": [
+        "取消以后货款原路退回，一般三个工作日到账"
+      ],
+      "param_errors": [],
+      "rules": [
+        {
+          "rule_id": "order.no_parcel_shipped",
+          "subject_id": "SO-1002",
+          "status": "accept",
+          "reason": "",
+          "missing": []
+        }
+      ],
+      "missing": [],
+      "evidence": [
+        {
+          "fact": "order",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "0ee72b69a28cef9f"
+        },
+        {
+          "fact": "parcels",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "19fcae7ed8d9c6db"
+        }
+      ],
+      "needs_confirmation": false,
+      "execution_id": "<execution:submit>",
+      "receipt": {
+        "ref": "CANCEL-SO-1002",
+        "summary": "订单 SO-1002 已取消，取消单号 CANCEL-SO-1002",
+        "changes": [
+          "订单 SO-1002 的状态改为已取消"
+        ]
+      }
+    }
+  },
+  {
+    "name": "confirm-again",
+    "interface": "confirm",
+    "execution_id": "<execution:submit>",
+    "user_id": "U001",
+    "content": {
+      "action": "order.CancelOrder",
+      "subject_id": "SO-1002",
+      "params": {
+        "reason": "不想要了"
+      },
+      "mode": "submit",
+      "status": "succeeded",
+      "reason": "",
+      "next": "办成了。把 receipt 告诉用户。notices 里的提醒要告诉用户。",
+      "notices": [
+        "取消以后货款原路退回，一般三个工作日到账"
+      ],
+      "param_errors": [],
+      "rules": [],
+      "missing": [],
+      "evidence": [],
+      "needs_confirmation": false,
+      "execution_id": "<execution:submit>",
+      "receipt": {
+        "ref": "CANCEL-SO-1002",
+        "summary": "订单 SO-1002 已取消，取消单号 CANCEL-SO-1002",
+        "changes": [
+          "订单 SO-1002 的状态改为已取消"
+        ]
+      }
+    }
+  },
+  {
+    "name": "status-after-confirm",
+    "tool": "ontology_execute",
+    "arguments": {
+      "mode": "status",
+      "execution_id": "<execution:submit>"
+    },
+    "user_id": "U001",
+    "content": {
+      "action": "order.CancelOrder",
+      "subject_id": "SO-1002",
+      "params": {
+        "reason": "不想要了"
+      },
+      "mode": "submit",
+      "status": "succeeded",
+      "reason": "",
+      "next": "办成了。把 receipt 告诉用户。notices 里的提醒要告诉用户。",
+      "notices": [
+        "取消以后货款原路退回，一般三个工作日到账"
+      ],
+      "param_errors": [],
+      "rules": [],
+      "missing": [],
+      "evidence": [],
+      "needs_confirmation": false,
+      "execution_id": "<execution:submit>",
+      "receipt": {
+        "ref": "CANCEL-SO-1002",
+        "summary": "订单 SO-1002 已取消，取消单号 CANCEL-SO-1002",
+        "changes": [
+          "订单 SO-1002 的状态改为已取消"
+        ]
+      }
+    },
+    "for_model": "{\"action\": \"order.CancelOrder\", \"subject_id\": \"SO-1002\", \"params\": {\"reason\": \"不想要了\"}, \"mode\": \"submit\", \"status\": \"succeeded\", \"reason\": \"\", \"next\": \"办成了。把 receipt 告诉用户。notices 里的提醒要告诉用户。\", \"notices\": [\"取消以后货款原路退回，一般三个工作日到账\"], \"param_errors\": [], \"rules\": [], \"missing\": [], \"evidence\": [], \"needs_confirmation\": false, \"execution_id\": \"<execution:submit>\", \"receipt\": {\"ref\": \"CANCEL-SO-1002\", \"summary\": \"订单 SO-1002 已取消，取消单号 CANCEL-SO-1002\", \"changes\": [\"订单 SO-1002 的状态改为已取消\"]}}",
+    "events": []
+  },
+  {
+    "name": "cancel-after-confirm",
+    "tool": "ontology_execute",
+    "arguments": {
+      "mode": "cancel",
+      "execution_id": "<execution:submit>"
+    },
+    "user_id": "U001",
+    "content": {
+      "action": "order.CancelOrder",
+      "subject_id": "SO-1002",
+      "params": {
+        "reason": "不想要了"
+      },
+      "mode": "cancel",
+      "status": "succeeded",
+      "reason": "",
+      "next": "没取消成：这一笔已经办成了。把 receipt 告诉用户，不说已取消。notices 里的提醒要告诉用户。",
+      "notices": [
+        "取消以后货款原路退回，一般三个工作日到账"
+      ],
+      "param_errors": [],
+      "rules": [],
+      "missing": [],
+      "evidence": [],
+      "needs_confirmation": false,
+      "execution_id": "<execution:submit>",
+      "receipt": {
+        "ref": "CANCEL-SO-1002",
+        "summary": "订单 SO-1002 已取消，取消单号 CANCEL-SO-1002",
+        "changes": [
+          "订单 SO-1002 的状态改为已取消"
+        ]
+      }
+    },
+    "for_model": "{\"action\": \"order.CancelOrder\", \"subject_id\": \"SO-1002\", \"params\": {\"reason\": \"不想要了\"}, \"mode\": \"cancel\", \"status\": \"succeeded\", \"reason\": \"\", \"next\": \"没取消成：这一笔已经办成了。把 receipt 告诉用户，不说已取消。notices 里的提醒要告诉用户。\", \"notices\": [\"取消以后货款原路退回，一般三个工作日到账\"], \"param_errors\": [], \"rules\": [], \"missing\": [], \"evidence\": [], \"needs_confirmation\": false, \"execution_id\": \"<execution:submit>\", \"receipt\": {\"ref\": \"CANCEL-SO-1002\", \"summary\": \"订单 SO-1002 已取消，取消单号 CANCEL-SO-1002\", \"changes\": [\"订单 SO-1002 的状态改为已取消\"]}}",
+    "events": []
+  },
+  {
+    "name": "status-after-confirm-by-interface",
+    "interface": "status",
+    "execution_id": "<execution:submit>",
+    "user_id": "U001",
+    "content": {
+      "action": "order.CancelOrder",
+      "subject_id": "SO-1002",
+      "params": {
+        "reason": "不想要了"
+      },
+      "mode": "submit",
+      "status": "succeeded",
+      "reason": "",
+      "next": "办成了。把 receipt 告诉用户。notices 里的提醒要告诉用户。",
+      "notices": [
+        "取消以后货款原路退回，一般三个工作日到账"
+      ],
+      "param_errors": [],
+      "rules": [],
+      "missing": [],
+      "evidence": [],
+      "needs_confirmation": false,
+      "execution_id": "<execution:submit>",
+      "receipt": {
+        "ref": "CANCEL-SO-1002",
+        "summary": "订单 SO-1002 已取消，取消单号 CANCEL-SO-1002",
+        "changes": [
+          "订单 SO-1002 的状态改为已取消"
+        ]
+      }
+    }
+  }
+]

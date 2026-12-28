@@ -1,0 +1,5 @@
+# An agent that names an ontology domain: it mounts only when the host was
+# given the ontology root that holds the domain. A JavaScript fixture has no
+# build output, so its one row names ./agent.mjs.
+- id: librarian-agent
+  name: ./agent.mjs

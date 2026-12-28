@@ -3,13 +3,16 @@
  * between agents, sections, and pages keeps them, and an answer keeps arriving
  * meanwhile. Each message is `POST agents/:id/chat`; stopping one closes its
  * stream, which cancels the turn. When a turn ends its session is read once
- * for the line under the answer (skill, outcome, duration).
+ * for the line under the answer (skill, outcome, duration) and the ontology
+ * executions it left waiting, which the dock confirms or cancels with
+ * `POST agents/:id/ontology/executions/:executionId/confirm|cancel`.
  * @module @lyteboat/studio-web/client/studio-chat-conversations
  */
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { StudioChatRequest } from '@lyteboat/contracts/studio'
 import { studioApi, studioErrorMessage } from './studio-api-client.ts'
+import { STUDIO_EXECUTION_STILL_PENDING, type StudioExecutionDecisionRequest } from './studio-chat-execution-decisions.ts'
 import {
   STUDIO_CHAT_ANSWER_START,
   foldStudioChatFrame,
@@ -33,7 +36,12 @@ interface StudioChatConversation {
   /** The request context its messages carry; a new conversation keeps it. */
   contextChoice: StudioChatContextChoice
   typedContext: string
+  /** The waiting ontology executions confirmed or cancelled here; they get no confirmation bar again. */
+  decidedExecutionIds: string[]
 }
+
+/** What became of a decision: `done` when the call went through, `skip` when it was not sent. */
+export type StudioExecutionDecisionOutcome = 'done' | 'skip'
 
 /** A change of the picked request context. */
 type StudioChatContextChange = Partial<Pick<StudioChatConversation, 'contextChoice' | 'typedContext'>>
@@ -45,10 +53,11 @@ interface StudioChatConversationsValue {
   reset(agentId: string): void
   openSession(agentId: string, sessionId: string): void
   changeContext(agentId: string, change: StudioChatContextChange): void
+  decide(agentId: string, request: StudioExecutionDecisionRequest): Promise<StudioExecutionDecisionOutcome>
 }
 
 const STUDIO_CHAT_CONVERSATION_START: StudioChatConversation = {
-  exchanges: [], sessionId: undefined, state: 'idle', openingError: null, contextChoice: undefined, typedContext: '',
+  exchanges: [], sessionId: undefined, state: 'idle', openingError: null, contextChoice: undefined, typedContext: '', decidedExecutionIds: [],
 }
 
 /** The waits before each read of a finished turn's facts; the session index reuses its listing for 2 s. */
@@ -83,6 +92,8 @@ export function StudioChatConversationsProvider({ children }: { children: ReactN
   const latest = useRef(conversations)
   /** The agents busy with an answer or an opening, and what cancels it. */
   const busy = useRef(new Map<string, AbortController>())
+  /** The agents with a decision on its way. */
+  const deciding = useRef(new Set<string>())
   const mounted = useRef(true)
   const exchangeCount = useRef(0)
 
@@ -150,7 +161,7 @@ export function StudioChatConversationsProvider({ children }: { children: ReactN
     update(agentId, () => ({ state: 'opening', openingError: null }))
     try {
       const { items } = await studioApi.sessionDetail(agentId, sessionId)
-      update(agentId, () => ({ sessionId, exchanges: studioChatExchangesOf(sessionId, items) }))
+      update(agentId, () => ({ sessionId, exchanges: studioChatExchangesOf(sessionId, items), decidedExecutionIds: [] }))
     } catch (error: unknown) {
       update(agentId, () => ({ openingError: `会话打不开：${studioErrorMessage(error)}` }))
     } finally {
@@ -159,14 +170,30 @@ export function StudioChatConversationsProvider({ children }: { children: ReactN
     }
   }, [update])
 
+  const decide = useCallback(async (agentId: string, { executionId, decision, agentId: owner }: StudioExecutionDecisionRequest): Promise<StudioExecutionDecisionOutcome> => {
+    const decided = latest.current[agentId]?.decidedExecutionIds ?? []
+    if (decided.includes(executionId) || deciding.current.has(agentId) || busy.current.has(agentId)) return 'skip'
+    deciding.current.add(agentId)
+    try {
+      const result = await studioApi.decideOntologyExecution(owner ?? agentId, executionId, decision)
+      // An accepted call is not a decision: when the recheck could not read its data, the execution still waits.
+      if (result.needs_confirmation) throw new Error(result.reason === '' ? STUDIO_EXECUTION_STILL_PENDING : result.reason)
+      update(agentId, current => ({ decidedExecutionIds: [...current.decidedExecutionIds, executionId] }))
+      return 'done'
+    } finally {
+      deciding.current.delete(agentId)
+    }
+  }, [update])
+
   const value = useMemo((): StudioChatConversationsValue => ({
     conversations,
     send: (agentId, message, context) => void send(agentId, message, context),
     stop: agentId => busy.current.get(agentId)?.abort(),
-    reset: agentId => update(agentId, () => ({ exchanges: [], sessionId: undefined, openingError: null })),
+    reset: agentId => update(agentId, () => ({ exchanges: [], sessionId: undefined, openingError: null, decidedExecutionIds: [] })),
     openSession: (agentId, sessionId) => void openSession(agentId, sessionId),
     changeContext: (agentId, change) => update(agentId, () => change),
-  }), [conversations, send, openSession, update])
+    decide,
+  }), [conversations, send, openSession, update, decide])
 
   return <StudioChatConversationsContext.Provider value={value}>{children}</StudioChatConversationsContext.Provider>
 }
@@ -183,5 +210,7 @@ export function useStudioChatConversation(agentId: string) {
     reset: () => value.reset(agentId),
     openSession: (sessionId: string) => value.openSession(agentId, sessionId),
     changeContext: (change: StudioChatContextChange) => value.changeContext(agentId, change),
+    /** Confirm or cancel a waiting ontology execution; `skip` when it was decided here already or the agent is busy; throws when it did not go through. */
+    decide: (request: StudioExecutionDecisionRequest) => value.decide(agentId, request),
   }
 }

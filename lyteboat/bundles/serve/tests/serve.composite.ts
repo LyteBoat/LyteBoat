@@ -267,6 +267,22 @@ describe('lyteboat serve (in process, scripted model)', () => {
     })
     expect(await health.json()).toEqual({ status: 'ok' })
   })
+
+  it('answers the ontology execution routes 404 for an agent without an ontology and for an unknown agent, and refuses a wrong method or a missing user', async () => {
+    const call = async (path: string, init?: RequestInit): Promise<[number, unknown]> => {
+      const answered = await fetch(new URL(path, chat), init)
+      return [answered.status, (await answered.json() as { error?: { code?: unknown } }).error?.code]
+    }
+    const post = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+
+    expect(await call('/ontology/executions/e1/confirm', post({ agent_id: 'alpha', user_id: 'owner' }))).toEqual([404, 'execution_not_found'])
+    expect(await call('/ontology/executions/e1/cancel', post({ agent_id: 'alpha', user_id: 'owner' }))).toEqual([404, 'execution_not_found'])
+    expect(await call('/ontology/executions/e1?agent_id=alpha&user_id=owner')).toEqual([404, 'execution_not_found'])
+    expect(await call('/ontology/executions/e1/confirm', post({ agent_id: 'gamma', user_id: 'owner' }))).toEqual([404, 'agent_not_found'])
+    expect(await call('/ontology/executions/e1/confirm', post({ agent_id: 'alpha' }))).toEqual([400, 'invalid_request'])
+    expect(await call('/ontology/executions/e1/confirm?agent_id=alpha&user_id=owner')).toEqual([405, 'invalid_request'])
+    expect(await call('/ontology/executions/e1/retry', post({ agent_id: 'alpha', user_id: 'owner' }))).toEqual([404, 'execution_not_found'])
+  })
 })
 
 describe('lyteboat serve --auth shared-secret (in process, scripted model)', () => {
@@ -302,6 +318,7 @@ describe('lyteboat serve --auth shared-secret (in process, scripted model)', () 
     expect(await postChat(chat, request, { token: 'wrong' })).toMatchObject({ status: 401 })
     expect(await postChat(chat, request, { token: 'open-sesame' })).toMatchObject({ status: 200, body: { response: 'OK:hello' } })
     expect((await fetch(new URL('/agents', chat))).status).toBe(401)
+    expect((await fetch(new URL('/ontology/executions/e1?agent_id=beta&user_id=u-1', chat))).status).toBe(401)
   })
 })
 
@@ -310,7 +327,7 @@ describe('lyteboat serve startup (in process)', () => {
 
   afterAll(() => { scratch.remove() })
 
-  it('refuses to serve every interface without auth, and needs an agent directory', async () => {
+  it('refuses to serve every interface without auth, needs an agent directory, and needs --ontology to be a directory', async () => {
     const run = scratch.run('startup')
     const target = { cwd: run.workspace, home: run.home, env: { DSH_TELEMETRY_DISABLED: '1' } }
 
@@ -321,6 +338,11 @@ describe('lyteboat serve startup (in process)', () => {
     expect(open.stderr).toContain('error: --auth none serves only 127.0.0.1; use --auth shared-secret with --host 0.0.0.0')
     expect(none.code).not.toBe(0)
     expect(none.stderr).toContain('error: at least one --agents directory or --release lock is required')
+
+    const ontology = await bootComposition({ bundles: LYTEBOAT_SERVE_BUNDLES, args: ['--agents', AGENTS, '--ontology', join(AGENTS, 'no-such-directory')], ...target })
+
+    expect(ontology.code).not.toBe(0)
+    expect(ontology.stderr).toContain('error: --ontology directory not found')
   })
 
   it('refuses to serve an agent that declares a model other than the one this process runs', async () => {

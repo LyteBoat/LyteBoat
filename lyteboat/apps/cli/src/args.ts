@@ -16,7 +16,7 @@
 
 import { Command, CommanderError } from 'commander'
 import { pluginFilesProblem } from './plugins.ts'
-import { DEFAULT_EVAL_PROFILE, DEFAULT_HEADLESS_PROFILE, DEFAULT_FLYWHEEL_PROFILE, DEFAULT_INSPECT_PROFILE, DEFAULT_SERVE_PROFILE, DEFAULT_STUDIO_PROFILE, DEFAULT_WEB_PROFILE } from './templates.ts'
+import { DEFAULT_EVAL_PROFILE, DEFAULT_HEADLESS_PROFILE, DEFAULT_FLYWHEEL_PROFILE, DEFAULT_INSPECT_PROFILE, DEFAULT_ONTOLOGY_PROFILE, DEFAULT_SERVE_PROFILE, DEFAULT_STUDIO_PROFILE, DEFAULT_WEB_PROFILE } from './templates.ts'
 
 /** Boot a named profile and hand it the invocation's inner arguments. */
 interface ProfileInvocation {
@@ -95,6 +95,7 @@ Examples:
   lyteboat studio account add alice --role admin < pw.txt  make the first Studio account (password on stdin)
   lyteboat studio --agents ./agents                    serve the Studio workshop (lyteboat studio --help)
   lyteboat flywheel --agents ./agents                  score the turns the agents answered (lyteboat flywheel --help)
+  lyteboat ontology check --ontology ./ontology        check the domains under an ontology root (lyteboat ontology --help)
   lyteboat config dump --profile serve                 print the composed plugin tree and exit
 `
 
@@ -155,6 +156,7 @@ export function parseLyteboatArgs(argv: readonly string[], versions: LyteboatVer
     { name: 'studio', description: `serve the Studio workshop, or manage its accounts (profile: ${DEFAULT_STUDIO_PROFILE}); the Studio's own flags follow`, argument: ['[args...]', 'arguments for the Studio (see: lyteboat studio --help)'], profile: DEFAULT_STUDIO_PROFILE, helpGroup: BUSINESS_HELP_GROUP },
     { name: 'inspect', description: `mount one agent and print what it is made of: tools, skills and their checks, eval case files (profile: ${DEFAULT_INSPECT_PROFILE}); the inspect app's own flags follow`, argument: ['[args...]', 'arguments for the inspect app (see: lyteboat inspect --help)'], profile: DEFAULT_INSPECT_PROFILE, helpGroup: BUSINESS_HELP_GROUP },
     { name: 'flywheel', description: `score the turns the agents answered and keep the scores for the Studio, or read the scoring database (profile: ${DEFAULT_FLYWHEEL_PROFILE}); the flywheel app's own flags follow`, argument: ['[args...]', 'arguments for the flywheel app (see: lyteboat flywheel --help)'], profile: DEFAULT_FLYWHEEL_PROFILE, helpGroup: BUSINESS_HELP_GROUP },
+    { name: 'ontology', description: `check, build, or search the domains under an ontology root, or list what a change to one node touches (profile: ${DEFAULT_ONTOLOGY_PROFILE}); the ontology commands' own flags follow`, argument: ['[args...]', 'arguments for the ontology commands (see: lyteboat ontology --help)'], profile: DEFAULT_ONTOLOGY_PROFILE, helpGroup: BUSINESS_HELP_GROUP },
   ]
   for (const spec of profileCommands) {
     const command: Command = passThrough(program.command(spec.name))

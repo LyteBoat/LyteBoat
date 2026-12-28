@@ -81,6 +81,9 @@ export const LYTEBOAT_INSPECT_BUNDLES: readonly string[] = ['@deepseek-ai/dsh-ba
 /** The `flywheel` profile's bundle layers, in the order the launcher's profile template lists them. */
 export const LYTEBOAT_FLYWHEEL_BUNDLES: readonly string[] = ['@deepseek-ai/dsh-base', '@lyteboat/base', '@lyteboat/flywheel']
 
+/** The `ontology` profile's bundle layers, in the order the launcher's profile template lists them. */
+export const LYTEBOAT_ONTOLOGY_CLI_BUNDLES: readonly string[] = ['@deepseek-ai/dsh-base', '@lyteboat/base', '@lyteboat/ontology-cli']
+
 /** What to boot and how. */
 export interface CompositionOptions {
   /** Bundle packages in layer order, e.g. {@link LYTEBOAT_SERVE_BUNDLES}. */

@@ -1,0 +1,232 @@
+[
+  {
+    "name": "find-two-candidates",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.Order",
+      "find": "杯"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.Order",
+      "subject_id": "",
+      "kind": "object",
+      "status": "found",
+      "reason": "",
+      "next": "candidates 是按名称找到的：只有一个就拿它的 id 当 subject_id 接着查；有几个像的，问用户是哪一个，不替用户挑。",
+      "candidates": [
+        {
+          "id": "SO-1002",
+          "buyer_id": "U001",
+          "item": "不锈钢保温杯",
+          "quantity": 2,
+          "unit_price": 39.0
+        },
+        {
+          "id": "SO-1004",
+          "buyer_id": "U001",
+          "item": "陶瓷马克杯",
+          "quantity": 3,
+          "unit_price": 25.0
+        }
+      ],
+      "truncated": false
+    },
+    "for_model": "{\"target\": \"order.Order\", \"subject_id\": \"\", \"kind\": \"object\", \"status\": \"found\", \"reason\": \"\", \"next\": \"candidates 是按名称找到的：只有一个就拿它的 id 当 subject_id 接着查；有几个像的，问用户是哪一个，不替用户挑。\", \"candidates\": [{\"id\": \"SO-1002\", \"buyer_id\": \"U001\", \"item\": \"不锈钢保温杯\", \"quantity\": 2, \"unit_price\": 39.0}, {\"id\": \"SO-1004\", \"buyer_id\": \"U001\", \"item\": \"陶瓷马克杯\", \"quantity\": 3, \"unit_price\": 25.0}], \"truncated\": false}",
+    "events": []
+  },
+  {
+    "name": "find-one-candidate",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.Order",
+      "find": "帆布"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.Order",
+      "subject_id": "",
+      "kind": "object",
+      "status": "found",
+      "reason": "",
+      "next": "candidates 是按名称找到的：只有一个就拿它的 id 当 subject_id 接着查；有几个像的，问用户是哪一个，不替用户挑。",
+      "candidates": [
+        {
+          "id": "SO-1001",
+          "buyer_id": "U001",
+          "item": "帆布双肩包",
+          "quantity": 1,
+          "unit_price": 129.0
+        }
+      ],
+      "truncated": false
+    },
+    "for_model": "{\"target\": \"order.Order\", \"subject_id\": \"\", \"kind\": \"object\", \"status\": \"found\", \"reason\": \"\", \"next\": \"candidates 是按名称找到的：只有一个就拿它的 id 当 subject_id 接着查；有几个像的，问用户是哪一个，不替用户挑。\", \"candidates\": [{\"id\": \"SO-1001\", \"buyer_id\": \"U001\", \"item\": \"帆布双肩包\", \"quantity\": 1, \"unit_price\": 129.0}], \"truncated\": false}",
+    "events": []
+  },
+  {
+    "name": "find-only-another-users",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.Order",
+      "find": "键盘"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.Order",
+      "subject_id": "",
+      "kind": "object",
+      "status": "not_found",
+      "reason": "",
+      "next": "按这个名称没找到。请用户换个说法，或者给编号。",
+      "candidates": [],
+      "truncated": false
+    },
+    "for_model": "{\"target\": \"order.Order\", \"subject_id\": \"\", \"kind\": \"object\", \"status\": \"not_found\", \"reason\": \"\", \"next\": \"按这个名称没找到。请用户换个说法，或者给编号。\", \"candidates\": [], \"truncated\": false}",
+    "events": []
+  },
+  {
+    "name": "find-nothing",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.Order",
+      "find": "冰箱"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.Order",
+      "subject_id": "",
+      "kind": "object",
+      "status": "not_found",
+      "reason": "",
+      "next": "按这个名称没找到。请用户换个说法，或者给编号。",
+      "candidates": [],
+      "truncated": false
+    },
+    "for_model": "{\"target\": \"order.Order\", \"subject_id\": \"\", \"kind\": \"object\", \"status\": \"not_found\", \"reason\": \"\", \"next\": \"按这个名称没找到。请用户换个说法，或者给编号。\", \"candidates\": [], \"truncated\": false}",
+    "events": []
+  },
+  {
+    "name": "find-as-u002",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.Order",
+      "find": "键盘"
+    },
+    "user_id": "U002",
+    "content": {
+      "target": "order.Order",
+      "subject_id": "",
+      "kind": "object",
+      "status": "found",
+      "reason": "",
+      "next": "candidates 是按名称找到的：只有一个就拿它的 id 当 subject_id 接着查；有几个像的，问用户是哪一个，不替用户挑。",
+      "candidates": [
+        {
+          "id": "SO-1003",
+          "buyer_id": "U002",
+          "item": "无线键盘",
+          "quantity": 1,
+          "unit_price": 199.0
+        }
+      ],
+      "truncated": false
+    },
+    "for_model": "{\"target\": \"order.Order\", \"subject_id\": \"\", \"kind\": \"object\", \"status\": \"found\", \"reason\": \"\", \"next\": \"candidates 是按名称找到的：只有一个就拿它的 id 当 subject_id 接着查；有几个像的，问用户是哪一个，不替用户挑。\", \"candidates\": [{\"id\": \"SO-1003\", \"buyer_id\": \"U002\", \"item\": \"无线键盘\", \"quantity\": 1, \"unit_price\": 199.0}], \"truncated\": false}",
+    "events": []
+  },
+  {
+    "name": "find-without-user",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.Order",
+      "find": "杯"
+    },
+    "user_id": "",
+    "content": {
+      "target": "order.Order",
+      "subject_id": "",
+      "kind": "object",
+      "status": "not_found",
+      "reason": "",
+      "next": "按这个名称没找到。请用户换个说法，或者给编号。",
+      "candidates": [],
+      "truncated": false
+    },
+    "for_model": "{\"target\": \"order.Order\", \"subject_id\": \"\", \"kind\": \"object\", \"status\": \"not_found\", \"reason\": \"\", \"next\": \"按这个名称没找到。请用户换个说法，或者给编号。\", \"candidates\": [], \"truncated\": false}",
+    "events": []
+  },
+  {
+    "name": "find-on-object-without-find",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.Parcel",
+      "find": "备货"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.Parcel",
+      "subject_id": "",
+      "status": "invalid",
+      "reason": "包裹不支持按名称找，要给编号",
+      "next": ""
+    },
+    "for_model": "{\"target\": \"order.Parcel\", \"subject_id\": \"\", \"status\": \"invalid\", \"reason\": \"包裹不支持按名称找，要给编号\", \"next\": \"\"}",
+    "events": []
+  },
+  {
+    "name": "find-with-subject-id",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.Order",
+      "subject_id": "SO-1001",
+      "find": "杯"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.Order",
+      "subject_id": "SO-1001",
+      "kind": "object",
+      "status": "found",
+      "reason": "",
+      "next": "candidates 是按名称找到的：只有一个就拿它的 id 当 subject_id 接着查；有几个像的，问用户是哪一个，不替用户挑。",
+      "candidates": [
+        {
+          "id": "SO-1002",
+          "buyer_id": "U001",
+          "item": "不锈钢保温杯",
+          "quantity": 2,
+          "unit_price": 39.0
+        },
+        {
+          "id": "SO-1004",
+          "buyer_id": "U001",
+          "item": "陶瓷马克杯",
+          "quantity": 3,
+          "unit_price": 25.0
+        }
+      ],
+      "truncated": false
+    },
+    "for_model": "{\"target\": \"order.Order\", \"subject_id\": \"SO-1001\", \"kind\": \"object\", \"status\": \"found\", \"reason\": \"\", \"next\": \"candidates 是按名称找到的：只有一个就拿它的 id 当 subject_id 接着查；有几个像的，问用户是哪一个，不替用户挑。\", \"candidates\": [{\"id\": \"SO-1002\", \"buyer_id\": \"U001\", \"item\": \"不锈钢保温杯\", \"quantity\": 2, \"unit_price\": 39.0}, {\"id\": \"SO-1004\", \"buyer_id\": \"U001\", \"item\": \"陶瓷马克杯\", \"quantity\": 3, \"unit_price\": 25.0}], \"truncated\": false}",
+    "events": []
+  },
+  {
+    "name": "find-on-calculation",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.order_total",
+      "find": "杯"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.order_total",
+      "subject_id": "",
+      "status": "invalid",
+      "reason": "order.order_total 是 calculation，find 只能按名称找对象，target 填对象的 ID",
+      "next": ""
+    },
+    "for_model": "{\"target\": \"order.order_total\", \"subject_id\": \"\", \"status\": \"invalid\", \"reason\": \"order.order_total 是 calculation，find 只能按名称找对象，target 填对象的 ID\", \"next\": \"\"}",
+    "events": []
+  }
+]

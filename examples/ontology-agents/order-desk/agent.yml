@@ -1,0 +1,4 @@
+description: 虚构网店的订单客服：查订单列表、查单个订单的状态和物流、取消还没发货的订单和包裹。
+order: 2
+version: 1.0.0
+model: { provider: deepseek-official, model: deepseek-flash }

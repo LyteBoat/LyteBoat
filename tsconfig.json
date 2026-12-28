@@ -117,6 +117,12 @@
       "path": "./lyteboat/plugins/flywheel-worker"
     },
     {
+      "path": "./lyteboat/plugins/ontology"
+    },
+    {
+      "path": "./lyteboat/plugins/ontology-store"
+    },
+    {
       "path": "./lyteboat/plugins/studio-auth"
     },
     {
@@ -135,6 +141,9 @@
       "path": "./lyteboat/bundles/inspect"
     },
     {
+      "path": "./lyteboat/bundles/ontology-cli"
+    },
+    {
       "path": "./lyteboat/bundles/studio"
     },
     {
@@ -145,6 +154,12 @@
     },
     {
       "path": "./examples/agents/finance"
+    },
+    {
+      "path": "./examples/ontology-agents/order-desk"
+    },
+    {
+      "path": "./examples/ontology/order"
     },
     {
       "path": "./lyteboat/test-support/testkit"

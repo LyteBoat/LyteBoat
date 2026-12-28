@@ -37,6 +37,7 @@
     "@lyteboat/agent-catalog": "workspace:*",
     "@lyteboat/agent-inspector": "workspace:*",
     "@lyteboat/contracts": "workspace:*",
+    "@lyteboat/ontology": "workspace:*",
     "@lyteboat/eval-runner": "workspace:*",
     "@deepseek-ai/dsh-agent-preset-registry": "catalog:dsh",
     "@deepseek-ai/dsh-cmdline": "catalog:dsh",
@@ -50,6 +51,7 @@
     "@lyteboat/agent-definition": "workspace:*",
     "@lyteboat/base": "workspace:*",
     "@lyteboat/testkit": "workspace:*",
+    "zod": "catalog:",
     "@deepseek-ai/cordis": "catalog:cordis",
     "@deepseek-ai/cordis-plugin-loader": "catalog:cordis"
   },

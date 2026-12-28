@@ -1,0 +1,674 @@
+[
+  {
+    "name": "order-total",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.order_total",
+      "subject_id": "SO-1002"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.order_total",
+      "subject_id": "SO-1002",
+      "kind": "calculation",
+      "status": "known",
+      "value": 78.0,
+      "reason": "",
+      "next": "",
+      "missing": [],
+      "evidence": [
+        {
+          "fact": "order",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "0ee72b69a28cef9f"
+        }
+      ]
+    },
+    "for_model": "{\"target\": \"order.order_total\", \"subject_id\": \"SO-1002\", \"kind\": \"calculation\", \"status\": \"known\", \"value\": 78.0, \"reason\": \"\", \"next\": \"\", \"missing\": [], \"evidence\": [{\"fact\": \"order\", \"source\": \"order.DemoOrderSource\", \"found\": true, \"reason\": \"\"}]}",
+    "events": []
+  },
+  {
+    "name": "shipping-fee-charged",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.shipping_fee",
+      "subject_id": "SO-1002"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.shipping_fee",
+      "subject_id": "SO-1002",
+      "kind": "calculation",
+      "status": "known",
+      "value": 8.0,
+      "reason": "",
+      "next": "",
+      "missing": [],
+      "evidence": [
+        {
+          "fact": "order",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "0ee72b69a28cef9f"
+        },
+        {
+          "fact": "free_shipping_floor",
+          "source": "order.FREE_SHIPPING_FLOOR",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "8c1f1046219ddd21"
+        }
+      ]
+    },
+    "for_model": "{\"target\": \"order.shipping_fee\", \"subject_id\": \"SO-1002\", \"kind\": \"calculation\", \"status\": \"known\", \"value\": 8.0, \"reason\": \"\", \"next\": \"\", \"missing\": [], \"evidence\": [{\"fact\": \"order\", \"source\": \"order.DemoOrderSource\", \"found\": true, \"reason\": \"\"}, {\"fact\": \"free_shipping_floor\", \"source\": \"order.FREE_SHIPPING_FLOOR\", \"found\": true, \"reason\": \"\"}]}",
+    "events": []
+  },
+  {
+    "name": "shipping-fee-free",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.shipping_fee",
+      "subject_id": "SO-1001"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.shipping_fee",
+      "subject_id": "SO-1001",
+      "kind": "calculation",
+      "status": "known",
+      "value": 0.0,
+      "reason": "",
+      "next": "",
+      "missing": [],
+      "evidence": [
+        {
+          "fact": "order",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "db59a3044c4cbd93"
+        },
+        {
+          "fact": "free_shipping_floor",
+          "source": "order.FREE_SHIPPING_FLOOR",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "8c1f1046219ddd21"
+        }
+      ]
+    },
+    "for_model": "{\"target\": \"order.shipping_fee\", \"subject_id\": \"SO-1001\", \"kind\": \"calculation\", \"status\": \"known\", \"value\": 0.0, \"reason\": \"\", \"next\": \"\", \"missing\": [], \"evidence\": [{\"fact\": \"order\", \"source\": \"order.DemoOrderSource\", \"found\": true, \"reason\": \"\"}, {\"fact\": \"free_shipping_floor\", \"source\": \"order.FREE_SHIPPING_FLOOR\", \"found\": true, \"reason\": \"\"}]}",
+    "events": []
+  },
+  {
+    "name": "shipping-fee-of-another-user",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.shipping_fee",
+      "subject_id": "SO-1003"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.shipping_fee",
+      "subject_id": "SO-1003",
+      "kind": "calculation",
+      "status": "forbidden",
+      "reason": "不能看别人的订单",
+      "next": "当前用户不能看这个对象。把 reason 告诉用户，不换别的入口再查。"
+    },
+    "for_model": "{\"target\": \"order.shipping_fee\", \"subject_id\": \"SO-1003\", \"kind\": \"calculation\", \"status\": \"forbidden\", \"reason\": \"不能看别人的订单\", \"next\": \"当前用户不能看这个对象。把 reason 告诉用户，不换别的入口再查。\"}",
+    "events": []
+  },
+  {
+    "name": "shipping-fee-without-subject-id",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.shipping_fee"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.shipping_fee",
+      "subject_id": "",
+      "status": "invalid",
+      "reason": "要填 subject_id：查的是哪一个对象",
+      "next": ""
+    },
+    "for_model": "{\"target\": \"order.shipping_fee\", \"subject_id\": \"\", \"status\": \"invalid\", \"reason\": \"要填 subject_id：查的是哪一个对象\", \"next\": \"\"}",
+    "events": []
+  },
+  {
+    "name": "no-parcel-shipped-accepts-with-notice",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.no_parcel_shipped",
+      "subject_id": "SO-1002"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.no_parcel_shipped",
+      "subject_id": "SO-1002",
+      "kind": "rule",
+      "status": "accept",
+      "reason": "",
+      "next": "notice 是给用户的提醒，要告诉用户。",
+      "notice": "取消以后货款原路退回，一般三个工作日到账",
+      "missing": [],
+      "evidence": [
+        {
+          "fact": "order",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "0ee72b69a28cef9f"
+        },
+        {
+          "fact": "parcels",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "19fcae7ed8d9c6db"
+        }
+      ]
+    },
+    "for_model": "{\"target\": \"order.no_parcel_shipped\", \"subject_id\": \"SO-1002\", \"kind\": \"rule\", \"status\": \"accept\", \"reason\": \"\", \"next\": \"notice 是给用户的提醒，要告诉用户。\", \"notice\": \"取消以后货款原路退回，一般三个工作日到账\", \"missing\": [], \"evidence\": [{\"fact\": \"order\", \"source\": \"order.DemoOrderSource\", \"found\": true, \"reason\": \"\"}, {\"fact\": \"parcels\", \"source\": \"order.DemoOrderSource\", \"found\": true, \"reason\": \"\"}]}",
+    "events": []
+  },
+  {
+    "name": "no-parcel-shipped-rejects",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.no_parcel_shipped",
+      "subject_id": "SO-1001"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.no_parcel_shipped",
+      "subject_id": "SO-1001",
+      "kind": "rule",
+      "status": "reject",
+      "reason": "包裹 PK-5001 已发货",
+      "next": "",
+      "notice": "",
+      "missing": [],
+      "evidence": [
+        {
+          "fact": "order",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "db59a3044c4cbd93"
+        },
+        {
+          "fact": "parcels",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "1449ce1039772fbe"
+        }
+      ]
+    },
+    "for_model": "{\"target\": \"order.no_parcel_shipped\", \"subject_id\": \"SO-1001\", \"kind\": \"rule\", \"status\": \"reject\", \"reason\": \"包裹 PK-5001 已发货\", \"next\": \"\", \"notice\": \"\", \"missing\": [], \"evidence\": [{\"fact\": \"order\", \"source\": \"order.DemoOrderSource\", \"found\": true, \"reason\": \"\"}, {\"fact\": \"parcels\", \"source\": \"order.DemoOrderSource\", \"found\": true, \"reason\": \"\"}]}",
+    "events": []
+  },
+  {
+    "name": "no-parcel-shipped-rejects-partly-shipped",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.no_parcel_shipped",
+      "subject_id": "SO-1005"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.no_parcel_shipped",
+      "subject_id": "SO-1005",
+      "kind": "rule",
+      "status": "reject",
+      "reason": "包裹 PK-5004 已发货",
+      "next": "",
+      "notice": "",
+      "missing": [],
+      "evidence": [
+        {
+          "fact": "order",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "b257022fcdfa4fa6"
+        },
+        {
+          "fact": "parcels",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "be250027da4aa875"
+        }
+      ]
+    },
+    "for_model": "{\"target\": \"order.no_parcel_shipped\", \"subject_id\": \"SO-1005\", \"kind\": \"rule\", \"status\": \"reject\", \"reason\": \"包裹 PK-5004 已发货\", \"next\": \"\", \"notice\": \"\", \"missing\": [], \"evidence\": [{\"fact\": \"order\", \"source\": \"order.DemoOrderSource\", \"found\": true, \"reason\": \"\"}, {\"fact\": \"parcels\", \"source\": \"order.DemoOrderSource\", \"found\": true, \"reason\": \"\"}]}",
+    "events": []
+  },
+  {
+    "name": "no-parcel-shipped-unknown",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.no_parcel_shipped",
+      "subject_id": "SO-1004"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.no_parcel_shipped",
+      "subject_id": "SO-1004",
+      "kind": "rule",
+      "status": "unknown",
+      "reason": "缺少事实：parcels（数据源没有返回这条关系）",
+      "next": "有数据没取到，结果不明。照 reason 告诉用户缺什么，不自己推断，请用户稍后再试。",
+      "notice": "",
+      "missing": [
+        "parcels"
+      ],
+      "evidence": [
+        {
+          "fact": "order",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "15f000e2c7a6e9da"
+        },
+        {
+          "fact": "parcels",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": false,
+          "reason": "数据源没有返回这条关系",
+          "value_digest": ""
+        }
+      ]
+    },
+    "for_model": "{\"target\": \"order.no_parcel_shipped\", \"subject_id\": \"SO-1004\", \"kind\": \"rule\", \"status\": \"unknown\", \"reason\": \"缺少事实：parcels（数据源没有返回这条关系）\", \"next\": \"有数据没取到，结果不明。照 reason 告诉用户缺什么，不自己推断，请用户稍后再试。\", \"notice\": \"\", \"missing\": [\"parcels\"], \"evidence\": [{\"fact\": \"order\", \"source\": \"order.DemoOrderSource\", \"found\": true, \"reason\": \"\"}, {\"fact\": \"parcels\", \"source\": \"order.DemoOrderSource\", \"found\": false, \"reason\": \"数据源没有返回这条关系\"}]}",
+    "events": []
+  },
+  {
+    "name": "no-parcel-shipped-of-another-user",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.no_parcel_shipped",
+      "subject_id": "SO-1003"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.no_parcel_shipped",
+      "subject_id": "SO-1003",
+      "kind": "rule",
+      "status": "forbidden",
+      "reason": "不能看别人的订单",
+      "next": "当前用户不能看这个对象。把 reason 告诉用户，不换别的入口再查。"
+    },
+    "for_model": "{\"target\": \"order.no_parcel_shipped\", \"subject_id\": \"SO-1003\", \"kind\": \"rule\", \"status\": \"forbidden\", \"reason\": \"不能看别人的订单\", \"next\": \"当前用户不能看这个对象。把 reason 告诉用户，不换别的入口再查。\"}",
+    "events": []
+  },
+  {
+    "name": "no-parcel-shipped-as-buyer-of-closed-order",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.no_parcel_shipped",
+      "subject_id": "SO-1003"
+    },
+    "user_id": "U002",
+    "content": {
+      "target": "order.no_parcel_shipped",
+      "subject_id": "SO-1003",
+      "kind": "rule",
+      "status": "reject",
+      "reason": "订单已签收",
+      "next": "",
+      "notice": "",
+      "missing": [],
+      "evidence": [
+        {
+          "fact": "order",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "1f74f1c92eda1660"
+        }
+      ]
+    },
+    "for_model": "{\"target\": \"order.no_parcel_shipped\", \"subject_id\": \"SO-1003\", \"kind\": \"rule\", \"status\": \"reject\", \"reason\": \"订单已签收\", \"next\": \"\", \"notice\": \"\", \"missing\": [], \"evidence\": [{\"fact\": \"order\", \"source\": \"order.DemoOrderSource\", \"found\": true, \"reason\": \"\"}]}",
+    "events": []
+  },
+  {
+    "name": "order-still-open",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.order_still_open",
+      "subject_id": "SO-1002"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.order_still_open",
+      "subject_id": "SO-1002",
+      "kind": "rule",
+      "status": "accept",
+      "reason": "",
+      "next": "",
+      "notice": "",
+      "missing": [],
+      "evidence": [
+        {
+          "fact": "order",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "0ee72b69a28cef9f"
+        }
+      ]
+    },
+    "for_model": "{\"target\": \"order.order_still_open\", \"subject_id\": \"SO-1002\", \"kind\": \"rule\", \"status\": \"accept\", \"reason\": \"\", \"next\": \"\", \"notice\": \"\", \"missing\": [], \"evidence\": [{\"fact\": \"order\", \"source\": \"order.DemoOrderSource\", \"found\": true, \"reason\": \"\"}]}",
+    "events": []
+  },
+  {
+    "name": "guard-rule-queried",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.order_owned_by_actor",
+      "subject_id": "SO-1001"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.order_owned_by_actor",
+      "subject_id": "SO-1001",
+      "kind": "rule",
+      "status": "accept",
+      "reason": "",
+      "next": "",
+      "notice": "",
+      "missing": [],
+      "evidence": [
+        {
+          "fact": "order",
+          "source": "order.DemoOrderSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "db59a3044c4cbd93"
+        }
+      ]
+    },
+    "for_model": "{\"target\": \"order.order_owned_by_actor\", \"subject_id\": \"SO-1001\", \"kind\": \"rule\", \"status\": \"accept\", \"reason\": \"\", \"next\": \"\", \"notice\": \"\", \"missing\": [], \"evidence\": [{\"fact\": \"order\", \"source\": \"order.DemoOrderSource\", \"found\": true, \"reason\": \"\"}]}",
+    "events": []
+  },
+  {
+    "name": "parcel-not-shipped-accepts",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.parcel_not_shipped",
+      "subject_id": "PK-5002"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.parcel_not_shipped",
+      "subject_id": "PK-5002",
+      "kind": "rule",
+      "status": "accept",
+      "reason": "",
+      "next": "",
+      "notice": "",
+      "missing": [],
+      "evidence": [
+        {
+          "fact": "parcel",
+          "source": "order.DemoParcelSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "f7441861b3e2c232"
+        }
+      ]
+    },
+    "for_model": "{\"target\": \"order.parcel_not_shipped\", \"subject_id\": \"PK-5002\", \"kind\": \"rule\", \"status\": \"accept\", \"reason\": \"\", \"next\": \"\", \"notice\": \"\", \"missing\": [], \"evidence\": [{\"fact\": \"parcel\", \"source\": \"order.DemoParcelSource\", \"found\": true, \"reason\": \"\"}]}",
+    "events": []
+  },
+  {
+    "name": "parcel-not-shipped-rejects",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.parcel_not_shipped",
+      "subject_id": "PK-5004"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.parcel_not_shipped",
+      "subject_id": "PK-5004",
+      "kind": "rule",
+      "status": "reject",
+      "reason": "已发货",
+      "next": "",
+      "notice": "",
+      "missing": [],
+      "evidence": [
+        {
+          "fact": "parcel",
+          "source": "order.DemoParcelSource",
+          "observed_at": "<time>",
+          "found": true,
+          "reason": "",
+          "value_digest": "a2ec08c62867b1d4"
+        }
+      ]
+    },
+    "for_model": "{\"target\": \"order.parcel_not_shipped\", \"subject_id\": \"PK-5004\", \"kind\": \"rule\", \"status\": \"reject\", \"reason\": \"已发货\", \"next\": \"\", \"notice\": \"\", \"missing\": [], \"evidence\": [{\"fact\": \"parcel\", \"source\": \"order.DemoParcelSource\", \"found\": true, \"reason\": \"\"}]}",
+    "events": []
+  },
+  {
+    "name": "internal-rule",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.parcels_belong_to_order",
+      "subject_id": "SO-1005",
+      "params": {
+        "parcels": [
+          "PK-5005"
+        ]
+      }
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.parcels_belong_to_order",
+      "subject_id": "SO-1005",
+      "status": "invalid",
+      "reason": "目录里没有 order.parcels_belong_to_order。ID 分大小写，不确定时先搜目录",
+      "next": ""
+    },
+    "for_model": "{\"target\": \"order.parcels_belong_to_order\", \"subject_id\": \"SO-1005\", \"status\": \"invalid\", \"reason\": \"目录里没有 order.parcels_belong_to_order。ID 分大小写，不确定时先搜目录\", \"next\": \"\"}",
+    "events": []
+  },
+  {
+    "name": "free-shipping-floor",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.FREE_SHIPPING_FLOOR"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.FREE_SHIPPING_FLOOR",
+      "subject_id": "",
+      "kind": "business_dictionary",
+      "status": "known",
+      "value": 99,
+      "unit": "元"
+    },
+    "for_model": "{\"target\": \"order.FREE_SHIPPING_FLOOR\", \"subject_id\": \"\", \"kind\": \"business_dictionary\", \"status\": \"known\", \"value\": 99, \"unit\": \"元\"}",
+    "events": []
+  },
+  {
+    "name": "free-shipping-floor-with-subject-id",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.FREE_SHIPPING_FLOOR",
+      "subject_id": "SO-1001"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.FREE_SHIPPING_FLOOR",
+      "subject_id": "SO-1001",
+      "kind": "business_dictionary",
+      "status": "known",
+      "value": 99,
+      "unit": "元"
+    },
+    "for_model": "{\"target\": \"order.FREE_SHIPPING_FLOOR\", \"subject_id\": \"SO-1001\", \"kind\": \"business_dictionary\", \"status\": \"known\", \"value\": 99, \"unit\": \"元\"}",
+    "events": []
+  },
+  {
+    "name": "target-not-in-catalog",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.refund_amount",
+      "subject_id": "SO-1001"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.refund_amount",
+      "subject_id": "SO-1001",
+      "status": "invalid",
+      "reason": "目录里没有 order.refund_amount。ID 分大小写，不确定时先搜目录",
+      "next": ""
+    },
+    "for_model": "{\"target\": \"order.refund_amount\", \"subject_id\": \"SO-1001\", \"status\": \"invalid\", \"reason\": \"目录里没有 order.refund_amount。ID 分大小写，不确定时先搜目录\", \"next\": \"\"}",
+    "events": []
+  },
+  {
+    "name": "target-of-another-domain",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "billing.Invoice",
+      "subject_id": "I-1"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "billing.Invoice",
+      "subject_id": "I-1",
+      "status": "invalid",
+      "reason": "目录里没有 billing.Invoice。ID 分大小写，不确定时先搜目录",
+      "next": ""
+    },
+    "for_model": "{\"target\": \"billing.Invoice\", \"subject_id\": \"I-1\", \"status\": \"invalid\", \"reason\": \"目录里没有 billing.Invoice。ID 分大小写，不确定时先搜目录\", \"next\": \"\"}",
+    "events": []
+  },
+  {
+    "name": "target-is-action",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.CancelOrder",
+      "subject_id": "SO-1002"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.CancelOrder",
+      "subject_id": "SO-1002",
+      "status": "invalid",
+      "reason": "order.CancelOrder 是 action，查询只查对象、关系、计算、规则和业务字典，动作要走办理",
+      "next": ""
+    },
+    "for_model": "{\"target\": \"order.CancelOrder\", \"subject_id\": \"SO-1002\", \"status\": \"invalid\", \"reason\": \"order.CancelOrder 是 action，查询只查对象、关系、计算、规则和业务字典，动作要走办理\", \"next\": \"\"}",
+    "events": []
+  },
+  {
+    "name": "target-is-provider",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.DemoOrderSource",
+      "subject_id": "SO-1002"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.DemoOrderSource",
+      "subject_id": "SO-1002",
+      "status": "invalid",
+      "reason": "order.DemoOrderSource 是 provider，查询只查对象、关系、计算、规则和业务字典",
+      "next": ""
+    },
+    "for_model": "{\"target\": \"order.DemoOrderSource\", \"subject_id\": \"SO-1002\", \"status\": \"invalid\", \"reason\": \"order.DemoOrderSource 是 provider，查询只查对象、关系、计算、规则和业务字典\", \"next\": \"\"}",
+    "events": []
+  },
+  {
+    "name": "target-empty",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": ""
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "",
+      "subject_id": "",
+      "status": "invalid",
+      "reason": "目录里没有 （没填 target）。ID 分大小写，不确定时先搜目录",
+      "next": ""
+    },
+    "for_model": "{\"target\": \"\", \"subject_id\": \"\", \"status\": \"invalid\", \"reason\": \"目录里没有 （没填 target）。ID 分大小写，不确定时先搜目录\", \"next\": \"\"}",
+    "events": []
+  },
+  {
+    "name": "params-not-an-object",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.order_total",
+      "subject_id": "SO-1002",
+      "params": "78"
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.order_total",
+      "subject_id": "SO-1002",
+      "status": "invalid",
+      "reason": "params 要是一个对象，键是输入的名字",
+      "next": ""
+    },
+    "for_model": "{\"target\": \"order.order_total\", \"subject_id\": \"SO-1002\", \"status\": \"invalid\", \"reason\": \"params 要是一个对象，键是输入的名字\", \"next\": \"\"}",
+    "events": []
+  },
+  {
+    "name": "params-not-needed",
+    "tool": "ontology_query",
+    "arguments": {
+      "target": "order.order_total",
+      "subject_id": "SO-1002",
+      "params": {
+        "quantity": 5
+      }
+    },
+    "user_id": "U001",
+    "content": {
+      "target": "order.order_total",
+      "subject_id": "SO-1002",
+      "status": "invalid",
+      "reason": "params 不合法：quantity 没有这个输入，这个入口不用填 params",
+      "next": "params 不合法。照 reason 改好 params 再调一次，不用问用户。",
+      "param_errors": [
+        {
+          "name": "quantity",
+          "message": "没有这个输入，这个入口不用填 params"
+        }
+      ]
+    },
+    "for_model": "{\"target\": \"order.order_total\", \"subject_id\": \"SO-1002\", \"status\": \"invalid\", \"reason\": \"params 不合法：quantity 没有这个输入，这个入口不用填 params\", \"next\": \"params 不合法。照 reason 改好 params 再调一次，不用问用户。\", \"param_errors\": [{\"name\": \"quantity\", \"message\": \"没有这个输入，这个入口不用填 params\"}]}",
+    "events": []
+  }
+]
