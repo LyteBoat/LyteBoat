@@ -124,12 +124,14 @@ export function studioOntologyTrafficStuck({ execute, query, submitted }: Studio
   return execute.refused + execute.missed + query.refused + query.missed + submitted.waiting + submitted.failed + submitted.unknown
 }
 
-export type StudioOntologyTrafficState = 'smooth' | 'slow' | 'broken'
+/** `idle` is a line something could travel and nothing did in the period. */
+export type StudioOntologyTrafficState = 'smooth' | 'slow' | 'broken' | 'idle'
 
 export const STUDIO_ONTOLOGY_TRAFFIC_LEGEND: Array<{ state: StudioOntologyTrafficState; label: string }> = [
   { state: 'smooth', label: '畅通' },
   { state: 'slow', label: '不顺' },
   { state: 'broken', label: '出事' },
+  { state: 'idle', label: '没走过' },
 ]
 
 const SLOW_REFUSED_SHARE = 0.1
@@ -138,7 +140,7 @@ const SLOW_REFUSED_SHARE = 0.1
 export function studioOntologyTrafficSigns(kind: string, traffic: StudioOntologyLineTraffic): { state: StudioOntologyTrafficState; text: string } {
   const { execute, query, submitted } = traffic
   const refused = execute.refused + query.refused
-  const signs: Record<Exclude<StudioOntologyTrafficState, 'smooth'>, Array<[string, number]>> = {
+  const signs: Record<'slow' | 'broken', Array<[string, number]>> = {
     broken: [['没取到', kind === 'serves' ? execute.missed + query.missed : 0], ['失败', submitted.failed], ['不明', submitted.unknown]],
     slow: [['拒', refused >= studioOntologyTrafficTotal(traffic) * SLOW_REFUSED_SHARE ? refused : 0], ['等确认', submitted.waiting]],
   }
@@ -162,7 +164,7 @@ export interface StudioOntologyTrafficBand {
   path: string
   width: number
   state: StudioOntologyTrafficState
-  /** Null on a smooth line, which has no text. */
+  /** Null on a smooth line and on an idle one, which have no text. */
   label: { text: string; x: number; y: number } | null
 }
 
@@ -186,10 +188,13 @@ function placeLabel(route: StudioOntologyRoute, text: string, taken: StudioOntol
   return spots.find(spot => !taken.some(box => covers(box, spot))) ?? { ...middle, ...size }
 }
 
-/** Lines executions walk and lines that fetch data are compared apart: queries far outnumber executions, and compared together every execution line would be the thinnest. */
+/** The idle lines come first, under the others, all at the thinnest. Lines executions walk and lines that fetch data are compared apart: queries far outnumber executions, and compared together every execution line would be the thinnest. */
 export function studioOntologyTrafficBands(
   routes: StudioOntologyRoute[], boxes: ReadonlyMap<string, StudioOntologyBox>, runs: StudioOntologyRunLines,
 ): StudioOntologyTrafficBand[] {
+  const idle = routes
+    .filter(({ line }) => TRAVELLED_KINDS.has(line.kind) && studioOntologyLineTraffic(line, runs) === null)
+    .map(({ line, path }): StudioOntologyTrafficBand => ({ line, path, width: THINNEST_BAND, state: 'idle', label: null }))
   const travelled = routes.flatMap(route => {
     const traffic = studioOntologyLineTraffic(route.line, runs)
     return traffic ? [{ route, traffic, total: studioOntologyTrafficTotal(traffic), fetches: FETCH_KINDS.has(route.line.kind) }] : []
@@ -198,7 +203,7 @@ export function studioOntologyTrafficBands(
   const busiestFetch = busiest(true)
   const busiestStep = busiest(false)
   const taken = [...boxes.values()]
-  return travelled.map(({ route, traffic, total, fetches }) => {
+  const walked = travelled.map(({ route, traffic, total, fetches }): StudioOntologyTrafficBand => {
     const { state, text } = studioOntologyTrafficSigns(route.line.kind, traffic)
     let label: StudioOntologyTrafficBand['label'] = null
     if (text) {
@@ -212,4 +217,5 @@ export function studioOntologyTrafficBands(
       width: BAND_WIDTHS.find(({ from }) => share >= from)?.width ?? THINNEST_BAND,
     }
   })
+  return [...idle, ...walked]
 }

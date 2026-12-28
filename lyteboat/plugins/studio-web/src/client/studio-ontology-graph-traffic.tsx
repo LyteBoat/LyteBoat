@@ -1,6 +1,7 @@
 /**
- * The run tab's bands under the lines and the text on them. A band can be
- * clicked and reached with Tab; opening it shows that line's counts.
+ * The run tab's bands under the lines and the text on them. A walked line's
+ * band can be clicked and reached with Tab, and opening it shows that line's
+ * counts; an idle line's band is only drawn.
  * @module @lyteboat/studio-web/client/studio-ontology-graph-traffic
  */
 
@@ -32,7 +33,11 @@ function bandName(index: StudioOntologyIndex, { line, state, label }: StudioOnto
 export const StudioOntologyGraphTraffic = memo(function StudioOntologyGraphTraffic({ index, bands, pickedLineId, hoveredLineId }: StudioOntologyGraphTrafficProps) {
   return (
     <svg className="ontology-lines" height="1" width="1">
-      {bands.map(band => (
+      {bands.map(band => band.state === 'idle' ? (
+        <g className="ontology-band ontology-band-idle" key={band.line.id}>
+          <path className="ontology-band-road" d={band.path} strokeWidth={band.width} />
+        </g>
+      ) : (
         <g
           aria-label={bandName(index, band)} aria-pressed={band.line.id === pickedLineId}
           className={`ontology-band ontology-band-${band.state} ${band.line.id === hoveredLineId ? 'ontology-band-hovered' : ''}`}

@@ -47,7 +47,7 @@ test('studioOntologyTrafficSigns missing data marks only the source line', () =>
   assert.equal(studioOntologyTrafficSigns('reads', missed).state, 'smooth')
 })
 
-test('studioOntologyTrafficBands scales fetching and executing lines apart', () => {
+test('studioOntologyTrafficBands scales fetching and executing lines apart, and draws a line nothing walked first', () => {
   const ends: Array<[string, string]> = [['a', 'requires'], ['b', 'requires'], ['c', 'requires'], ['d', 'serves'], ['e', 'requires']]
   const content: StudioOntologyGraphContent = {
     center: 'hub',
@@ -62,7 +62,8 @@ test('studioOntologyTrafficBands scales fetching and executing lines apart', () 
   ))
 
   assert.deepEqual(
-    bands.map(band => [band.line.source, band.width, band.label?.text ?? null]), [['a', 11, null], ['b', 8, null], ['c', 5, '拒 5'], ['d', 11, null]])
+    bands.map(band => [band.line.source, band.state, band.width, band.label?.text ?? null]),
+    [['e', 'idle', 5, null], ['a', 'smooth', 11, null], ['b', 'smooth', 8, null], ['c', 'slow', 5, '拒 5'], ['d', 'smooth', 11, null]])
 })
 
 test('studioOntologyLineTraffic adds up the lines folded into a pile', () => {

@@ -24,6 +24,7 @@ import {
   studioA2uiLength,
   studioA2uiListItems,
   studioA2uiRowScope,
+  studioA2uiSpacing,
   studioA2uiSurface,
   studioA2uiText,
   studioA2uiTextSize,
@@ -244,6 +245,12 @@ describe('A2UI bindings', () => {
     expect(studioA2uiLength('auto')).toBe('auto')
     expect(studioA2uiTextSize('xlarge')).toBe('16px')
     expect(studioA2uiTextSize('huge')).toBeUndefined()
+  })
+
+  it('studioA2uiSpacing reads four sides as top, bottom, left, right', () => {
+    expect(studioA2uiSpacing([1, 2, 3, '4px'])).toBe('1px 4px 2px 3px')
+    expect(studioA2uiSpacing(8)).toBe('8px')
+    expect(studioA2uiSpacing([1, 2])).toBeUndefined()
   })
 })
 

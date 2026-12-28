@@ -151,6 +151,8 @@
   color: var(--ink-subtle);
   font: var(--fs-xs)/var(--lh-xs) var(--mono);
 }
+/* Under a card, after a click whose actions the dock cannot do. */
+.studio-dock-card-notice { margin: 0; color: var(--ink-subtle); font-size: var(--fs-sm); line-height: 16px; }
 /* A card's popup covers the dock, not the whole page. */
 .studio-dock-card-popup {
   position: absolute;
