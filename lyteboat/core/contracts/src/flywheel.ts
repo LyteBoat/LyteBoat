@@ -1185,7 +1185,7 @@ export type FlywheelIssueAction = keyof typeof FLYWHEEL_ISSUE_ACTION_STATUSES
 /** The version of the deep review's prompts, stamped on every review turn's judgment; a change to them bumps it. */
 export const FLYWHEEL_REVIEW_PROMPT_VERSION = '1'
 
-/** The version of the eval case draft's prompt; a change to it bumps it. */
+/** The version of the eval case draft's prompt, stamped on every draft a model writes; a change to it bumps it. */
 export const FLYWHEEL_CASE_DRAFT_PROMPT_VERSION = '1'
 
 /** How many earlier questions of the session an eval case draft carries before the target turn. */
@@ -1353,16 +1353,22 @@ export const flywheelCaseDraftSchema: z.ZodType<FlywheelCaseDraft> = z.strictObj
   writtenByModel: z.boolean(),
 })
 
-/** Where the model's draft of an issue's eval case stands: asked for and not yet written (`queued`), written (`ready`), or given up with the code its job ended with (`failed`). */
+/**
+ * Where the model's draft of an issue's eval case stands: asked for and not
+ * yet written (`queued`), written (`ready`), or given up with the code its
+ * job ended with (`failed`). A `ready` draft's `stamp` is what made it: the
+ * model, and `promptVersion` {@link FLYWHEEL_CASE_DRAFT_PROMPT_VERSION} as it
+ * was then.
+ */
 export type FlywheelCaseDraftState =
   | { status: 'queued' }
-  | { status: 'ready'; draft: FlywheelCaseDraft }
+  | { status: 'ready'; draft: FlywheelCaseDraft; stamp?: FlywheelJudgeStamp }
   | { status: 'failed'; errorCode: string }
 
 /** The schema of {@link FlywheelCaseDraftState}. */
 export const flywheelCaseDraftStateSchema: z.ZodType<FlywheelCaseDraftState> = z.discriminatedUnion('status', [
   z.strictObject({ status: z.literal('queued') }),
-  z.strictObject({ status: z.literal('ready'), draft: flywheelCaseDraftSchema }),
+  z.strictObject({ status: z.literal('ready'), draft: flywheelCaseDraftSchema, stamp: flywheelJudgeStampSchema.exactOptional() }),
   z.strictObject({ status: z.literal('failed'), errorCode: z.string() }),
 ])
 
@@ -1450,6 +1456,8 @@ export type FlywheelJudgeCaseDraftRequest = {
 /** An eval case draft as a judge hands it to whoever stores it. */
 export type FlywheelCaseDrafting = {
   draft: FlywheelCaseDraft
+  /** What made the draft; `promptVersion` is {@link FLYWHEEL_CASE_DRAFT_PROMPT_VERSION}. A judge always gives it. */
+  stamp?: FlywheelJudgeStamp
   modelCalls: number
   usedTokens: number
 }

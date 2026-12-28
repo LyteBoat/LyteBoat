@@ -7,7 +7,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
-import { studioApi, studioErrorCode, studioErrorMessage } from './studio-api-client.ts'
+import { studioApi, studioErrorCode, studioErrorMessage, studioErrorReason } from './studio-api-client.ts'
 import { useStudioPolling } from './studio-call-state.ts'
 import { useStudioAlert } from './studio-confirm-dialog.tsx'
 import { studioFlywheelWriteErrorText } from './studio-flywheel-run-progress.ts'
@@ -48,7 +48,7 @@ export function StudioInsightScoringOff({ agentId, agentName, hasHistory, editab
       await studioApi.setFlywheelScoring({ agentId, enabled: true })
       onEnabled()
     } catch (error: unknown) {
-      await alert({ title: '开启飞轮失败', message: studioFlywheelWriteErrorText(studioErrorCode(error), studioErrorMessage(error)), tone: 'danger' })
+      await alert({ title: '开启飞轮失败', message: studioFlywheelWriteErrorText(studioErrorCode(error), studioErrorMessage(error), studioErrorReason(error)), tone: 'danger' })
     } finally {
       setEnabling(false)
     }

@@ -3,8 +3,8 @@ import { FLYWHEEL_JOB_STATUSES, FLYWHEEL_RATE_TIERS } from '@lyteboat/contracts/
 import { studioFlywheelHeaderTabs } from '../src/client/studio-flywheel-header-tabs.ts'
 import { STUDIO_FLYWHEEL_REVIEW_START_FAILED_TITLE, studioFlywheelReviewStartErrorText } from '../src/client/studio-flywheel-review-start-copy.ts'
 import {
-  STUDIO_FLYWHEEL_JOB_FILTERS, STUDIO_FLYWHEEL_RATE_OPTIONS, STUDIO_FLYWHEEL_UNSERVED_TEXT, isStudioFlywheelRunWatched, studioFlywheelJobStatusOf, studioFlywheelReassessErrorText,
-  studioFlywheelRunProgress, studioFlywheelRunState, studioFlywheelWriteErrorText,
+  STUDIO_FLYWHEEL_JOB_FILTERS, STUDIO_FLYWHEEL_RATE_OPTIONS, isStudioFlywheelRunWatched, studioFlywheelJobStatusOf, studioFlywheelReassessErrorText, studioFlywheelRunProgress,
+  studioFlywheelRunState, studioFlywheelWriteErrorText,
 } from '../src/client/studio-flywheel-run-progress.ts'
 import { studioInsightStatusFixture } from './fixtures/studio-insight-answers.ts'
 
@@ -47,7 +47,6 @@ test('the run drawer stops reading when nothing is under way, when analysis is p
 })
 
 test('a refused write says the scoring service is not running when that is why, and the error\'s own words otherwise', () => {
-  expect(STUDIO_FLYWHEEL_UNSERVED_TEXT).toBe('评分服务没有运行')
   expect(studioFlywheelWriteErrorText('precondition_failed', 'no process')).toBe('评分服务没有运行')
   expect(studioFlywheelWriteErrorText('conflict', '状态已变')).toBe('状态已变')
   expect(studioFlywheelWriteErrorText(undefined, '网络错误')).toBe('网络错误')
@@ -60,6 +59,13 @@ test('a refused deep review says no picked turn is left to review, or what a ref
   expect(studioFlywheelReviewStartErrorText('conflict', 'nothing to review')).toBe('选中的轮次都已经确认或驳回过，没有需要评审的轮次')
   expect(studioFlywheelReviewStartErrorText('precondition_failed', 'no process')).toBe('评分服务没有运行')
   expect(studioFlywheelReviewStartErrorText('internal', '出错了')).toBe('出错了')
+})
+
+test('a write refused because scoring is off or the agent has no judging model says so, not that the service is down', () => {
+  expect(studioFlywheelWriteErrorText('precondition_failed', 'scoring is turned off', 'scoring_off')).toBe('打分已关闭')
+  expect(studioFlywheelReassessErrorText('precondition_failed', 'cannot be judged', 'no_judge_model')).toBe('没有可用的评分模型')
+  expect(studioFlywheelReviewStartErrorText('precondition_failed', 'no process', 'not_served')).toBe('评分服务没有运行')
+  expect(studioFlywheelWriteErrorText('conflict', '状态已变', 'scoring_off')).toBe('状态已变')
 })
 
 test('the page\'s tabs are the ones the user may see, 问题 with the undecided issues beside it when there are any', () => {

@@ -10,7 +10,7 @@
  */
 
 import type { FlywheelAgentState, FlywheelDayRange } from '@lyteboat/contracts/flywheel'
-import { STUDIO_FLYWHEEL_MAX_DAYS } from '@lyteboat/contracts/studio-flywheel'
+import { STUDIO_FLYWHEEL_MAX_DAYS, type StudioFlywheelUnscorableAnswer, type StudioFlywheelUnscorableReason } from '@lyteboat/contracts/studio-flywheel'
 import type { FlywheelStoreAgents } from '@lyteboat/flywheel-store/agents'
 import { StudioApiError } from './studio-api-router.ts'
 import { isStudioDay, studioDayAfter, studioDayCount } from './studio-calendar.ts'
@@ -38,19 +38,30 @@ export function isStudioFlywheelAgentServed(agent: FlywheelAgentState, now: numb
   return agent.heartbeatAt !== undefined && now - agent.heartbeatAt < workerStaleMs
 }
 
+/** The refusal of work only a scoring process does; its body says which of the reasons it is, so a page can tell a person what to change. */
+class StudioFlywheelUnscorableError extends StudioApiError {
+  constructor(private readonly reason: StudioFlywheelUnscorableReason, message: string) {
+    super('precondition_failed', message)
+  }
+
+  override body(): StudioFlywheelUnscorableAnswer {
+    return { error: { code: this.code, message: this.message, reason: this.reason } }
+  }
+}
+
 /**
  * Refuse a request for work only a scoring process does (a deep review, an
  * eval case draft, scoring a day again) when nothing would do it.
  * @param agent - an agent's scoring state.
  * @param now - the time.
  * @param workerStaleMs - how old a scoring process's heartbeat may be.
- * @throws `precondition_failed` when the agent's scoring is turned off, the agent cannot be judged, or no scoring process serves it.
+ * @throws `precondition_failed`, with its reason in the body, when the agent's scoring is turned off (`scoring_off`), the agent cannot be judged (`no_judge_model`), or no scoring process serves it (`not_served`).
  */
 export function assertStudioFlywheelAgentScorable(agent: FlywheelAgentState, now: number, workerStaleMs: number): void {
-  if (!agent.enabled) throw new StudioApiError('precondition_failed', `scoring is turned off for agent ${agent.agentId}; turn it on first`)
-  if (agent.blockedReason !== undefined) throw new StudioApiError('precondition_failed', `agent ${agent.agentId} cannot be judged: ${agent.blockedReason}`)
+  if (!agent.enabled) throw new StudioFlywheelUnscorableError('scoring_off', `scoring is turned off for agent ${agent.agentId}; turn it on first`)
+  if (agent.blockedReason !== undefined) throw new StudioFlywheelUnscorableError('no_judge_model', `agent ${agent.agentId} cannot be judged: ${agent.blockedReason}`)
   if (!isStudioFlywheelAgentServed(agent, now, workerStaleMs)) {
-    throw new StudioApiError('precondition_failed', `no scoring process serves agent ${agent.agentId}, so nothing would do the work; start lyteboat flywheel with this agent`)
+    throw new StudioFlywheelUnscorableError('not_served', `no scoring process serves agent ${agent.agentId}, so nothing would do the work; start lyteboat flywheel with this agent`)
   }
 }
 

@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import type { FlywheelTurnFilter } from '@lyteboat/contracts/flywheel'
 import type { StudioFlywheelTurnList, StudioFlywheelTurnRow } from '@lyteboat/contracts/studio-flywheel'
-import { studioApi, studioErrorCode, studioErrorMessage } from './studio-api-client.ts'
+import { studioApi, studioErrorCode, studioErrorMessage, studioErrorReason } from './studio-api-client.ts'
 import { useStudioAlert } from './studio-confirm-dialog.tsx'
 import { studioFlywheelShortId } from './studio-flywheel-labels.ts'
 import { STUDIO_FLYWHEEL_REVIEW_START_FAILED_TITLE, studioFlywheelReviewStartErrorText } from './studio-flywheel-review-start-copy.ts'
@@ -181,8 +181,8 @@ export function StudioFlywheelTurnsTab({ workspace }: { workspace: StudioFlywhee
       const { reviewId } = await studioApi.createFlywheelReview({ agentId, turns })
       onReviewCreated(reviewId)
     } catch (error: unknown) {
-      await alert({ title: STUDIO_FLYWHEEL_REVIEW_START_FAILED_TITLE, message: studioFlywheelReviewStartErrorText(studioErrorCode(error), studioErrorMessage(error)), tone: 'danger' })
-      // Refused because no scoring process serves the agent: the head's badge may still show the state the page was opened in.
+      await alert({ title: STUDIO_FLYWHEEL_REVIEW_START_FAILED_TITLE, message: studioFlywheelReviewStartErrorText(studioErrorCode(error), studioErrorMessage(error), studioErrorReason(error)), tone: 'danger' })
+      // Refused because nothing would do the work: the head's badge may still show the state the page was opened in.
       if (studioErrorCode(error) === 'precondition_failed') reloadWorkspace()
     } finally {
       setLaunching(false)
@@ -190,10 +190,17 @@ export function StudioFlywheelTurnsTab({ workspace }: { workspace: StudioFlywhee
   }
 
   const loadError = reading.error ?? moreError
+  // The Studio refuses a review of more turns than the deployment allows; the button says so before the request does.
+  const reviewMaxTurns = workspace.status.reviewMaxTurns
+  const tooMany = selected.size > reviewMaxTurns
   return (
     <section className="flywheel-section">
       <StudioInsightSectionHead count={studioFlywheelTurnCountText(firstPage)} title="对话明细">
-        {editable && <button className="btn" disabled={selected.size === 0 || launching} onClick={() => void startReview()} type="button">深度评审（已选 {selected.size}）</button>}
+        {editable && (
+          <button className="btn" disabled={selected.size === 0 || tooMany || launching} onClick={() => void startReview()} title={tooMany ? `一次最多评审 ${String(reviewMaxTurns)} 轮` : undefined} type="button">
+            深度评审（已选 {selected.size}）
+          </button>
+        )}
       </StudioInsightSectionHead>
       <div className="flywheel-filter">
         <label className="flywheel-search">

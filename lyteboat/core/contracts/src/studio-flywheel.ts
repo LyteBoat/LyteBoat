@@ -49,7 +49,7 @@ import type {
 } from './flywheel.ts'
 import { lyteboatJsonValueSchema } from './index.ts'
 import type { JsonValue } from './index.ts'
-import { studioEvalExpectSchema, type StudioEvalExpect } from './studio.ts'
+import { studioEvalExpectSchema, type StudioErrorAnswer, type StudioEvalExpect } from './studio.ts'
 
 /**
  * `GET config/flywheel`: whether this Studio shows the flywheel's pages and
@@ -92,8 +92,9 @@ export type StudioFlywheelAvailability = {
 
 /**
  * `GET flywheel/status?agent=&day=`: the agent's scoring state, and the
- * scoring jobs made on that day by state (`completed` done, `pending` queued,
- * `running`, `failed`).
+ * turns queued for scoring on that day by the state of each turn's latest
+ * scoring job (`completed` done, `pending` queued, `running`, `failed`): a
+ * turn scored again counts once.
  */
 export type StudioFlywheelStatus = Omit<StudioFlywheelAgent, 'agentId' | 'name'> & {
   day: string
@@ -101,6 +102,8 @@ export type StudioFlywheelStatus = Omit<StudioFlywheelAgent, 'agentId' | 'name'>
   /** Tokens the agent's scoring used on its current day, live reservations included. */
   usedTokensToday: number
   rateTier: FlywheelRateTier
+  /** The most turns one deep review holds in this deployment, at most {@link FLYWHEEL_REVIEW_MAX_TURNS}. */
+  reviewMaxTurns: number
   /** The agent's issues nobody has confirmed or rejected, whatever the day; null for a viewer. */
   openIssues: number | null
 }
@@ -347,6 +350,20 @@ export type StudioFlywheelReassessAnswer = {
   queued: number
 }
 
+/** Why a request for work only a scoring process does was refused: the agent's scoring is turned off, the agent has no model to be judged with, or no scoring process serves it. */
+export type StudioFlywheelUnscorableReason = 'scoring_off' | 'no_judge_model' | 'not_served'
+
+/**
+ * The body of a `precondition_failed` refusal that says nothing would do the
+ * work asked for, as `POST flywheel/days/reassess`, `POST flywheel/reviews`,
+ * a recheck of `POST flywheel/issues/verify`, and `POST
+ * flywheel/issues/case-drafts` answer it: the error every refused request
+ * answers, with the reason beside it.
+ */
+export type StudioFlywheelUnscorableAnswer = {
+  error: StudioErrorAnswer['error'] & { reason: StudioFlywheelUnscorableReason }
+}
+
 /** How many judged turns one page of `GET flywheel/evaluations` holds. */
 export const STUDIO_FLYWHEEL_TURNS_PAGE = 50
 
@@ -428,8 +445,14 @@ export type StudioFlywheelTurnDetail = {
   issue: StudioFlywheelIssue | null
 }
 
-/** `GET flywheel/jobs?agent=&day=[&status=]`: the agent's jobs queued on the day, the newest first, at most {@link STUDIO_FLYWHEEL_JOBS_LIMIT}. */
+/**
+ * `GET flywheel/jobs?agent=&day=[&status=]`: the agent's jobs queued on the
+ * day, the newest first, at most {@link STUDIO_FLYWHEEL_JOBS_LIMIT}. A viewer
+ * is listed `evaluate` and `report` jobs only.
+ */
 export type StudioFlywheelJobList = {
+  /** More jobs match than are listed. */
+  truncated: boolean
   jobs: {
     id: string
     kind: FlywheelJobKind
@@ -458,7 +481,14 @@ export type StudioFlywheelReviewDetail = {
   skills: string[]
 }
 
-/** `GET flywheel/reviews/:id/turns?agent=[&verdict=&category=&skill=&confirm=]` and `GET flywheel/agents/:id/sessions/:sid/reviews` (editor): review turns; the second answers each turn's latest. */
+/**
+ * `GET flywheel/reviews/:id/turns?agent=[&verdict=&category=&skill=&confirm=]`
+ * and `GET flywheel/agents/:id/sessions/:sid/reviews` (editor): review turns;
+ * the second answers each turn's latest. `verdict` is a verdict, or
+ * `unjudged` for the turns without one (waiting, skipped, failed); `confirm`
+ * is a person's decision, or `not_needed` for the turns judged `good` that
+ * nobody decided about.
+ */
 export type StudioFlywheelReviewTurnsAnswer = {
   turns: StudioFlywheelIssue[]
 }
@@ -491,7 +521,7 @@ export const studioFlywheelReviewCreateRequestSchema: z.ZodType<StudioFlywheelRe
   filter: z.strictObject({ ...flywheelTurnFilterShape, day: studioFlywheelDaySchema, limit: z.number().int().min(1).max(FLYWHEEL_REVIEW_MAX_TURNS) }).exactOptional(),
 }).refine(request => (request.turns === undefined) !== (request.filter === undefined), 'give exactly one of turns and filter')
 
-/** What `POST flywheel/reviews` answers. It is refused as `conflict` when no turn is left to review, and as `precondition_failed` when no scoring process serves the agent. */
+/** What `POST flywheel/reviews` answers. It is refused as `invalid_request` for more turns than the deployment lets one review hold (`reviewMaxTurns` of {@link StudioFlywheelStatus}), as `conflict` when no turn is left to review, and as `precondition_failed` ({@link StudioFlywheelUnscorableAnswer}) when no scoring process would judge it. */
 export type StudioFlywheelReviewCreateAnswer = {
   reviewId: string
   turns: number
@@ -513,7 +543,7 @@ export type StudioFlywheelIssueList = {
   issues: StudioFlywheelIssue[]
 }
 
-/** `POST flywheel/issues/:id/confirm` (editor): confirm a review turn's verdict as a problem, reject it, or undo either (`pending`). */
+/** `POST flywheel/issues/:id/confirm` (editor): confirm a review turn's verdict as a problem, reject it, or undo either (`pending`). Rejecting or undoing an issue that is `converted`, `fixed`, `verified`, or `reopened` is refused as `conflict`. */
 export type StudioFlywheelIssueConfirmRequest = {
   agentId: string
   state: FlywheelConfirmState
@@ -630,7 +660,12 @@ export const studioFlywheelCaseWriteRequestSchema: z.ZodType<StudioFlywheelCaseW
   })).min(1).max(STUDIO_FLYWHEEL_CASES_LIMIT),
 })
 
-/** What `POST flywheel/issues/cases` answers, one entry per case in the request's order: the case's id and file, or why it was not written. */
+/**
+ * What `POST flywheel/issues/cases` answers, one entry per case in the
+ * request's order: the case's id and file, or why it was not written. An
+ * `error` names files relative to the agent's directory, never a path of the
+ * server.
+ */
 export type StudioFlywheelCaseWriteAnswer = {
   cases: { issueId: string; caseId: string | null; file: string | null; error: string | null }[]
 }

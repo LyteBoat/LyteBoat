@@ -8,7 +8,7 @@ import type { FlywheelJobTarget } from '@lyteboat/contracts/flywheel'
 import { FLYWHEEL_TABLES_OWNER, flywheelMigrations } from '../src/flywheel-migrations.ts'
 import { markFlywheelReviewJobEnded } from '../src/review-job-ends.ts'
 import type { FlywheelTables } from '../src/flywheel-tables.ts'
-import { DAY_MS, MINUTE_MS, MORNING, claimReviewJob, flywheelDatabaseFile, mountFlywheelStore, sampleReviewCreation, sampleReviewJudging, syncHelper } from './fixtures/flywheel-store-host.ts'
+import { DAY_MS, MINUTE_MS, MORNING, claimReviewJob, flywheelDatabaseFile, mountFlywheelStore, runOnFlywheelTables, sampleReviewCreation, sampleReviewJudging, syncHelper } from './fixtures/flywheel-store-host.ts'
 
 async function hostWithHelper(): Promise<Context> {
   const ctx = await mountFlywheelStore(flywheelDatabaseFile())
@@ -104,6 +104,36 @@ describe('flywheelStoreJobs.abandon', () => {
     expect(await ctx.flywheelStoreReviews.read('helper', review.id)).toMatchObject({
       review: { status: 'completed', endedAt: later, summary: { turns: 3, judged: 1, errored: 2, verdicts: { bad: 1 } } },
     })
+  })
+
+  test('ends a review whose last turn was written by a process that stopped before it ended the review', async () => {
+    const ctx = await hostWithHelper()
+    const { review } = await ctx.flywheelStoreReviews.create(sampleReviewCreation([1]), MORNING)
+    await ctx.flywheelStoreReviews.recordTurn(await claimReviewJob(ctx), { kind: 'judged', judging: sampleReviewJudging({}, 700) }, MORNING + MINUTE_MS)
+    // What the turn's write leaves when the process stops before the review's end is written.
+    await runOnFlywheelTables(ctx, `update flywheel_reviews set status = 'running', summary = null, ended_at = null where id = '${review.id}'`)
+    expect(await ctx.flywheelStoreReviews.read('helper', review.id)).toMatchObject({ review: { status: 'running' } })
+
+    const abandoned = await ctx.flywheelStoreJobs.abandon({ createdBefore: MORNING - DAY_MS, now: MORNING + 2 * MINUTE_MS })
+
+    expect(abandoned).toBe(0)
+    expect(await ctx.flywheelStoreReviews.read('helper', review.id)).toMatchObject({
+      review: { status: 'completed', endedAt: MORNING + 2 * MINUTE_MS, summary: { turns: 1, judged: 1, errored: 0, verdicts: { bad: 1 }, modelCalls: 2, usedTokens: 700 } },
+    })
+    expect(await ctx.flywheelStoreReviews.remove('helper', review.id)).toBe('removed')
+  })
+
+  test('leaves a running review with a waiting turn, and a review a person cancelled, as they are', async () => {
+    const ctx = await hostWithHelper()
+    const waiting = await ctx.flywheelStoreReviews.create(sampleReviewCreation([1, 2]), MORNING)
+    await ctx.flywheelStoreReviews.recordTurn(await claimReviewJob(ctx), { kind: 'judged', judging: sampleReviewJudging() }, MORNING + MINUTE_MS)
+    const stopped = await ctx.flywheelStoreReviews.create(sampleReviewCreation([3]), MORNING)
+    await ctx.flywheelStoreReviews.cancel('helper', stopped.review.id, MORNING + MINUTE_MS)
+
+    await ctx.flywheelStoreJobs.abandon({ createdBefore: MORNING - DAY_MS, now: MORNING + 2 * MINUTE_MS })
+
+    expect(await ctx.flywheelStoreReviews.read('helper', waiting.review.id)).toMatchObject({ review: { status: 'running', summary: { turns: 2, judged: 1 } } })
+    expect(await ctx.flywheelStoreReviews.read('helper', stopped.review.id)).toMatchObject({ review: { status: 'cancelled', endedAt: MORNING + MINUTE_MS } })
   })
 })
 

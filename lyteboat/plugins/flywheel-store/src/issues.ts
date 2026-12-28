@@ -49,13 +49,14 @@ export interface FlywheelStoreIssues {
    * Write what a person decided about a judged review turn. Confirming makes
    * an `open` or `dismissed` issue `confirmed`, rejecting makes it
    * `dismissed`, and `pending` makes it `open` again; an issue that already
-   * has an eval case or a fix keeps its status when it is confirmed.
+   * has an eval case or a fix keeps its status when it is confirmed, and is
+   * neither rejected nor taken back.
    * @param confirmation - the issue, the decision, and who decides.
    * @param now - the time.
-   * @returns the issue as written; `not_judged` for a turn without a judgment.
+   * @returns the issue as written; `not_judged` for a turn without a judgment; `status_not_allowed`, with nothing written, for a rejection or a taking back of an issue that is `converted`, `fixed`, `verified`, or `reopened`.
    * @throws with nothing written, when the account's name is longer than its column holds.
    */
-  confirm(confirmation: FlywheelIssueConfirmation, now: number): Promise<FlywheelIssue | 'not_found' | 'not_judged'>
+  confirm(confirmation: FlywheelIssueConfirmation, now: number): Promise<FlywheelIssue | 'not_found' | 'not_judged' | 'status_not_allowed'>
   /**
    * @param query - which issues.
    * @returns the agent's issues by status, whatever the query's statuses, and the rows that match, at most `limit`. A row counts as an issue when it is not `dismissed` and is past `open`, or `open` with a verdict that is not `good`; `counts.dismissed` is how many were dismissed.
@@ -93,7 +94,7 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
-/** The statuses a decision does not move: the issue already has an eval case or a fix. */
+/** The statuses a confirmation does not move and no other decision is taken in: the issue already has an eval case or a fix. */
 const STATUSES_PAST_CONFIRMATION: ReadonlySet<string> = new Set<FlywheelIssueStatus>(['converted', 'fixed', 'verified', 'reopened'])
 
 function statusAfterDecision(status: string, state: FlywheelConfirmState): string {
@@ -112,13 +113,14 @@ export default class FlywheelStoreIssuesService extends Service implements Flywh
     this.database = sharedFlywheelDatabase(ctx)
   }
 
-  confirm(confirmation: FlywheelIssueConfirmation, now: number): Promise<FlywheelIssue | 'not_found' | 'not_judged'> {
+  confirm(confirmation: FlywheelIssueConfirmation, now: number): Promise<FlywheelIssue | 'not_found' | 'not_judged' | 'status_not_allowed'> {
     const { agentId, issueId, state, category, rootCause } = confirmation
     const decided = state !== 'pending'
     return this.database.handle().transaction().execute(async (trx) => {
       const row = await trx.selectFrom('flywheel_issues').selectAll().where('id', '=', issueId).where('agent_id', '=', agentId).executeTakeFirst()
       if (row === undefined) return 'not_found'
       if (row.judge_status !== 'done') return 'not_judged'
+      if (state !== 'confirmed' && STATUSES_PAST_CONFIRMATION.has(row.status)) return 'status_not_allowed'
       const columns: Partial<FlywheelIssuesTable> = {
         confirm_state: state,
         confirmed_by: decided ? confirmation.actor : null,

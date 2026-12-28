@@ -1,11 +1,13 @@
 /**
  * From a turn serve answered to an eval case `lyteboat eval` runs, on the
  * built launcher, each step a process of its own on one home: serve answers a
- * question that holds a mobile number, the scoring process judges the deep
- * review an operator starts in the Studio, the operator confirms the turn and
- * writes its eval case, and `lyteboat eval` then runs that case from the
- * agent's own directory against the scripted model. The file holds the
- * number's placeholder, never the number.
+ * question that holds a mobile number and carries a customer in its request
+ * context, the scoring process judges the deep review an operator starts in
+ * the Studio, the operator confirms the turn and writes its eval case, and
+ * `lyteboat eval` then runs that case from the agent's own directory against
+ * the scripted model. The file holds the number's placeholder, never the
+ * number, and a test customer, never the one the request carried: a case
+ * that repeats the request's own customer is refused.
  */
 import { cpSync, readFileSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
@@ -24,6 +26,10 @@ const WORKSPACE_MODULES = fileURLToPath(new URL('../../../../node_modules', impo
 const FAST_WORKER_PATCH = fileURLToPath(new URL('./fixtures/flywheel-fast.patch.yml', import.meta.url))
 
 const QUESTION = 'hello, call 13800138000 back'
+
+/** The customer the served request carries, and the one the case is written with. */
+const LIVE_CUSTOMER = 'customer-88104'
+const TEST_CUSTOMER = 'test-customer-1'
 
 /** What the judge answers for a turn: the echo agent has no skill, so the turn is scored under the general capability every agent has. */
 function judging(request: RecordedRequest): string {
@@ -78,7 +84,7 @@ describe('from a served turn to an eval case (built bin, scripted model)', () =>
         return { status: response.status, body: await response.json() as Answer }
       }
 
-      const reply = await postChat(chat, { agent_id: 'echo', user_id: 'u-1', message: QUESTION })
+      const reply = await postChat(chat, { agent_id: 'echo', user_id: 'u-1', message: QUESTION, context: { customer: LIVE_CUSTOMER } })
       const sessionId = (reply.body as { session_id: string }).session_id
       // The Studio takes a review once the scoring process serves the agent and the session's log holds the turn.
       const review = await vi.waitFor(async () => {
@@ -95,13 +101,18 @@ describe('from a served turn to an eval case (built bin, scripted model)', () =>
       const confirmed = await studioPost<{ status: string }>(`flywheel/issues/${issueId}/confirm`, { agentId: 'echo', state: 'confirmed' })
       const draft = await studioGet<{ draft: { contextKeys: string[]; turns: { message: string }[] } }>(`flywheel/issues/${issueId}/case-draft?agent=echo`)
 
-      const written = await studioPost<{ cases: { caseId: string | null; file: string | null; error: string | null }[] }>('flywheel/issues/cases', {
+      const writeCase = (customer: string): Promise<{ status: number; body: { cases: { caseId: string | null; file: string | null; error: string | null }[] } }> => studioPost('flywheel/issues/cases', {
         agentId: 'echo',
-        cases: [{ issueId, context: {}, turns: [{ message: QUESTION }], expect: { outcome: 'completed', text: { includes: ['SMOKE-OK'] } } }],
+        cases: [{ issueId, context: { customer }, turns: [{ message: QUESTION }], expect: { outcome: 'completed', text: { includes: ['SMOKE-OK'] } } }],
       })
 
+      const repeated = await writeCase(LIVE_CUSTOMER)
+      const written = await writeCase(TEST_CUSTOMER)
+
       expect(confirmed).toMatchObject({ status: 200, body: { status: 'confirmed' } })
-      expect(draft.draft).toMatchObject({ contextKeys: [], turns: [{ message: 'hello, call {{PHONE}} back' }] })
+      expect(draft.draft).toMatchObject({ contextKeys: ['customer'], turns: [{ message: 'hello, call {{PHONE}} back' }] })
+      expect(JSON.stringify(draft)).not.toContain(LIVE_CUSTOMER)
+      expect(repeated).toEqual({ status: 200, body: { cases: [{ issueId, caseId: null, file: null, error: 'context.customer is the value the logged request carried; give a test value of your own' }] } })
       caseId = `flywheel-${issueId.slice(0, 12)}`
       expect(written).toEqual({ status: 200, body: { cases: [{ issueId, caseId, file: `evals/${caseId}.yml`, error: null }] } })
     } finally {
@@ -110,7 +121,9 @@ describe('from a served turn to an eval case (built bin, scripted model)', () =>
     }
     const file = readFileSync(join(agents, 'echo', 'evals', `${caseId}.yml`), 'utf8')
     expect(file).toContain('hello, call {{PHONE}} back')
+    expect(file).toContain(TEST_CUSTOMER)
     expect(file).not.toContain('13800138000')
+    expect(file).not.toContain(LIVE_CUSTOMER)
 
     const run = await runLyteboat(['eval', '--agents', agents, '--agent', 'echo', '--case', caseId], { cwd: workspace, env })
 

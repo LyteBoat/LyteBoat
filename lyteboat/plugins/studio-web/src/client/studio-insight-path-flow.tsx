@@ -51,7 +51,7 @@ function StudioInsightFlowNodeBox({ node, to }: { node: StudioInsightFlowNode; t
   const low = isStudioInsightStepScoreLow(node.mean) || node.contextLossCount > 0
   const label = node.name.length > NAME_MAX_CHARS ? `${node.name.slice(0, NAME_MAX_CHARS - 1)}…` : node.name
   return (
-    <Link aria-label={`${node.name} 对话明细`} className="flywheel-flow-node flywheel-flow-link" to={to}>
+    <Link aria-label={`${node.name} 对话明细`} className="flywheel-flow-node studio-flywheel-flow-link" to={to}>
       <title>{node.name}</title>
       <rect fill="var(--surface)" height={NODE_HEIGHT - 1} rx={4} stroke="var(--line-strong)" width={NODE_WIDTH - 1} x={node.x + 0.5} y={node.y + 0.5} />
       <text fill="var(--ink)" fontSize={13} x={node.x + 12} y={node.y + 19}>{label}</text>

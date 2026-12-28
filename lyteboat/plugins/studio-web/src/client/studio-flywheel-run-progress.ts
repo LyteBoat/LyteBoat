@@ -10,10 +10,8 @@
 import type { FlywheelJobStatus, FlywheelRateTier } from '@lyteboat/contracts/flywheel'
 import type { StudioErrorCode } from '@lyteboat/contracts/studio'
 import type { StudioFlywheelStatus } from '@lyteboat/contracts/studio-flywheel'
+import { studioFlywheelPreconditionText } from './studio-flywheel-refusal-copy.ts'
 import { studioInsightTurnProgress } from './studio-insight-status-badge.ts'
-
-/** What the drawer tells of a refused write whatever it was: no scoring process serves the agent. */
-export const STUDIO_FLYWHEEL_UNSERVED_TEXT = '评分服务没有运行'
 
 /** The rate tiers in the order the 速率 control lists them. */
 export const STUDIO_FLYWHEEL_RATE_OPTIONS: readonly { id: FlywheelRateTier; label: string }[] = [
@@ -71,17 +69,19 @@ export function isStudioFlywheelRunWatched(status: StudioFlywheelStatus | null):
 /**
  * @param code - why a write of the flywheel's pages was refused.
  * @param message - the error's own message.
- * @returns what the alert says.
+ * @param reason - which precondition failed, as `studioErrorReason` reads it.
+ * @returns what the alert says: for a failed precondition, what stands in the way of the scoring.
  */
-export function studioFlywheelWriteErrorText(code: StudioErrorCode | 'unreachable' | undefined, message: string): string {
-  return code === 'precondition_failed' ? STUDIO_FLYWHEEL_UNSERVED_TEXT : message
+export function studioFlywheelWriteErrorText(code: StudioErrorCode | 'unreachable' | undefined, message: string, reason?: string): string {
+  return code === 'precondition_failed' ? studioFlywheelPreconditionText(reason) : message
 }
 
 /**
  * @param code - why scoring a day again was refused.
  * @param message - the error's own message.
+ * @param reason - which precondition failed, as `studioErrorReason` reads it.
  * @returns what the alert says; a day that has not begun has nothing to score.
  */
-export function studioFlywheelReassessErrorText(code: StudioErrorCode | 'unreachable' | undefined, message: string): string {
-  return code === 'invalid_request' ? '这一天还没有开始，没有可以重新评分的轮次' : studioFlywheelWriteErrorText(code, message)
+export function studioFlywheelReassessErrorText(code: StudioErrorCode | 'unreachable' | undefined, message: string, reason?: string): string {
+  return code === 'invalid_request' ? '这一天还没有开始，没有可以重新评分的轮次' : studioFlywheelWriteErrorText(code, message, reason)
 }

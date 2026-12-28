@@ -1,8 +1,9 @@
 /**
  * The status moves a person makes on several issues at once: marking them
  * fixed, verified, or reopened. Which statuses allow which move is the
- * contract's table; the check and the write share one transaction, and one
- * issue outside the allowed statuses refuses the whole batch.
+ * contract's table; the write itself carries the allowed statuses, so of two
+ * transactions that move one issue at once only one counts it, and one issue
+ * outside the allowed statuses rolls the whole batch back.
  * @module @lyteboat/flywheel-store/issue-actions
  */
 
@@ -22,6 +23,9 @@ interface FlywheelIssueMove {
   columns: Partial<FlywheelIssuesTable>
 }
 
+/** Rolls a move's transaction back: the write did not reach every issue of the batch. */
+class FlywheelIssueMoveRefusal extends Error {}
+
 /**
  * Move issues in one transaction.
  * @param db - the database, outside any transaction.
@@ -31,14 +35,20 @@ interface FlywheelIssueMove {
  */
 export async function moveFlywheelIssues(db: Kysely<FlywheelTables>, move: FlywheelIssueMove): Promise<number | 'status_not_allowed'> {
   const issueIds = [...new Set(move.issueIds)]
-  const allowed: ReadonlySet<string> = new Set(FLYWHEEL_ISSUE_ACTION_STATUSES[move.action])
   assertFlywheelTextFits('flywheel_issues', move.columns)
   // No dialect agrees on an empty `in ()`; no issue moves none.
   if (issueIds.length === 0) return 0
-  return db.transaction().execute(async (trx) => {
-    const found = await trx.selectFrom('flywheel_issues').select(['id', 'status']).where('agent_id', '=', move.agentId).where('id', 'in', issueIds).execute()
-    if (found.length !== issueIds.length || found.some(issue => !allowed.has(issue.status))) return 'status_not_allowed'
-    await trx.updateTable('flywheel_issues').set(move.columns).where('agent_id', '=', move.agentId).where('id', 'in', issueIds).execute()
-    return issueIds.length
-  })
+  try {
+    await db.transaction().execute(async (trx) => {
+      // Every move changes the status, so a database that counts the rows an update changed counts each row it matched.
+      const moved = await trx.updateTable('flywheel_issues').set(move.columns)
+        .where('agent_id', '=', move.agentId).where('id', 'in', issueIds).where('status', 'in', [...FLYWHEEL_ISSUE_ACTION_STATUSES[move.action]])
+        .executeTakeFirst()
+      if (Number(moved.numUpdatedRows) !== issueIds.length) throw new FlywheelIssueMoveRefusal()
+    })
+  } catch (error: unknown) {
+    if (error instanceof FlywheelIssueMoveRefusal) return 'status_not_allowed'
+    throw error
+  }
+  return issueIds.length
 }

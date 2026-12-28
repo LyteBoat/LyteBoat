@@ -4,13 +4,15 @@
  * and starting a review of them, and the drawers a review opens. The session
  * page has no 飞轮 workspace, so this keeps the drawer on screen and gives
  * the drawers the little they need of a page. The reviews are read again
- * while one is on its way and a scoring process serves the agent.
+ * while one is on its way and a scoring process serves the agent. The most
+ * turns one review takes is the deployment's, read once from the agent's
+ * scoring state.
  * @module @lyteboat/studio-web/client/studio-session-review
  */
 
 import { useCallback, useMemo, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import type { StudioFlywheelIssue } from '@lyteboat/contracts/studio-flywheel'
-import { studioApi, studioErrorCode, studioErrorMessage } from './studio-api-client.ts'
+import { studioApi, studioErrorCode, studioErrorMessage, studioErrorReason } from './studio-api-client.ts'
 import { canEditStudioFlywheel, useStudioAuth } from './studio-auth-context.tsx'
 import { useStudioPolling, useStudioReading } from './studio-call-state.ts'
 import { useStudioAlert } from './studio-confirm-dialog.tsx'
@@ -46,6 +48,8 @@ export interface StudioSessionReviewControls {
   toggleSelecting(): void
   toggleTurn(turn: number): void
   selectTurns(turns: readonly number[]): void
+  /** The most turns one review takes: the deployment's limit, or the most any deployment allows while that is not read. */
+  reviewMaxTurns: number
   /** Start a deep review of these turns of the session. */
   startReview(turns: readonly number[]): void
   /** Open the turn drawer on a review turn. */
@@ -73,6 +77,12 @@ export function useStudioSessionReview(agentId: string, sessionId: string, turns
     return { reviews: studioFlywheelReviewsByTurn(reviewTurns), served: agents.find(agent => agent.agentId === agentId)?.served ?? false }
   }, [agentId, enabled, sessionId]))
   const { reload } = reading
+  // The limit is part of the agent's scoring state, which is read by day; it is the same whatever the day.
+  const reviewMaxTurns = useStudioReading(useCallback(async () => {
+    if (!enabled) return null
+    const { today } = await studioApi.flywheelAvailability(agentId)
+    return (await studioApi.flywheelStatus(agentId, today)).reviewMaxTurns
+  }, [agentId, enabled])).answer ?? STUDIO_FLYWHEEL_REVIEW_MAX_TURNS
   const reviews = reading.answer?.reviews ?? NO_REVIEWS
   const anyRunning = [...reviews.values()].some(review => studioFlywheelReviewStanding(review) === 'running')
 
@@ -86,7 +96,7 @@ export function useStudioSessionReview(agentId: string, sessionId: string, turns
         setSelecting(false)
         void reload()
       },
-      (error: unknown) => alert({ title: '发起深度评审失败', message: studioFlywheelRefusalText('review', studioErrorCode(error), studioErrorMessage(error)), tone: 'danger' }),
+      (error: unknown) => alert({ title: '发起深度评审失败', message: studioFlywheelRefusalText('review', studioErrorCode(error), studioErrorMessage(error), studioErrorReason(error)), tone: 'danger' }),
     )
   }, [agentId, alert, reload, sessionId])
 
@@ -112,6 +122,7 @@ export function useStudioSessionReview(agentId: string, sessionId: string, turns
     },
     toggleTurn: turn => setSelectedTurns(current => toggledStudioSet(current, turn)),
     selectTurns: picked => setSelectedTurns(new Set(picked)),
+    reviewMaxTurns,
     startReview,
     openReview: review => setDrawer({ kind: 'turn', target: { sessionId: review.sessionId, turn: review.turn, issueId: review.id, reviewTurn: true } }),
     drawer,
@@ -235,10 +246,10 @@ export function StudioSessionReviewLines({ turn, controls }: { turn: number; con
 
 /** The bar under the timeline while turns are picked. */
 export function StudioSessionReviewBar({ turns, controls }: { turns: readonly number[]; controls: StudioSessionReviewControls }) {
-  const { selectedTurns, reviews } = controls
+  const { selectedTurns, reviews, reviewMaxTurns } = controls
   const pickable = turns.filter(turn => studioFlywheelReviewLockText(reviews.get(turn)) === null)
   const allPicked = pickable.length > 0 && pickable.every(turn => selectedTurns.has(turn))
-  const tooMany = selectedTurns.size > STUDIO_FLYWHEEL_REVIEW_MAX_TURNS
+  const tooMany = selectedTurns.size > reviewMaxTurns
   return (
     <div className="sd-select-bar">
       <span>{selectedTurns.size} 轮已选</span>
@@ -249,7 +260,7 @@ export function StudioSessionReviewBar({ turns, controls }: { turns: readonly nu
         className="action-button action-button-primary"
         disabled={selectedTurns.size === 0 || tooMany}
         onClick={() => controls.startReview([...selectedTurns].sort((a, b) => a - b))}
-        title={tooMany ? `一次最多评审 ${String(STUDIO_FLYWHEEL_REVIEW_MAX_TURNS)} 轮` : undefined}
+        title={tooMany ? `一次最多评审 ${String(reviewMaxTurns)} 轮` : undefined}
         type="button"
       >
         评审选中的 {selectedTurns.size} 轮

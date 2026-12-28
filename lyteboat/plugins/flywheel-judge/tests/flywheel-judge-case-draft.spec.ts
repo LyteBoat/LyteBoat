@@ -6,6 +6,7 @@
 import { describe, expect, test } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
 import { LlmError, type GenerateOptions } from '@deepseek-ai/dsh-llm'
+import { FLYWHEEL_CASE_DRAFT_PROMPT_VERSION, FLYWHEEL_RUBRIC_VERSION } from '@lyteboat/contracts/flywheel'
 import type { FlywheelIssue, FlywheelJudgeCaseDraftOutcome, FlywheelJudgeCaseDraftRequest } from '@lyteboat/contracts/flywheel'
 import FlywheelJudgeService from '@lyteboat/flywheel-judge'
 import { MockAdapter, createLyteboatUnitHost, textResponse } from '@lyteboat/testkit'
@@ -67,12 +68,17 @@ function promptOf(request: GenerateOptions | undefined): Record<string, unknown>
 }
 
 describe('ctx.flywheelJudge.draftEvalCase: a valid output', () => {
-  test('one call makes a draft with the model\'s questions and expectations, the turn\'s context keys, and what the call cost', async () => {
+  test('one call makes a draft with the model\'s questions and expectations, the turn\'s context keys, the stamp of what made it, and what the call cost', async () => {
     const { outcome, adapter, texts } = await draftFrom([VALID])
 
     expect(outcome).toEqual({
       ok: true,
-      drafting: { draft: { contextKeys: ['channel', 'member'], turns: VALID.turns, expect: VALID.expect, writtenByModel: true }, modelCalls: 1, usedTokens: tokensOf(texts[0] ?? '') },
+      drafting: {
+        draft: { contextKeys: ['channel', 'member'], turns: VALID.turns, expect: VALID.expect, writtenByModel: true },
+        stamp: { model: 'mock/judge-1', rubricVersion: FLYWHEEL_RUBRIC_VERSION, promptVersion: FLYWHEEL_CASE_DRAFT_PROMPT_VERSION },
+        modelCalls: 1,
+        usedTokens: tokensOf(texts[0] ?? ''),
+      },
     })
     expect(adapter.requests).toHaveLength(1)
   })
@@ -118,8 +124,16 @@ describe('ctx.flywheelJudge.draftEvalCase: a valid output', () => {
     expect(outcome).toMatchObject({ ok: true, drafting: { draft: { turns: [{ message: '帮我订明天下午的会议室' }], expect: { skill: null } } } })
   })
 
+  test('an earlier question the model shortened, or spaced otherwise, is kept', async () => {
+    const shortened = { ...VALID, turns: [{ message: '能做 什么' }, { message: '帮我订明天下午的会议室' }] }
+
+    const { outcome } = await draftFrom([shortened])
+
+    expect(outcome).toMatchObject({ ok: true, drafting: { draft: { turns: shortened.turns }, modelCalls: 1 } })
+  })
+
   test('the example the prompt shows passes the output\'s validation', () => {
-    const reading = readFlywheelCaseDraftOutput(JSON.stringify(FLYWHEEL_CASE_DRAFT_EXAMPLE), { skills: new Set(SKILLS), tools: new Set(TOOLS), maxTurns: 2 })
+    const reading = readFlywheelCaseDraftOutput(JSON.stringify(FLYWHEEL_CASE_DRAFT_EXAMPLE), { skills: new Set(SKILLS), tools: new Set(TOOLS), priorQuestions: ['明天下午还有空的会议室吗'] })
 
     expect(reading).toEqual({ ok: true, judged: FLYWHEEL_CASE_DRAFT_EXAMPLE })
   })
@@ -138,6 +152,19 @@ describe('ctx.flywheelJudge.draftEvalCase: an output that is refused', () => {
       validation_errors: ['expect.tools.called: "cancel_room" is not a tool of the agent'],
       skill_names: SKILLS,
       tool_names: TOOLS,
+      prior_questions: ['你能做什么'],
+    })
+  })
+
+  test('an earlier question the model was not shown goes back once with the questions it was shown, and the repaired output is the draft', async () => {
+    const invented = { ...VALID, turns: [{ message: '上次订的会议室太小了' }, { message: '帮我订明天下午的会议室' }] }
+
+    const { outcome, adapter } = await draftFrom([invented, VALID])
+
+    expect(outcome).toMatchObject({ ok: true, drafting: { draft: { turns: VALID.turns }, modelCalls: 2 } })
+    expect(promptOf(adapter.requests[1])).toMatchObject({
+      validation_errors: ['turns.0.message: not an earlier question shown, nor a part of one; copy one of prior_questions or leave the item out'],
+      prior_questions: ['你能做什么'],
     })
   })
 
@@ -159,7 +186,8 @@ describe('ctx.flywheelJudge.draftEvalCase: an output that is refused', () => {
     ['a tool the agent does not have among those not to call', { ...VALID, expect: { tools: { not_called: ['cancel_room'] } } }, 'expect.tools.not_called: "cancel_room" is not a tool of the agent'],
     ['a target question without text', { turns: [{ message: '你能做什么' }, { message: ' ' }], expect: VALID.expect }, 'turns: the last question'],
     ['no question', { turns: [], expect: VALID.expect }, 'turns:'],
-    ['more questions than the model was shown', { turns: [{ message: '一' }, { message: '二' }, { message: '三' }], expect: VALID.expect }, 'turns: at most 2'],
+    ['more questions than the model was shown', { turns: [{ message: '你能做什么' }, { message: '做什么' }, { message: '三' }], expect: VALID.expect }, 'turns: at most 2'],
+    ['an earlier question that adds words to the one shown', { turns: [{ message: '你能做什么，比如订车位' }, { message: '帮我订明天下午的会议室' }], expect: VALID.expect }, 'turns.0.message: not an earlier question shown'],
     ['no expectation', { ...VALID, expect: {} }, 'expect: at least one expectation is needed'],
     ['only expectation lists without an entry', { ...VALID, expect: { tools: { called: [] }, text: { includes: [] } } }, 'expect: at least one expectation is needed'],
     ['a pattern that does not compile', { ...VALID, expect: { text: { matches: '(' } } }, 'expect.text.matches: not a regular expression'],

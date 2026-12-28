@@ -4,7 +4,8 @@
  * recorded and the database a scoring process made: an editor reads the
  * issue's case draft with the mobile number of an earlier question taken
  * out, writes the case, and finds its file in the agent's `evals/` directory,
- * loaded by the eval pages without an error; the scoring process is asked for
+ * loaded by the eval pages without an error; a case that repeats what the
+ * served request carried is refused; the scoring process is asked for
  * the model's draft; each change is audited under the editor's account. A
  * viewer's same requests are refused. The Studio runs with the formats it
  * redacts when a deployment configures none.
@@ -209,6 +210,22 @@ describe('from a confirmed issue to an eval case on lyteboat studio (in process,
     expect(draft.body).toMatchObject({ model: 'queued', draft: { writtenByModel: false } })
     expect((await scoring.flywheelStoreJobs.counts('desk')).draft).toMatchObject({ queued: 1 })
     expect(audited().at(-1)).toMatchObject({ actor: 'eve', action: 'flywheel.case.draft', agentId: 'desk', queued: 1 })
+  })
+
+  it('refuses an editor\'s case that repeats the member the served request carried, or whose pattern holds a mobile number, and writes neither a file nor the value', async () => {
+    const editor = await login('eve')
+    const requested = { issueId: issue.id, turns: [{ message: TARGET_QUESTION }], expect: { outcome: 'completed' } }
+    const auditedBefore = audited().length
+
+    const repeated = await call('POST', 'flywheel/issues/cases', editor, { agentId: 'desk', cases: [{ ...requested, context: { channel: 'web', member: SERVED_CONTEXT.member } }] })
+    const pattern = await call('POST', 'flywheel/issues/cases', editor, { agentId: 'desk', cases: [{ ...requested, context: { channel: 'web', member: 'test-member' }, expect: { text: { matches: '报价|13800138000' } } }] })
+
+    expect(repeated).toEqual({ status: 200, body: { cases: [{ issueId: issue.id, caseId: null, file: null, error: 'context.member is the value the logged request carried; give a test value of your own' }] } })
+    expect(pattern.body).toMatchObject({ cases: [{ issueId: issue.id, caseId: null, file: null, error: expect.stringContaining('expect.text.matches looks like a real phone') as string }] })
+    expect(caseFiles()).toEqual([])
+    expect(audited()).toHaveLength(auditedBefore)
+    expect(JSON.stringify(audited())).not.toContain(SERVED_CONTEXT.member)
+    expect(await scoring.flywheelStoreIssues.read('desk', issue.id)).toMatchObject({ status: 'confirmed' })
   })
 
   it('writes the editor\'s case into the agent\'s evals directory with the mobile number taken out, and the eval pages load it without an error', async () => {

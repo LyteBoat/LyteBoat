@@ -2,11 +2,12 @@
  * The flywheel's endpoints about an agent's scoring state, for any signed-in
  * role: `flywheel/agents` (every agent the store knows, with the catalog's
  * name), `flywheel/availability` (the agent's latest day with a judged turn,
- * and today), and `flywheel/status` (its state, the day's scoring jobs by
- * state, and for an editor how many of its issues nobody decided on yet; a
- * viewer's answer names no issue). An agent's state says whether a scoring
- * process serves it now, read from its heartbeat. An agent the store does not
- * know is `not_found`.
+ * and today), and `flywheel/status` (its state, the turns queued for scoring
+ * on the day by the state of each turn's latest scoring job, the most turns
+ * one deep review holds, and for an editor how many of its issues nobody
+ * decided on yet; a viewer's answer names no issue). An agent's state says
+ * whether a scoring process serves it now, read from its heartbeat. An agent
+ * the store does not know is `not_found`.
  * @module @lyteboat/studio-api/studio-flywheel-agent-routes
  */
 
@@ -19,7 +20,7 @@ import { StudioCalendar } from './studio-calendar.ts'
 import { isStudioFlywheelAgentServed, studioFlywheelAgentIdOf, studioFlywheelAgentOf, studioFlywheelDay } from './studio-flywheel-query.ts'
 import type { StudioFlywheelServices } from './studio-flywheel-services.ts'
 
-type StudioFlywheelAgentServices = Pick<StudioFlywheelServices, 'agents' | 'jobs' | 'insight' | 'issues' | 'catalog' | 'workerStaleMs'>
+type StudioFlywheelAgentServices = Pick<StudioFlywheelServices, 'agents' | 'jobs' | 'insight' | 'issues' | 'catalog' | 'workerStaleMs' | 'reviewMaxTurns'>
 
 function scoringStateOf(agent: FlywheelAgentState, now: number, workerStaleMs: number): Omit<StudioFlywheelAgent, 'agentId' | 'name'> {
   return {
@@ -55,19 +56,20 @@ async function flywheelAvailability({ agents, insight }: StudioFlywheelAgentServ
   return { latestDay: await insight.latestDay(agentId) ?? null, today: new StudioCalendar(agent.timeZone).dayAt(now) }
 }
 
-async function flywheelStatus({ agents, jobs, issues, workerStaleMs }: StudioFlywheelAgentServices, role: StudioRole, agentId: string, day: string): Promise<StudioFlywheelStatus> {
+async function flywheelStatus({ agents, jobs, issues, workerStaleMs, reviewMaxTurns }: StudioFlywheelAgentServices, role: StudioRole, agentId: string, day: string): Promise<StudioFlywheelStatus> {
   const now = Date.now()
   const agent = await studioFlywheelAgentOf(agents, agentId, now)
   const { startedAt, endedAt } = new StudioCalendar(agent.timeZone).span(day, day)
-  const { done, queued, running, failed } = (await jobs.counts(agentId, { since: startedAt, until: endedAt })).evaluate
+  // By turn, so a day scored again does not count its turns twice.
+  const { done, queued, running, failed } = (await jobs.counts(agentId, { since: startedAt, until: endedAt, latestPerTurn: true })).evaluate
   // The counts are over the whole ledger whatever is listed, so no issue is read.
   const openIssues = isStudioRoleAtLeast(role, 'editor') ? (await issues.list({ agentId, statuses: [], limit: 0 })).counts.open : null
-  return { ...scoringStateOf(agent, now, workerStaleMs), day, turnDayCounts: { completed: done, pending: queued, running, failed }, usedTokensToday: agent.usedTokensToday, rateTier: agent.rateTier, openIssues }
+  return { ...scoringStateOf(agent, now, workerStaleMs), day, turnDayCounts: { completed: done, pending: queued, running, failed }, usedTokensToday: agent.usedTokensToday, rateTier: agent.rateTier, reviewMaxTurns, openIssues }
 }
 
 /**
  * The routes.
- * @param services - the flywheel's store services, the agent catalog, and how old a scoring process's heartbeat may be.
+ * @param services - the flywheel's store services, the agent catalog, how old a scoring process's heartbeat may be, and the most turns of a review.
  */
 export function studioFlywheelAgentRoutes(services: StudioFlywheelAgentServices): StudioApiRoute[] {
   return [

@@ -93,11 +93,43 @@ describe('flywheelStoreReviews.turns', () => {
     expect(await turnsOf({ category: 'answer_quality' })).toEqual([1])
     expect(await turnsOf({ skill: 'orders' })).toEqual([1])
     expect(await turnsOf({ skill: 'refunds' })).toEqual([])
-    // Turn 3 was judged good: a person's decision about it is none the filter lists.
-    expect(await turnsOf({ confirmState: 'confirmed' })).toEqual([4])
+    // Turn 3 was judged good and a person confirmed it all the same: it is listed under that decision.
+    expect(await turnsOf({ confirmState: 'confirmed' })).toEqual([4, 3])
     expect(await turnsOf({ confirmState: 'pending' })).toEqual([1, 2])
     expect(await turnsOf({ confirmState: 'rejected' })).toEqual([])
+    expect(await turnsOf({ confirmState: 'not_needed' })).toEqual([])
     expect(await turnsOf({ verdicts: ['bad'], confirmState: 'pending', skill: 'orders' })).toEqual([1])
+  })
+
+  test('lists the turns without a verdict (waiting, skipped, failed) when the unjudged ones are asked for, alone or beside verdicts', async () => {
+    const ctx = await hostWithHelper()
+    const { review } = await ctx.flywheelStoreReviews.create(sampleReviewCreation([1, 2, 3, 4, 5]), MORNING)
+    const claims = await judgeReviewTurns(ctx, [{ verdict: 'bad', score: 1 }, 'waiting', 'waiting', 'waiting', { verdict: 'good', score: 4.6 }])
+    const [, skipped, failed] = claims
+    if (skipped === undefined || failed === undefined) throw new Error('the review has no five leases')
+    await ctx.flywheelStoreReviews.recordTurn(skipped, { kind: 'skipped' }, MORNING + MINUTE_MS)
+    await ctx.flywheelStoreJobs.finish(failed, { status: 'failed', now: MORNING + MINUTE_MS, durationMs: 10, usedTokens: 0, errorCode: 'invalid_output' })
+    const turnsOf = async (query: Partial<Parameters<Context['flywheelStoreReviews']['turns']>[0]>): Promise<number[]> =>
+      (await ctx.flywheelStoreReviews.turns({ agentId: 'helper', reviewId: review.id, ...query })).map(turn => turn.turn)
+
+    expect(await turnsOf({ unjudged: true })).toEqual([2, 3, 4])
+    expect(await turnsOf({ unjudged: true, verdicts: ['bad'] })).toEqual([1, 2, 3, 4])
+    expect(await turnsOf({ unjudged: true, verdicts: [] })).toEqual([2, 3, 4])
+    expect(await turnsOf({ unjudged: true, confirmState: 'pending' })).toEqual([])
+  })
+
+  test('lists a turn judged good as needing no decision until a person decides about it', async () => {
+    const ctx = await hostWithHelper()
+    const { review, turns: created } = await ctx.flywheelStoreReviews.create(sampleReviewCreation([1, 2, 3, 4]), MORNING)
+    await judgeReviewTurns(ctx, [{ verdict: 'good', score: 4.6 }, { verdict: 'good', score: 4.8 }, { verdict: 'fair', score: 3 }, 'waiting'])
+    await ctx.flywheelStoreIssues.confirm({ agentId: 'helper', issueId: created[1]?.id ?? '', state: 'rejected', actor: 'ann' }, LATER)
+    const turnsOf = async (confirmState: NonNullable<Parameters<Context['flywheelStoreReviews']['turns']>[0]['confirmState']>): Promise<number[]> =>
+      (await ctx.flywheelStoreReviews.turns({ agentId: 'helper', reviewId: review.id, confirmState })).map(turn => turn.turn)
+
+    expect(await turnsOf('not_needed')).toEqual([1])
+    expect(await turnsOf('rejected')).toEqual([2])
+    expect(await turnsOf('pending')).toEqual([3])
+    expect(await turnsOf('confirmed')).toEqual([])
   })
 
   test('answers no turn for a review of another agent', async () => {

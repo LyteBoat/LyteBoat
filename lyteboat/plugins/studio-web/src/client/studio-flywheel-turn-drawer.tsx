@@ -13,12 +13,13 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { FlywheelConfirmState } from '@lyteboat/contracts/flywheel'
 import type { StudioFlywheelIssue, StudioFlywheelTurnDetail } from '@lyteboat/contracts/studio-flywheel'
-import { studioApi, studioErrorCode, studioErrorMessage } from './studio-api-client.ts'
+import { studioApi, studioErrorCode, studioErrorMessage, studioErrorReason } from './studio-api-client.ts'
 import { useStudioReading } from './studio-call-state.ts'
 import { useStudioAlert } from './studio-confirm-dialog.tsx'
 import {
   STUDIO_FLYWHEEL_NEXT_TURN_LABELS, isStudioFlywheelIssueActionAllowed, studioFlywheelCategoryLabel, studioFlywheelIssueStatusLabel, studioFlywheelIssueStep,
 } from './studio-flywheel-labels.ts'
+import { studioFlywheelDecisionRefusalText } from './studio-flywheel-refusal-copy.ts'
 import { STUDIO_FLYWHEEL_REVIEW_START_FAILED_TITLE, studioFlywheelReviewStartErrorText } from './studio-flywheel-review-start-copy.ts'
 import { studioFlywheelWriteErrorText } from './studio-flywheel-run-progress.ts'
 import { STUDIO_SCORING_MAX_SCORE, STUDIO_SCORING_VERDICT_LABELS, studioScoringTotalText } from './studio-flywheel-scoring.ts'
@@ -160,7 +161,7 @@ function StudioFlywheelIssueSection({ issue, busy, rootCause, onRootCause, onSav
           {issue.skill !== undefined && <span className="flywheel-mono flywheel-sub flywheel-small">{issue.skill}</span>}
         </span>
       </div>
-      <div className="flywheel-kv flywheel-kv-narrow flywheel-kv-cause">
+      <div className="flywheel-kv flywheel-kv-narrow studio-flywheel-kv-cause">
         <span>根因</span>
         <span className="flywheel-kv-value">
           <textarea aria-label="根因" className="flywheel-textarea" maxLength={ROOT_CAUSE_MAX_CHARS} onChange={event => onRootCause(event.target.value)} placeholder="为什么出错，由人填写" value={rootCause} />
@@ -222,14 +223,19 @@ export function StudioFlywheelTurnDrawer({ context, target, onBack, onClose }: {
   const typedRootCause = rootCause.trim()
 
   /** Run a write; on success read the turn and the page again, on a refusal say why. */
-  async function write(failTitle: string, action: () => Promise<unknown>, textOf = studioFlywheelWriteErrorText): Promise<void> {
+  async function write(failTitle: string, action: () => Promise<unknown>, textOf: (code: ReturnType<typeof studioErrorCode>, message: string, reason?: string) => string = studioFlywheelWriteErrorText): Promise<void> {
     setBusy(true)
     try {
       await action()
       void reload()
       reloadWorkspace()
     } catch (error: unknown) {
-      await alert({ title: failTitle, message: textOf(studioErrorCode(error), studioErrorMessage(error)), tone: 'danger' })
+      await alert({ title: failTitle, message: textOf(studioErrorCode(error), studioErrorMessage(error), studioErrorReason(error)), tone: 'danger' })
+      // A conflict means the turn went on since the drawer read it: show it, and the page's row, as they stand now.
+      if (studioErrorCode(error) === 'conflict') {
+        void reload()
+        reloadWorkspace()
+      }
     } finally {
       setBusy(false)
     }
@@ -238,7 +244,11 @@ export function StudioFlywheelTurnDrawer({ context, target, onBack, onClose }: {
   /** A decision carries the root cause when the editor changed it; taking a decision back leaves it alone. */
   function decide(issueToDecide: StudioFlywheelIssue, state: FlywheelConfirmState): void {
     const withRootCause = state !== 'pending' && typedRootCause !== storedRootCause
-    void write('提交失败', () => studioApi.confirmFlywheelIssue(issueToDecide.id, { agentId, state, ...withRootCause ? { rootCause: typedRootCause } : {} }))
+    void write(
+      '提交失败',
+      () => studioApi.confirmFlywheelIssue(issueToDecide.id, { agentId, state, ...withRootCause ? { rootCause: typedRootCause } : {} }),
+      (code, message) => studioFlywheelDecisionRefusalText(state, code, message),
+    )
   }
 
   function startReview(): void {

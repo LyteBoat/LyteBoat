@@ -86,6 +86,22 @@ export function settleFlywheelReview(db: Kysely<FlywheelTables>, reviewId: strin
 }
 
 /**
+ * End every review that is still running with no turn waiting for its
+ * judgment. A process that stopped between the write of a review's last turn
+ * and the review's end leaves such a review, and no later write of a turn
+ * comes to end it.
+ * @param db - the database, outside any transaction.
+ * @param now - the time.
+ */
+export async function settleFlywheelReviewsWithoutWaitingTurns(db: Kysely<FlywheelTables>, now: number): Promise<void> {
+  const ended = await db.selectFrom('flywheel_reviews').select('flywheel_reviews.id')
+    .where('flywheel_reviews.status', '=', 'running')
+    .where(({ not, exists, selectFrom }) => not(exists(selectFrom('flywheel_issues').select('flywheel_issues.id').whereRef('flywheel_issues.review_id', '=', 'flywheel_reviews.id').where('flywheel_issues.judge_status', '=', 'pending'))))
+    .execute()
+  for (const review of ended) await settleFlywheelReview(db, review.id, now)
+}
+
+/**
  * End a running review that has no turn waiting for its judgment, inside the
  * caller's transaction.
  * @param trx - the transaction that left the review without a waiting turn.

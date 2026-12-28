@@ -3,11 +3,13 @@
  * verdicts and status, a person's confirmation, an issue's status with its
  * place in the five-step progress, the failure categories, the next-turn
  * signal, the score bands, a job's kind and status; which status allows which
- * action on an issue; and how the page writes a short id, a time, a token
- * count, and a duration. The action table repeats
- * `FLYWHEEL_ISSUE_ACTION_STATUSES` of `@lyteboat/contracts/flywheel`, which
- * the browser cannot import (it carries schema code);
- * tests/studio-flywheel-labels.spec.ts holds the two equal.
+ * action on an issue; how many rows the Studio lists and how many cases one
+ * save writes; and how the page writes a short id, a time, a token count, a
+ * duration, and that a list was cut. The action table repeats
+ * `FLYWHEEL_ISSUE_ACTION_STATUSES` of `@lyteboat/contracts/flywheel`, and
+ * the three limits repeat those of `@lyteboat/contracts/studio-flywheel`,
+ * which the browser cannot import (they carry schema code);
+ * tests/studio-flywheel-labels.spec.ts holds each pair equal.
  * @module @lyteboat/studio-web/client/studio-flywheel-labels
  */
 
@@ -31,6 +33,9 @@ export const STUDIO_FLYWHEEL_REVIEW_STATUS_LABELS: Readonly<Record<FlywheelRevie
 
 /** What a person's decision about a review turn is called, in the order the 确认 filter lists them. */
 export const STUDIO_FLYWHEEL_CONFIRM_STATE_LABELS: Readonly<Record<FlywheelConfirmState, string>> = { pending: '待确认', confirmed: '已确认', rejected: '已驳回' }
+
+/** What the 确认 column and filter call a turn judged good that no person decided about. */
+export const STUDIO_FLYWHEEL_CONFIRM_NOT_NEEDED_LABEL = '无需处理'
 
 /**
  * An issue's statuses in the order the 问题 tab's segments list them, each
@@ -106,9 +111,31 @@ export const STUDIO_FLYWHEEL_JOB_KIND_LABELS: Readonly<Record<FlywheelJobKind, s
 /** What a job's status is called in the run drawer. */
 export const STUDIO_FLYWHEEL_JOB_STATUS_LABELS: Readonly<Record<FlywheelJobStatus, string>> = { queued: '待处理', running: '运行中', done: '已完成', failed: '失败', cancelled: '已取消' }
 
-/** The head of an id as the tables show it, `#0f3c9a1b`; a dash for none. */
+/** The most jobs the run drawer is answered at once. */
+export const STUDIO_FLYWHEEL_JOBS_SHOWN_MAX = 200
+
+/** The most issues the 问题 tab is answered at once. */
+export const STUDIO_FLYWHEEL_ISSUES_SHOWN_MAX = 300
+
+/** The most eval cases one save writes, so the most issues 转评测用例 takes at once. */
+export const STUDIO_FLYWHEEL_CASES_WRITTEN_MAX = 50
+
+/**
+ * The first 8 characters that tell one id from another, as the tables show
+ * them, `#0f3c9a1b`; a dash for none. dsh starts every session id with
+ * `session-`, which tells nothing apart.
+ */
 export function studioFlywheelShortId(id: string | null | undefined): string {
-  return id === null || id === undefined || id === '' ? '—' : `#${id.slice(0, 8)}`
+  return id === null || id === undefined || id === '' ? '—' : `#${id.replace(/^session-/u, '').slice(0, 8)}`
+}
+
+/**
+ * @param shown - how many rows the list holds: the most the Studio answers.
+ * @param total - how many rows matched, when the Studio counted them.
+ * @returns the line that says the list is cut to its newest rows.
+ */
+export function studioFlywheelCutListText(shown: number, total?: number): string {
+  return total === undefined ? `仅显示最近 ${String(shown)} 条` : `共 ${String(total)} 条，仅显示最近 ${String(shown)} 条`
 }
 
 /** A moment as `MM-DD HH:mm` in the browser's time zone; a dash for none. */

@@ -2,13 +2,14 @@
  * 发起评审, the drawer that starts a deep review of the turns of one day that
  * a condition matches, in two steps: pick the day and the condition, then
  * look at what it matches and start. The drawer has no workspace, so it
- * reads the day's statistics itself.
+ * reads the day's statistics itself, and the scoring state for the most
+ * turns the deployment lets one review take.
  * @module @lyteboat/studio-web/client/studio-flywheel-new-review-drawer
  */
 
 import { useCallback, useState } from 'react'
 import type { StudioFlywheelTurnList } from '@lyteboat/contracts/studio-flywheel'
-import { studioApi, studioErrorCode, studioErrorMessage } from './studio-api-client.ts'
+import { studioApi, studioErrorCode, studioErrorMessage, studioErrorReason } from './studio-api-client.ts'
 import { useStudioReading } from './studio-call-state.ts'
 import { useStudioAlert } from './studio-confirm-dialog.tsx'
 import { studioFlywheelShortId } from './studio-flywheel-labels.ts'
@@ -30,10 +31,11 @@ import type { StudioFlywheelDrawerContext } from './studio-flywheel-workspace.ts
 import { StudioInsightLoadError, StudioInsightSectionHead } from './studio-insight-primitives.tsx'
 import { StudioSideDrawer } from './studio-side-drawer.tsx'
 
-function StudioFlywheelNewReviewPick({ agentId, day, limit, slice, onDay, onLimit, onSlice }: {
+function StudioFlywheelNewReviewPick({ agentId, day, limit, maxTurns, slice, onDay, onLimit, onSlice }: {
   agentId: string
   day: string
   limit: number
+  maxTurns: number
   slice: StudioFlywheelReviewSlice
   onDay(day: string): void
   onLimit(limit: number): void
@@ -67,9 +69,9 @@ function StudioFlywheelNewReviewPick({ agentId, day, limit, slice, onDay, onLimi
           <span>最多评审轮次</span>
           <input
             className="flywheel-input flywheel-mono"
-            max={STUDIO_FLYWHEEL_REVIEW_MAX_TURNS}
+            max={maxTurns}
             min={1}
-            onChange={event => onLimit(studioFlywheelReviewTurnLimit(event.target.value))}
+            onChange={event => onLimit(studioFlywheelReviewTurnLimit(event.target.value, maxTurns))}
             style={{ fontSize: 12, minWidth: 0 }}
             type="number"
             value={limit}
@@ -143,7 +145,11 @@ export function StudioFlywheelNewReviewDrawer({ context, day: openingDay, onClos
   const { agentId } = context
   const alert = useStudioAlert()
   const [day, setDay] = useState(openingDay)
-  const [limit, setLimit] = useState(STUDIO_FLYWHEEL_REVIEW_DEFAULT_TURNS)
+  const [typedLimit, setLimit] = useState(STUDIO_FLYWHEEL_REVIEW_DEFAULT_TURNS)
+  // The limit is the deployment's, whatever the day; until it is read, no review takes more than the most any deployment allows.
+  const status = useStudioReading(useCallback(() => studioApi.flywheelStatus(agentId, openingDay), [agentId, openingDay]))
+  const maxTurns = status.answer?.reviewMaxTurns ?? STUDIO_FLYWHEEL_REVIEW_MAX_TURNS
+  const limit = Math.min(typedLimit, maxTurns)
   const [sliceKey, setSliceKey] = useState('')
   const slice = studioFlywheelReviewSliceOf(sliceKey)
   const [preview, setPreview] = useState<StudioFlywheelTurnList | null>(null)
@@ -168,7 +174,7 @@ export function StudioFlywheelNewReviewDrawer({ context, day: openingDay, onClos
       const { reviewId } = await studioApi.createFlywheelReview(studioFlywheelReviewRequestOf({ agentId, day, slice, limit, name, judgeModel }))
       context.onReviewCreated(reviewId)
     } catch (error: unknown) {
-      await alert({ title: '发起评审失败', message: studioFlywheelRefusalText('review', studioErrorCode(error), studioErrorMessage(error)), tone: 'danger' })
+      await alert({ title: '发起评审失败', message: studioFlywheelRefusalText('review', studioErrorCode(error), studioErrorMessage(error), studioErrorReason(error)), tone: 'danger' })
     } finally {
       setBusy(false)
     }
@@ -207,7 +213,7 @@ export function StudioFlywheelNewReviewDrawer({ context, day: openingDay, onClos
       title="发起评审"
       width={520}
     >
-      <StudioFlywheelNewReviewPick agentId={agentId} day={day} limit={limit} onDay={setDay} onLimit={setLimit} onSlice={picked => setSliceKey(picked.key)} slice={slice} />
+      <StudioFlywheelNewReviewPick agentId={agentId} day={day} limit={limit} maxTurns={maxTurns} onDay={setDay} onLimit={setLimit} onSlice={picked => setSliceKey(picked.key)} slice={slice} />
     </StudioSideDrawer>
   )
 }

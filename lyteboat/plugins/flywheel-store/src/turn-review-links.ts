@@ -13,7 +13,7 @@ import { z } from 'zod'
 import { FLYWHEEL_CONFIRM_STATES, FLYWHEEL_VERDICTS } from '@lyteboat/contracts/flywheel'
 import type { FlywheelReviewLinkFilter, FlywheelTurnReviewLink } from '@lyteboat/contracts/flywheel'
 import type { FlywheelTables } from './flywheel-tables.ts'
-import { compareFlywheelText } from './insight-text-order.ts'
+import { compareFlywheelJudgedIssueRows } from './issue-ledger.ts'
 import { flywheelEvaluationId } from './turn-evaluation-rows.ts'
 
 const verdictSchema = z.enum(FLYWHEEL_VERDICTS)
@@ -37,7 +37,7 @@ export async function readFlywheelTurnReviewLinks(db: Kysely<FlywheelTables>, ag
   if (sessionIds !== undefined) judged = judged.where('session_id', 'in', sessionIds)
   const rows = await judged.execute()
   // Oldest judgment first, so the last row written for a turn is its latest.
-  rows.sort((a, b) => Number(a.judged_at ?? 0) - Number(b.judged_at ?? 0) || compareFlywheelText(a.id, b.id))
+  rows.sort(compareFlywheelJudgedIssueRows)
   for (const row of rows) {
     links.set(flywheelEvaluationId({ agentId, sessionId: row.session_id, turn: row.turn }), {
       issueId: row.id,

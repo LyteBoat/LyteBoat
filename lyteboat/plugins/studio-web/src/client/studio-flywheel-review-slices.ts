@@ -9,7 +9,12 @@ import type { FlywheelInsightAnomaly, FlywheelTurnFilter } from '@lyteboat/contr
 import type { StudioFlywheelAlignment, StudioFlywheelReviewCreateRequest } from '@lyteboat/contracts/studio-flywheel'
 import { STUDIO_FLYWHEEL_LOW_TURN_BELOW } from './studio-flywheel-scoring.ts'
 
-/** The most turns one review takes; repeats `FLYWHEEL_REVIEW_MAX_TURNS` of the contract, which the Studio enforces. */
+/**
+ * The most turns a review takes in any deployment; repeats
+ * `FLYWHEEL_REVIEW_MAX_TURNS` of the contract. A deployment may allow fewer:
+ * its own limit is `reviewMaxTurns` of the scoring state, and this stands in
+ * only where the page has not read that.
+ */
 export const STUDIO_FLYWHEEL_REVIEW_MAX_TURNS = 200
 
 /** How many turns 发起评审 proposes to review. */
@@ -70,10 +75,14 @@ export function isStudioFlywheelReviewModel(model: string): boolean {
   return model.trim() === '' || /^[^/\s]+\/\S+$/u.test(model.trim())
 }
 
-/** @returns what a person typed as 最多评审轮次, as a whole number between 1 and the most a review takes. */
-export function studioFlywheelReviewTurnLimit(typed: string): number {
+/**
+ * @param typed - what a person typed as 最多评审轮次.
+ * @param maxTurns - the most turns one review takes in this deployment.
+ * @returns the typed text as a whole number between 1 and `maxTurns`.
+ */
+export function studioFlywheelReviewTurnLimit(typed: string, maxTurns: number): number {
   const limit = Math.floor(Number(typed))
-  return Number.isFinite(limit) ? Math.min(Math.max(limit, 1), STUDIO_FLYWHEEL_REVIEW_MAX_TURNS) : 1
+  return Number.isFinite(limit) ? Math.min(Math.max(limit, 1), maxTurns) : 1
 }
 
 /** The name a review of one day's condition gets when the person writes none. */

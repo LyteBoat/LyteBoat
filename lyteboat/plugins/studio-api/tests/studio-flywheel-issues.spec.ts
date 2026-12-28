@@ -1,7 +1,8 @@
 /**
  * The issue ledger's endpoints over a real listener, for an editor or an
  * admin: the ledger with its counts by status; a person's decision about a
- * review turn, with a corrected category and a root cause; marking issues
+ * review turn, with a corrected category and a root cause, refused once the
+ * issue has its case or its fix unless it confirms; marking issues
  * fixed, verified, and reopened, each refused whole when one issue's status
  * does not allow it; a recheck, which starts a review of the turns asked
  * since the fix and needs a scoring process; the audit line of every change;
@@ -118,6 +119,39 @@ describe('POST flywheel/issues/:id/confirm', () => {
     expect(issueAudit(fixture).map(line => line['state'])).toEqual(['confirmed', 'confirmed', 'rejected', 'pending'])
   })
 
+  it('refuses as a conflict that names the status a rejection and an undo of an issue that has its fix, changes and audits nothing, and still takes a root cause with its confirmation', async () => {
+    const fixture = await fixtureWithReview([{ verdict: 'bad' }])
+    const { ctx, post, ids, idsOf } = fixture
+    const issueId = ids.get(1) ?? ''
+    const path = `flywheel/issues/${issueId}/confirm`
+    await confirm(fixture, 1)
+    await post('flywheel/issues/fix', { agentId: 'alpha', issueIds: idsOf(1), fixVersion: '1.4.0' })
+    const auditedBefore = issueAudit(fixture).length
+
+    const rejected = await post<{ error: { code: string; message: string } }>(path, { agentId: 'alpha', state: 'rejected' })
+    const undone = await post<{ error: { code: string; message: string } }>(path, { agentId: 'alpha', state: 'pending' })
+
+    expect([rejected.status, undone.status]).toEqual([409, 409])
+    expect(rejected.body.error).toEqual({ code: 'conflict', message: `issue ${issueId} is fixed: an issue that has its eval case or its fix is not rejected; nothing was changed` })
+    expect(undone.body.error).toEqual({ code: 'conflict', message: `issue ${issueId} is fixed: an issue that has its eval case or its fix is not set back to undecided; nothing was changed` })
+    expect(await ctx.flywheelStoreIssues.read('alpha', issueId)).toMatchObject({ status: 'fixed', confirmState: 'confirmed', fixVersion: '1.4.0' })
+    expect(issueAudit(fixture)).toHaveLength(auditedBefore)
+    expect(await post<StudioFlywheelIssue>(path, { agentId: 'alpha', state: 'confirmed', rootCause: 'A wrong id.' })).toMatchObject({ status: 200, body: { status: 'fixed', rootCause: 'A wrong id.' } })
+  })
+
+  it('refuses as a conflict a rejection of an issue that has its eval case', async () => {
+    const fixture = await fixtureWithReview([{ verdict: 'bad' }])
+    const { ctx, post, ids } = fixture
+    const issueId = ids.get(1) ?? ''
+    await confirm(fixture, 1)
+    await ctx.flywheelStoreCases.link('alpha', issueId, 'flywheel-earlier', Date.now())
+
+    const rejected = await post<{ error: { code: string; message: string } }>(`flywheel/issues/${issueId}/confirm`, { agentId: 'alpha', state: 'rejected' })
+
+    expect(rejected).toMatchObject({ status: 409, body: { error: { code: 'conflict', message: expect.stringContaining(`issue ${issueId} is converted`) } } })
+    expect(await ctx.flywheelStoreIssues.read('alpha', issueId)).toMatchObject({ status: 'converted', caseId: 'flywheel-earlier' })
+  })
+
   it('refuses a turn without a judgment as a conflict, an unknown turn as not found, and a malformed body as invalid, with no audit line', async () => {
     const fixture = await fixtureWithReview(['waiting'])
     const { post, ids, studio } = fixture
@@ -226,6 +260,25 @@ describe('POST flywheel/issues/verify', () => {
     expect((await ctx.flywheelStoreReviews.turns({ agentId: 'alpha', reviewId })).map(turn => turn.turn).toSorted()).toEqual([7, 8])
     expect((await ctx.flywheelStoreIssues.list({ agentId: 'alpha', limit: 10 })).counts).toEqual({ ...NO_ISSUES, fixed: 2 })
     expect(issueAudit(fixture).at(-1)).toMatchObject({ actor: 'root', action: 'flywheel.issue.verify', agentId: 'alpha', verification: 'recheck', reviewId, issues: 2 })
+  })
+
+  it('rechecks no more turns than the deployment lets one review hold, the lowest-scored first', async () => {
+    const fixture = await studioFlywheelFixture({ config: { flywheelReviewMaxTurns: 1 } })
+    const { ctx, post } = fixture
+    await syncFlywheelAgent(ctx)
+    const { ids } = await reviewJudgedTurns(ctx, [{ verdict: 'bad' }])
+    const issueIds = [ids.get(1) ?? '']
+    await post(`flywheel/issues/${issueIds[0] ?? ''}/confirm`, { agentId: 'alpha', state: 'confirmed' })
+    await post('flywheel/issues/fix', { agentId: 'alpha', issueIds, fixVersion: '1.4.0' })
+    const afterFix = Date.now() + MINUTE_MS
+    await recordJudgedTurns(ctx, [judgedTurn(7, { score: 4.6 }, { askedAt: afterFix }), judgedTurn(8, { score: 1.2, verdict: 'bad' }, { askedAt: afterFix + MINUTE_MS })])
+    await serveFlywheelAgent(ctx)
+
+    const answer = await post<StudioFlywheelIssueActionAnswer>('flywheel/issues/verify', { agentId: 'alpha', issueIds, action: 'recheck' })
+
+    const reviewId = answer.body.reviewId ?? ''
+    expect((await ctx.flywheelStoreReviews.read('alpha', reviewId))?.review).toMatchObject({ kind: 'recheck', scope: { requestedTurns: 1, turnLimit: 1 } })
+    expect((await ctx.flywheelStoreReviews.turns({ agentId: 'alpha', reviewId })).map(turn => turn.turn)).toEqual([8])
   })
 
   it('refuses a recheck as a conflict when no judged turn was asked since the fix', async () => {

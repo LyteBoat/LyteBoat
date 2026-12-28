@@ -13,5 +13,5 @@ import { Link } from 'react-router-dom'
  * @param children - the link's text; 「明细」 when absent.
  */
 export function StudioInsightDetailLink({ to, children = '明细' }: { to: string; children?: ReactNode }) {
-  return <Link className="flywheel-link flywheel-detail-link" to={to}>{children}</Link>
+  return <Link className="flywheel-link studio-flywheel-detail-link" to={to}>{children}</Link>
 }

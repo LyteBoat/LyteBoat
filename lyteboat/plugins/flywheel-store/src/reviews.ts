@@ -69,11 +69,18 @@ export interface FlywheelReviewTurnQuery {
   agentId: string
   reviewId: string
   verdicts?: FlywheelVerdict[]
+  /** The turns without a verdict: waiting, skipped, or failed. With `verdicts`, those turns as well. */
+  unjudged?: true
   /** A person's correction counts before the review's own category. */
   category?: FlywheelFailureCategory
   skill?: string
-  /** Only turns whose verdict asks for a person's decision (any but `good`) and whose decision stands so. */
-  confirmState?: FlywheelConfirmState
+  /**
+   * Where a person's decision about the turn stands. `confirmed` and
+   * `rejected`: the turns a person decided so. `pending`: the turns whose
+   * verdict asks for a decision (any but `good`) that nobody decided.
+   * `not_needed`: the turns judged `good` that nobody decided.
+   */
+  confirmState?: FlywheelConfirmState | 'not_needed'
 }
 
 /** The `flywheelStoreReviews` service. */
@@ -288,13 +295,17 @@ export default class FlywheelStoreReviewsService extends Service implements Flyw
 
   async turns(query: FlywheelReviewTurnQuery): Promise<FlywheelIssue[]> {
     const { verdicts, category, skill, confirmState } = query
+    const unjudged = query.unjudged === true
     // No dialect agrees on an empty `in ()`; no verdict matches none.
-    if (verdicts?.length === 0) return []
+    if (verdicts?.length === 0 && !unjudged) return []
     let matching = this.database.handle().selectFrom('flywheel_issues').selectAll().where('review_id', '=', query.reviewId).where('agent_id', '=', query.agentId)
-    if (verdicts !== undefined) matching = matching.where('verdict', 'in', verdicts)
+    if (verdicts !== undefined && verdicts.length > 0) matching = matching.where(({ eb, or }) => unjudged ? or([eb('verdict', 'in', verdicts), eb('verdict', 'is', null)]) : eb('verdict', 'in', verdicts))
+    else if (unjudged) matching = matching.where('verdict', 'is', null)
     if (category !== undefined) matching = matching.where(({ eb, fn }) => eb(fn.coalesce('category_override', 'failure_category'), '=', category))
     if (skill !== undefined) matching = matching.where('skill', '=', skill)
-    if (confirmState !== undefined) matching = matching.where('confirm_state', '=', confirmState).where('verdict', 'in', VERDICTS_TO_DECIDE)
+    if (confirmState === 'not_needed') matching = matching.where('confirm_state', '=', 'pending').where('verdict', '=', 'good')
+    else if (confirmState === 'pending') matching = matching.where('confirm_state', '=', 'pending').where('verdict', 'in', VERDICTS_TO_DECIDE)
+    else if (confirmState !== undefined) matching = matching.where('confirm_state', '=', confirmState)
     const rows = await matching
       .orderBy(verdictRank)
       .orderBy(({ eb }) => eb.case().when('score', 'is', null).then(0).else(1).end())

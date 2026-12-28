@@ -111,7 +111,14 @@ function parseJudgeJson(raw: string): { ok: true; json: unknown } | { ok: false;
   }
 }
 
-function parseWithSchema<Output>(raw: string, schema: z.ZodType<Output>): { ok: true; output: Output } | { ok: false; errors: string[] } {
+/**
+ * Read one JSON object out of a model's raw output, leniently from around a
+ * code fence or surrounding text, and check it against a schema.
+ * @param raw - the model's text.
+ * @param schema - what the object must be.
+ * @returns the checked object, or every reason the output is refused, in words a repair request can quote.
+ */
+export function parseFlywheelJudgeOutput<Output>(raw: string, schema: z.ZodType<Output>): { ok: true; output: Output } | { ok: false; errors: string[] } {
   const parsed = parseJudgeJson(raw)
   if (!parsed.ok) return { ok: false, errors: [parsed.error] }
   const checked = schema.safeParse(parsed.json)
@@ -206,7 +213,7 @@ function detailRequestsOf(output: JudgeTurnOutput, needsDetail: readonly string[
  * @returns the judged values, or every reason the output is refused.
  */
 export function readFlywheelTurnOutput(raw: string, names: FlywheelJudgeOutputNames): FlywheelJudgeOutputReading<FlywheelJudgedTurn> {
-  const parsed = parseWithSchema(raw, judgeTurnOutputSchema)
+  const parsed = parseFlywheelJudgeOutput(raw, judgeTurnOutputSchema)
   if (!parsed.ok) return parsed
   const output = parsed.output
   const errors: string[] = []
@@ -249,7 +256,7 @@ export function readFlywheelTurnOutput(raw: string, names: FlywheelJudgeOutputNa
  * @returns each capability's groundedness, or every reason the output is refused.
  */
 export function readFlywheelVerificationOutput(raw: string, names: Pick<FlywheelJudgeOutputNames, 'itemSeqs' | 'dropUnknown'>, waiting: readonly string[]): FlywheelJudgeOutputReading<FlywheelJudgedVerification> {
-  const parsed = parseWithSchema(raw, judgeVerificationOutputSchema)
+  const parsed = parseFlywheelJudgeOutput(raw, judgeVerificationOutputSchema)
   if (!parsed.ok) return parsed
   const errors: string[] = []
   const groundedness = new Map(parsed.output.observations.map((observation, index): [string, FlywheelDimensionScore] => [

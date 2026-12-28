@@ -12,6 +12,7 @@ import { FLYWHEEL_ISSUE_ACTION_STATUSES, flywheelCaseDraftStateSchema } from '@l
 import type { FlywheelCaseDraftState, FlywheelCaseDrafting, FlywheelJobClaim } from '@lyteboat/contracts/flywheel'
 import { assertFlywheelTextFits } from './flywheel-column-lengths.ts'
 import type { FlywheelDatabase } from './flywheel-database.ts'
+import { markFlywheelDraftJobEnded } from './draft-job-ends.ts'
 import { flywheelIssueId } from './issue-rows.ts'
 import { chargeFlywheelJobAttempt, endFlywheelJobAttempt, flywheelJobRow, isFlywheelJobClaimCurrent } from './job-rows.ts'
 import { sharedFlywheelDatabase } from './shared-flywheel-database.ts'
@@ -35,7 +36,9 @@ export interface FlywheelStoreCases {
    * Write the draft a `draft` job's attempt made, in one transaction: the
    * issue's draft becomes `ready`, and the job ends with the tokens the
    * drafting used settled against the agent's budget. An issue whose case was
-   * written meanwhile keeps no draft; its job ends all the same. An attempt
+   * written meanwhile keeps no draft, and one whose status no longer allows
+   * the `convert` action has its draft, while still `queued`, marked `failed`
+   * with the code `status_not_allowed`; the job ends all the same. An attempt
    * that made no draft ends its job through `flywheelStoreJobs.finish`, which
    * marks the draft `failed`.
    * @param claim - the attempt's lease; a `draft` job's.
@@ -68,6 +71,9 @@ declare module '@deepseek-ai/cordis' {
 
 /** The statuses an issue's eval case is drafted and written in. */
 const CONVERTIBLE_STATUSES: ReadonlySet<string> = new Set(FLYWHEEL_ISSUE_ACTION_STATUSES.convert)
+
+/** The error code of a draft whose issue left the statuses a case is written in while its job ran. */
+const FLYWHEEL_DRAFT_STATUS_NOT_ALLOWED = 'status_not_allowed'
 
 function isDraftQueued(caseDraft: string | null): boolean {
   return caseDraft !== null && flywheelCaseDraftStateSchema.parse(JSON.parse(caseDraft)).status === 'queued'
@@ -113,16 +119,19 @@ export default class FlywheelStoreCasesService extends Service implements Flywhe
     const { target } = claim.job
     if (target.kind !== 'draft') throw new Error(`lyteboat flywheel store: job ${claim.job.id} is a ${target.kind} job; only a draft job writes an eval case draft`)
     const { usedTokens } = drafting
-    const readyState: FlywheelCaseDraftState = { status: 'ready', draft: drafting.draft }
+    const readyState: FlywheelCaseDraftState = { status: 'ready', draft: drafting.draft, ...(drafting.stamp === undefined ? {} : { stamp: drafting.stamp }) }
     return this.database.handle().transaction().execute(async (trx) => {
       if (!await isFlywheelJobClaimCurrent(trx, claim)) {
         await chargeFlywheelJobAttempt(trx, claim, usedTokens, now)
         return false
       }
-      await trx.updateTable('flywheel_issues')
+      const kept = await trx.updateTable('flywheel_issues')
         .set({ case_draft: JSON.stringify(readyState), updated_at: now })
         .where('id', '=', flywheelIssueId(target.reviewId, target)).where('agent_id', '=', target.agentId).where('case_id', 'is', null)
-        .execute()
+        .where('status', 'in', [...FLYWHEEL_ISSUE_ACTION_STATUSES.convert])
+        .executeTakeFirst()
+      // A draft left `queued` on an issue a person moved on from would wait for a job that has ended.
+      if (kept.numUpdatedRows === 0n) await markFlywheelDraftJobEnded(trx, target, FLYWHEEL_DRAFT_STATUS_NOT_ALLOWED, now)
       return endFlywheelJobAttempt(trx, claim, { status: 'done', now, usedTokens, ...(durationMs === undefined ? {} : { durationMs }) })
     })
   }

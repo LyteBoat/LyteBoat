@@ -95,12 +95,15 @@ import type {
 import type { StudioDayRange } from './studio-days.ts'
 import { studioFlywheelTurnFilterQuery, type StudioFlywheelTurnTarget } from './studio-flywheel-workspace.ts'
 
-/** A call the Studio refused, or one that did not reach it. */
+/** A call the Studio refused, or one that did not reach it; `reason` is the finer cause some refusals name beside their code. */
 class StudioApiCallError extends Error {
-  constructor(readonly status: number, readonly code: StudioErrorCode | 'unreachable', message: string) {
+  constructor(readonly status: number, readonly code: StudioErrorCode | 'unreachable', message: string, readonly reason?: string) {
     super(message)
   }
 }
+
+/** A refusal's body; the flywheel's `precondition_failed` refusals add which precondition failed. */
+type StudioRefusalBody = { error: StudioErrorAnswer['error'] & { reason?: unknown } }
 
 const studioApiSession: { token: string | undefined; unauthorized: () => void } = { token: undefined, unauthorized: () => {} }
 
@@ -116,8 +119,8 @@ export function configureStudioApi(token: string | undefined, unauthorized: () =
 
 async function studioErrorOf(response: Response): Promise<StudioApiCallError> {
   try {
-    const { error } = await response.json() as StudioErrorAnswer
-    return new StudioApiCallError(response.status, error.code, error.message)
+    const { error } = await response.json() as StudioRefusalBody
+    return new StudioApiCallError(response.status, error.code, error.message, typeof error.reason === 'string' ? error.reason : undefined)
   } catch {
     return new StudioApiCallError(response.status, 'internal', `HTTP ${String(response.status)}`)
   }
@@ -251,12 +254,16 @@ function studioFlywheelIssuePath(issueId: string): string {
   return `flywheel/issues/${encodeURIComponent(issueId)}`
 }
 
-/** The conditions a review's turns are listed by; each narrows. */
+/**
+ * The conditions a review's turns are listed by; each narrows. `unjudged` is
+ * the turns without a verdict (waiting, skipped, errored), `not_needed` the
+ * turns judged good that no person decided about.
+ */
 type StudioFlywheelReviewTurnsQuery = {
-  verdict?: FlywheelVerdict
+  verdict?: FlywheelVerdict | 'unjudged'
   category?: FlywheelFailureCategory
   skill?: string
-  confirm?: FlywheelConfirmState
+  confirm?: FlywheelConfirmState | 'not_needed'
 }
 
 /** The endpoints the pages call. */
@@ -365,7 +372,7 @@ export const studioApi = {
   flywheelSessionReviews: (agentId: string, sessionId: string) => studioCall<StudioFlywheelReviewTurnsAnswer>('GET', `flywheel/${studioSessionPath(agentId, sessionId)}/reviews`),
   /** The newest question first; `counts` is over every issue, whatever `status`. */
   flywheelIssues: (agentId: string, status?: FlywheelIssueStatus) => studioCall<StudioFlywheelIssueList>('GET', `flywheel/issues?${studioQueryString({ agent: agentId, status })}`),
-  /** `conflict` for a review turn that was not judged. */
+  /** `conflict` for a review turn that was not judged, and for rejecting or taking back an issue that has its case, its fix, or recurred. */
   confirmFlywheelIssue: (issueId: string, request: StudioFlywheelIssueConfirmRequest) => studioCall<StudioFlywheelIssue>('POST', `${studioFlywheelIssuePath(issueId)}/confirm`, request),
   /** Refused whole with `conflict` when one issue's status does not allow it, as the call below. */
   fixFlywheelIssues: (request: StudioFlywheelIssueFixRequest) => studioCall<StudioFlywheelIssueActionAnswer>('POST', 'flywheel/issues/fix', request),
@@ -382,6 +389,11 @@ export const studioApi = {
 /** Why a caught error's Studio call was refused; undefined for an error that did not come from a call. */
 export function studioErrorCode(error: unknown): StudioErrorCode | 'unreachable' | undefined {
   return error instanceof StudioApiCallError ? error.code : undefined
+}
+
+/** Which precondition a caught `precondition_failed` refusal names (`scoring_off`, `no_judge_model`, `not_served`); undefined when the refusal names none. */
+export function studioErrorReason(error: unknown): string | undefined {
+  return error instanceof StudioApiCallError ? error.reason : undefined
 }
 
 /** A caught error's message, for a page's error banner. */

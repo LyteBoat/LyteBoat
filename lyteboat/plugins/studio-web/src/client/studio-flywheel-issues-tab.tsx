@@ -2,7 +2,7 @@
  * 问题, the 飞轮 page's third tab: the agent's issue ledger, for editors and
  * admins. The status segment is in the URL's `status`; the issues show as a
  * list or grouped by type, and the batch bar offers what every selected
- * issue's status allows.
+ * issue's status allows. A list cut to the most the Studio answers says so.
  * @module @lyteboat/studio-web/client/studio-flywheel-issues-tab
  */
 
@@ -11,14 +11,16 @@ import { createPortal } from 'react-dom'
 import { useSearchParams } from 'react-router-dom'
 import type { FlywheelIssueStatus } from '@lyteboat/contracts/flywheel'
 import type { StudioFlywheelIssue } from '@lyteboat/contracts/studio-flywheel'
-import { studioApi, studioErrorCode, studioErrorMessage } from './studio-api-client.ts'
+import { studioApi, studioErrorCode, studioErrorMessage, studioErrorReason } from './studio-api-client.ts'
 import { useStudioAlert, useStudioConfirm } from './studio-confirm-dialog.tsx'
 import { studioFlywheelIssueCategory, studioFlywheelIssueGroups, type StudioFlywheelIssueGroup } from './studio-flywheel-issue-groups.ts'
 import { studioFlywheelIssueBatchActions, studioFlywheelIssueBatchHint, type StudioFlywheelIssueBatchAction } from './studio-flywheel-issue-selection.ts'
 import {
+  STUDIO_FLYWHEEL_ISSUES_SHOWN_MAX,
   STUDIO_FLYWHEEL_ISSUE_STATUSES,
   isStudioFlywheelIssueActionAllowed,
   studioFlywheelCategoryLabel,
+  studioFlywheelCutListText,
   studioFlywheelIssueStatusLabel,
   studioFlywheelTimeText,
 } from './studio-flywheel-labels.ts'
@@ -209,9 +211,8 @@ export function StudioFlywheelIssuesTab({ workspace }: { workspace: StudioFlywhe
   const groups = useMemo(() => studioFlywheelIssueGroups(issues), [issues])
   const selectedIssues = issues.filter(issue => selected.has(issue.id))
   const selectedIds = selectedIssues.map(issue => issue.id)
-  const selectedStatuses = selectedIssues.map(issue => issue.status)
-  const actions = studioFlywheelIssueBatchActions(selectedStatuses)
-  const hint = studioFlywheelIssueBatchHint(selectedStatuses)
+  const actions = studioFlywheelIssueBatchActions(selectedIssues)
+  const hint = studioFlywheelIssueBatchHint(selectedIssues)
 
   function selectSegment(next: StudioFlywheelIssueSegment): void {
     setSelected(new Set())
@@ -232,7 +233,7 @@ export function StudioFlywheelIssuesTab({ workspace }: { workspace: StudioFlywhe
       reloadWorkspace()
       return answer
     } catch (error: unknown) {
-      await alert({ title: failTitle, message: studioFlywheelRefusalText(refusedWrite, studioErrorCode(error), studioErrorMessage(error)), tone: 'danger' })
+      await alert({ title: failTitle, message: studioFlywheelRefusalText(refusedWrite, studioErrorCode(error), studioErrorMessage(error), studioErrorReason(error)), tone: 'danger' })
       // A refusal means the statuses on screen are stale.
       void reading.reload()
       return undefined
@@ -285,6 +286,9 @@ export function StudioFlywheelIssuesTab({ workspace }: { workspace: StudioFlywhe
   }
 
   const everyCount = counts === undefined ? undefined : GROUP_STATUSES.reduce((total, { status }) => total + counts[status], 0)
+  // The counts are over every issue; the list holds the newest of the segment, at most as many as one answer lists.
+  const segmentCount = segment === 'all' ? everyCount : counts?.[segment]
+  const listCut = segmentCount !== undefined && issues.length >= STUDIO_FLYWHEEL_ISSUES_SHOWN_MAX && segmentCount > issues.length
   const segments = [
     { id: 'all' as const, label: '全部', count: everyCount },
     ...STUDIO_FLYWHEEL_ISSUE_STATUSES.map(({ status, label }) => ({ id: status, label, count: counts?.[status] })),
@@ -297,6 +301,7 @@ export function StudioFlywheelIssuesTab({ workspace }: { workspace: StudioFlywhe
         <div className="flywheel-right"><StudioInsightSegmented label="视图" onChange={next => setView(next)} options={ISSUE_VIEWS} value={view} /></div>
       </div>
       {reading.error !== null && <StudioInsightLoadError error={reading.error} onRetry={() => void reading.reload()} />}
+      {listCut && <p className="flywheel-note" role="note">{studioFlywheelCutListText(issues.length, segmentCount)}</p>}
       {view === 'list' && selectedIssues.length > 0 && (
         <div className="flywheel-batch">
           <b>已选 {selectedIssues.length} 条</b>

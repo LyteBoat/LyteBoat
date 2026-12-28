@@ -2,13 +2,15 @@
  * The deep review's endpoints over a real listener, for an editor or an
  * admin: starting a review of picked turns or of the lowest-scored turns a
  * filter matches, which needs a scoring process, leaves out the turns a
- * person already decided about, and is audited; the list, one review, its
+ * person already decided about, holds no more turns than the deployment
+ * configures, and is audited; the list, one review, its
  * turns under each filter, and one session's latest review turns; cancelling
  * and deleting, audited; and that a viewer is refused on every one.
  */
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { FLYWHEEL_REVIEW_MAX_TURNS } from '@lyteboat/contracts/flywheel'
 import type { StudioFlywheelReviewCreateAnswer, StudioFlywheelReviewDetail, StudioFlywheelReviewList, StudioFlywheelReviewTurnsAnswer } from '@lyteboat/contracts/studio-flywheel'
 import { DAY, judgedTurn, recordJudgedTurns, scoredCapability, studioFlywheelFixture, syncFlywheelAgent } from './studio-flywheel-fixture.ts'
 import { judgeReviewTurns, reviewJudgedTurns, serveFlywheelAgent } from './studio-flywheel-review-fixture.ts'
@@ -126,6 +128,28 @@ describe('POST flywheel/reviews', () => {
     expect(await fixture.ctx.flywheelStoreReviews.list('alpha')).toEqual([])
   })
 
+  it('refuses more turns than the deployment lets one review hold, picked or as a filter\'s limit, and takes exactly that many', async () => {
+    const fixture = await studioFlywheelFixture({ config: { flywheelReviewMaxTurns: 2 } })
+    const { ctx, post } = fixture
+    await syncFlywheelAgent(ctx)
+    await recordJudgedTurns(ctx, [judgedTurn(1), judgedTurn(2), judgedTurn(3)])
+    await serveFlywheelAgent(ctx)
+
+    const tooManyPicked = await post<{ error: { message: string } }>('flywheel/reviews', picked(1, 2, 3))
+    const tooWide = await post<{ error: { message: string } }>('flywheel/reviews', { agentId: 'alpha', filter: { day: DAY, limit: 3 } })
+    const whole = await post<StudioFlywheelReviewCreateAnswer>('flywheel/reviews', picked(1, 2))
+    const widest = await post<StudioFlywheelReviewCreateAnswer>('flywheel/reviews', { agentId: 'alpha', filter: { day: DAY, limit: 2 } })
+
+    expect(tooManyPicked).toMatchObject({ status: 400, body: { error: { code: 'invalid_request', message: 'turns: one deep review holds at most 2 turns here, and 3 were picked' } } })
+    expect(tooWide).toMatchObject({ status: 400, body: { error: { code: 'invalid_request', message: 'filter.limit: one deep review holds at most 2 turns here' } } })
+    expect([whole.body.turns, widest.body.turns]).toEqual([2, 2])
+    expect(await ctx.flywheelStoreReviews.list('alpha')).toHaveLength(2)
+  })
+
+  it.each([0, FLYWHEEL_REVIEW_MAX_TURNS + 1, 1.5])('fails at load when flywheelReviewMaxTurns is %s', async (flywheelReviewMaxTurns) => {
+    await expect(studioFlywheelFixture({ config: { flywheelReviewMaxTurns } })).rejects.toThrow()
+  })
+
   it('answers not found for an agent the flywheel does not know', async () => {
     const { post } = await fixtureWithScoredTurns()
 
@@ -185,6 +209,19 @@ describe('flywheel/reviews/:id/turns', () => {
     expect(await turnsOf('&confirm=confirmed')).toEqual([2])
     expect(await turnsOf('&confirm=pending')).toEqual([1])
     expect(await turnsOf('&verdict=bad&confirm=pending')).toEqual([])
+  })
+
+  it('narrows to the turns without a verdict, and to the good turns nobody had to decide about', async () => {
+    const { ctx, get } = await fixtureWithScoredTurns()
+    await recordJudgedTurns(ctx, [judgedTurn(4), judgedTurn(5)])
+    const { reviewId, ids } = await reviewJudgedTurns(ctx, [{ verdict: 'fair', score: 3 }, { verdict: 'good', score: 4.6 }, { verdict: 'good', score: 4.8 }, { verdict: 'bad', score: 1 }, 'waiting'])
+    await ctx.flywheelStoreIssues.confirm({ agentId: 'alpha', issueId: ids.get(3) ?? '', state: 'confirmed', actor: 'root' }, Date.now())
+    const turnsOf = async (query: string): Promise<number[]> => (await get<StudioFlywheelReviewTurnsAnswer>(`flywheel/reviews/${reviewId}/turns?agent=alpha&${query}`, 'admin')).body.turns.map(turn => turn.turn)
+
+    expect(await turnsOf('verdict=unjudged')).toEqual([5])
+    expect(await turnsOf('confirm=not_needed')).toEqual([2])
+    expect(await turnsOf('verdict=unjudged&confirm=not_needed')).toEqual([])
+    expect(await turnsOf('verdict=good&confirm=not_needed')).toEqual([2])
   })
 
   it.each(['verdict=worst', 'category=typo', 'confirm=maybe'])('refuses %s as invalid', async (query) => {

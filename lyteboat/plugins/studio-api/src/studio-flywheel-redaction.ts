@@ -4,9 +4,12 @@
  * on every case draft the API answers and on every text of a case before its
  * file is written. The formats are the deployment's (`flywheelRedactions`);
  * the defaults are an email address, an 18-character id number, a run of 12
- * to 19 digits, and an 11-digit mobile number, in that order, so a digit run
- * inside an address is not taken for an account and the longer number is
- * tried before the shorter. A format that does not compile fails at load.
+ * or more digits, and an 11-digit mobile number, in that order, so a digit
+ * run inside an address is not taken for an account and the longer number is
+ * tried before the shorter. A digit is an ASCII or a fullwidth one, and an
+ * account or mobile number may be written in groups with one space or hyphen
+ * between them. A format that does not compile fails at load, and so does a
+ * placeholder a format would match.
  * @module @lyteboat/studio-api/studio-flywheel-redaction
  */
 
@@ -23,22 +26,32 @@ export interface StudioFlywheelRedactionRule {
 /** The formats as compiled, in the order they are applied. */
 export type StudioFlywheelRedactions = readonly { name: string; pattern: RegExp; placeholder: string }[]
 
-/** The formats redacted when a deployment configures none. Each pattern is fenced, so it does not match inside a longer run. */
+/** A digit as people type it: ASCII, or fullwidth as an input method writes it. */
+const DIGIT = '[0-9０-９]'
+
+/** One space or hyphen between two groups of an account number: at least four digits before it and three after, so a list of short numbers and a date are no account. */
+const ACCOUNT_GROUP_BREAK = `(?<=${DIGIT}{4})[ -](?=${DIGIT}{3})`
+
+/**
+ * The formats redacted when a deployment configures none. Each pattern is
+ * fenced, so it does not match inside a longer run, and each takes a number
+ * of steps that grows with the text's length and no faster.
+ */
 export const STUDIO_FLYWHEEL_DEFAULT_REDACTIONS: readonly StudioFlywheelRedactionRule[] = [
-  { name: 'email', pattern: '(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}(?![A-Za-z0-9])', placeholder: '{{EMAIL}}' },
-  { name: 'id_card', pattern: '(?<!\\d)\\d{17}[\\dXx](?!\\d)', placeholder: '{{ID_CARD}}' },
-  { name: 'account_no', pattern: '(?<!\\d)\\d{12,19}(?!\\d)', placeholder: '{{ACCOUNT_NO}}' },
-  { name: 'phone', pattern: '(?<!\\d)1[3-9]\\d{9}(?!\\d)', placeholder: '{{PHONE}}' },
+  { name: 'email', pattern: '(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+[@＠][A-Za-z0-9.-]+\\.[A-Za-z]{2,}(?![A-Za-z0-9])', placeholder: '{{EMAIL}}' },
+  { name: 'id_card', pattern: `(?<!${DIGIT})${DIGIT}{17}(?:${DIGIT}|[XxＸｘ])(?!${DIGIT})`, placeholder: '{{ID_CARD}}' },
+  { name: 'account_no', pattern: `(?<!${DIGIT})${DIGIT}(?:(?:${ACCOUNT_GROUP_BREAK})?${DIGIT}){11,}(?!${DIGIT})`, placeholder: '{{ACCOUNT_NO}}' },
+  { name: 'phone', pattern: `(?<!${DIGIT})[1１][3-9３-９]${DIGIT}[ -]?${DIGIT}{4}[ -]?${DIGIT}{4}(?!${DIGIT})`, placeholder: '{{PHONE}}' },
 ]
 
 /**
  * @param rules - the configured formats, in order.
  * @returns the formats, compiled.
- * @throws naming the format, when one has no name or no placeholder, a name repeats, or a pattern does not compile or matches the empty text.
+ * @throws naming the format, when one has no name or no placeholder, a name repeats, a pattern does not compile or matches the empty text, or a placeholder is matched by a format, its own included.
  */
 export function compileStudioFlywheelRedactions(rules: readonly StudioFlywheelRedactionRule[]): StudioFlywheelRedactions {
   const names = new Set<string>()
-  return rules.map(({ name, pattern, placeholder }) => {
+  const redactions = rules.map(({ name, pattern, placeholder }) => {
     if (name === '' || placeholder === '') throw new Error(`studio-api: flywheelRedactions: a format needs a name and a placeholder (${JSON.stringify({ name, placeholder })})`)
     if (names.has(name)) throw new Error(`studio-api: flywheelRedactions: the name ${JSON.stringify(name)} is used twice`)
     names.add(name)
@@ -51,6 +64,22 @@ export function compileStudioFlywheelRedactions(rules: readonly StudioFlywheelRe
     if (compiled.test('')) throw new Error(`studio-api: flywheelRedactions: the pattern of ${JSON.stringify(name)} matches the empty text, so it would redact everything`)
     return { name, pattern: compiled, placeholder }
   })
+  for (const { name, placeholder } of redactions) {
+    const [matchedBy] = Object.keys(redactStudioFlywheelText(placeholder, redactions).counts)
+    if (matchedBy !== undefined) {
+      throw new Error(`studio-api: flywheelRedactions: the placeholder ${JSON.stringify(placeholder)} of ${JSON.stringify(name)} is matched by the pattern of ${JSON.stringify(matchedBy)}, so a redacted text would be redacted again`)
+    }
+  }
+  return redactions
+}
+
+/**
+ * @param rules - the configured formats.
+ * @returns the names of the default formats the list leaves out: a configured list replaces the defaults, so those formats are no longer redacted.
+ */
+export function studioFlywheelDefaultRedactionsLeftOut(rules: readonly StudioFlywheelRedactionRule[]): string[] {
+  const configured = new Set(rules.map(rule => rule.name))
+  return STUDIO_FLYWHEEL_DEFAULT_REDACTIONS.map(rule => rule.name).filter(name => !configured.has(name))
 }
 
 /**

@@ -51,15 +51,46 @@ describe('flywheelStoreIssues.confirm', () => {
     expect(removed).not.toHaveProperty('rootCause')
   })
 
-  test.each(['converted', 'fixed', 'verified', 'reopened'])('confirming an issue that is %s leaves its status, and rejecting it dismisses it', async (status) => {
+  test.each(['converted', 'fixed', 'verified', 'reopened'])('confirming an issue that is %s leaves its status, and neither rejects it nor takes the decision back', async (status) => {
     const { ctx, judged } = await hostWithJudgedTurn()
     await runOnFlywheelTables(ctx, `update flywheel_issues set status = '${status}' where id = '${judged.id}'`)
 
     const confirmed = await ctx.flywheelStoreIssues.confirm({ agentId: 'helper', issueId: judged.id, state: 'confirmed', actor: 'ann' }, LATER)
-    const rejected = await ctx.flywheelStoreIssues.confirm({ agentId: 'helper', issueId: judged.id, state: 'rejected', actor: 'ann' }, LATER + 1)
+    const rejected = await ctx.flywheelStoreIssues.confirm({ agentId: 'helper', issueId: judged.id, state: 'rejected', actor: 'bob' }, LATER + 1)
+    const undone = await ctx.flywheelStoreIssues.confirm({ agentId: 'helper', issueId: judged.id, state: 'pending', actor: 'bob' }, LATER + 2)
 
     expect(confirmed).toMatchObject({ status, confirmState: 'confirmed' })
-    expect(rejected).toMatchObject({ status: 'dismissed', confirmState: 'rejected' })
+    expect(rejected).toBe('status_not_allowed')
+    expect(undone).toBe('status_not_allowed')
+    expect(await ctx.flywheelStoreIssues.read('helper', judged.id)).toEqual(confirmed)
+  })
+
+  test('refuses to reject an issue that was verified, and leaves its row as it was', async () => {
+    const { ctx, judged } = await hostWithJudgedTurn()
+    await ctx.flywheelStoreIssues.confirm({ agentId: 'helper', issueId: judged.id, state: 'confirmed', actor: 'ann', rootCause: 'The rule was missing.' }, LATER)
+    await ctx.flywheelStoreIssues.markFixed('helper', [judged.id], 'v2', LATER + 1)
+    await ctx.flywheelStoreIssues.verify('helper', [judged.id], 'verified', LATER + 2)
+    const verified = await ctx.flywheelStoreIssues.read('helper', judged.id)
+
+    const rejected = await ctx.flywheelStoreIssues.confirm({ agentId: 'helper', issueId: judged.id, state: 'rejected', actor: 'bob', category: 'other', rootCause: '' }, LATER + 3)
+
+    expect(rejected).toBe('status_not_allowed')
+    expect(verified).toMatchObject({ status: 'verified', confirmState: 'confirmed', confirmedBy: 'ann', fixVersion: 'v2', rootCause: 'The rule was missing.' })
+    expect(await ctx.flywheelStoreIssues.read('helper', judged.id)).toEqual(verified)
+    expect((await ctx.flywheelStoreIssues.list({ agentId: 'helper', limit: 10 })).counts).toMatchObject({ verified: 1, dismissed: 0 })
+  })
+
+  test('refuses to take back the confirmation of an issue that has its eval case, and leaves its row as it was', async () => {
+    const { ctx, judged } = await hostWithJudgedTurn()
+    await ctx.flywheelStoreIssues.confirm({ agentId: 'helper', issueId: judged.id, state: 'confirmed', actor: 'ann' }, LATER)
+    await ctx.flywheelStoreCases.link('helper', judged.id, 'flywheel-case-1', LATER + 1)
+    const converted = await ctx.flywheelStoreIssues.read('helper', judged.id)
+
+    const undone = await ctx.flywheelStoreIssues.confirm({ agentId: 'helper', issueId: judged.id, state: 'pending', actor: 'bob' }, LATER + 2)
+
+    expect(undone).toBe('status_not_allowed')
+    expect(converted).toMatchObject({ status: 'converted', confirmState: 'confirmed', confirmedBy: 'ann', caseId: 'flywheel-case-1' })
+    expect(await ctx.flywheelStoreIssues.read('helper', judged.id)).toEqual(converted)
   })
 
   test('refuses a turn that has no judgment, and one the agent does not have', async () => {

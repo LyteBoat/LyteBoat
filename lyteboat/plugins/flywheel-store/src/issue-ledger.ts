@@ -13,6 +13,7 @@ import { z } from 'zod'
 import { FLYWHEEL_ISSUE_STATUSES } from '@lyteboat/contracts/flywheel'
 import type { FlywheelIssueStatus, FlywheelVerdict } from '@lyteboat/contracts/flywheel'
 import type { FlywheelIssuesTable, FlywheelTables } from './flywheel-tables.ts'
+import { compareFlywheelText } from './insight-text-order.ts'
 
 const statusSchema = z.enum(FLYWHEEL_ISSUE_STATUSES)
 
@@ -44,12 +45,23 @@ export async function countFlywheelIssuesByStatus(db: Kysely<FlywheelTables>, ag
   return counts
 }
 
+/**
+ * The order of one turn's judged rows, which every reading of a turn's
+ * latest review shares: the row judged later counts, and of rows judged at
+ * the same time the one with the greater id.
+ * @param left - a row with a verdict.
+ * @param right - another row with a verdict, of the same turn.
+ * @returns below zero when `right` is the later judgment, above zero when `left` is.
+ */
+export function compareFlywheelJudgedIssueRows(left: Pick<FlywheelIssuesTable, 'id' | 'judged_at'>, right: Pick<FlywheelIssuesTable, 'id' | 'judged_at'>): number {
+  return Number(left.judged_at ?? 0) - Number(right.judged_at ?? 0) || compareFlywheelText(left.id, right.id)
+}
+
 /** Whether `candidate` stands for its turn before `kept`: a row with a verdict before one without, then the one judged, or else written, later. */
 function standsBefore(candidate: FlywheelIssuesTable, kept: FlywheelIssuesTable): boolean {
   if ((candidate.verdict === null) !== (kept.verdict === null)) return candidate.verdict !== null
-  const candidateAt = candidate.judged_at ?? candidate.updated_at
-  const keptAt = kept.judged_at ?? kept.updated_at
-  return candidateAt === keptAt ? candidate.id > kept.id : candidateAt > keptAt
+  if (candidate.verdict !== null) return compareFlywheelJudgedIssueRows(candidate, kept) > 0
+  return candidate.updated_at === kept.updated_at ? candidate.id > kept.id : candidate.updated_at > kept.updated_at
 }
 
 /**

@@ -149,6 +149,7 @@ export function studioFlywheelTurnActions({ evaluation, issue }: Pick<StudioFlyw
   if (issue === null || issue.verdict === undefined) return evaluation !== null && issue?.judgeStatus !== 'pending' ? ['review'] : []
   if (isStudioFlywheelReviewAwaitingConfirm({ verdict: issue.verdict, confirmState: issue.confirmState })) return ['reject', 'confirm']
   if (issue.confirmState === 'rejected') return ['unreject']
-  if (!isStudioFlywheelIssueActionAllowed('convert', issue.status)) return []
+  // An issue gets one eval case: a recurred one that has its case goes on to its fix, not to a second case.
+  if (!isStudioFlywheelIssueActionAllowed('convert', issue.status) || issue.caseId !== undefined) return []
   return issue.status === 'confirmed' ? ['unconfirm', 'case'] : ['case']
 }

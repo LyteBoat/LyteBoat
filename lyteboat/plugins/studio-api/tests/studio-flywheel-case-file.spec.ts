@@ -1,7 +1,8 @@
 /**
  * An issue's eval case as a file in the agent's directory: the file the eval
- * runner's records load, the file that is never replaced, the directory that
- * must stay inside the agent's, and the removal of a file that was written.
+ * runner's records load, texts YAML reads specially read back as written,
+ * the file that is never replaced, the directory that must stay inside the
+ * agent's and be a directory, and the removal of a file that was written.
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -84,6 +85,27 @@ describe('writeStudioFlywheelCaseFile', () => {
     expect((await loadedCases(agentDir))[0]).toMatchObject({ cases: [{ source: { session_id: '20260310', turn: 4 } }] })
   })
 
+  test.each([
+    ['a document marker', '---'],
+    ['a document marker with a second document after it', '--- \n- id: other\n  turns: []'],
+    ['an anchor and an alias', '&a *a'],
+    ['a tag', '!!binary aGVsbG8='],
+    ['several lines with blank and indented ones', 'first\n\n\nthird\n  indented\n\ttabbed\n'],
+    ['control characters', 'bell \u0007 and nul \u0000 and separators \u2028\u2029'],
+    ['a text YAML would read as another type', 'null'],
+  ])('writes %s so the eval runner reads back the same text, in a message, a context value, a context key, and an expectation', async (_kind, text) => {
+    const agentDir = agentDirectory()
+    const content = { context: { account: text, nested: { [text]: [text] } }, turns: [{ message: text }, { message: `last ${text}` }], expect: { text: { includes: [text] } } }
+
+    const write = await writeStudioFlywheelCaseFile(agentDir, ISSUE, content)
+
+    expect(write).toMatchObject({ written: true })
+    expect(await loadedCases(agentDir)).toEqual([{
+      file: join(agentDir, CASE_FILE),
+      cases: [{ id: CASE_ID, source: { session_id: '0f3c9a', turn: 4 }, context: content.context, turns: [{ message: text, expect: {} }, { message: `last ${text}`, expect: content.expect }] }],
+    }])
+  })
+
   test('answers a conflict and leaves the first file byte for byte when the issue\'s case is written a second time', async () => {
     const agentDir = agentDirectory()
     await writeStudioFlywheelCaseFile(agentDir, ISSUE, CONTENT)
@@ -114,6 +136,16 @@ describe('writeStudioFlywheelCaseFile', () => {
 
     expect(await writeStudioFlywheelCaseFile(agentDir, ISSUE, CONTENT)).toMatchObject({ written: false, reason: 'outside_agent' })
     expect(existsSync(join(agentDir, '..', 'missing'))).toBe(false)
+  })
+
+  test('refuses an evals that is a file, and leaves the file as it was', async () => {
+    const agentDir = agentDirectory()
+    writeFileSync(join(agentDir, 'evals'), 'not a directory')
+
+    const write = await writeStudioFlywheelCaseFile(agentDir, ISSUE, CONTENT)
+
+    expect(write).toEqual({ written: false, reason: 'not_a_directory', message: `evals of the agent is a file, not a directory, so ${CASE_FILE} is not written` })
+    expect(readFileSync(join(agentDir, 'evals'), 'utf8')).toBe('not a directory')
   })
 
   test('answers a conflict and writes through no link when a link stands at the case file\'s path', async () => {

@@ -1,4 +1,4 @@
 /* 深度评审, 问题 and 转评测用例: what only this Studio shows there. */
 
-/* 转评测用例：请求上下文的字段，两列。 */
+/* 转评测用例: the request-context fields stand in two columns. */
 .studio-flywheel-case-context { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 8px; }

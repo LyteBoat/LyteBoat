@@ -4,21 +4,22 @@
  * judged turns over a span of its days, narrowed by the conditions the
  * statistics' figures link with), `flywheel/turn` (one turn: its evaluation,
  * its question and reply from the session log, and for an editor its review
- * turn), and `flywheel/jobs` (the agent's jobs of one day). A viewer is
- * answered no review and no issue, and may not filter by review. For an
- * editor, each written to the audit log: `POST flywheel/agents/evaluation`
- * (scoring on or off), `POST flywheel/monitoring` (automatic scoring held or
- * resumed), `POST flywheel/budget/rate` (the rate tier), and `POST
- * flywheel/days/reassess` (every turn of a day an end user asked and did not
- * cancel is queued for scoring again; refused while no scoring process would
- * do it, and for a day that has not begun).
+ * turn), and `flywheel/jobs` (the agent's jobs of one day, and whether there
+ * are more than it lists). A viewer is answered no review and no issue, may
+ * not filter by review, and is listed no deep review's and no case draft's
+ * job. For an editor, each written to the audit log: `POST
+ * flywheel/agents/evaluation` (scoring on or off), `POST flywheel/monitoring`
+ * (automatic scoring held or resumed), `POST flywheel/budget/rate` (the rate
+ * tier), and `POST flywheel/days/reassess` (every turn of a day an end user
+ * asked and did not cancel is queued for scoring again; refused while no
+ * scoring process would do it, and for a day that has not begun).
  * @module @lyteboat/studio-api/studio-flywheel-turn-routes
  */
 
 import { randomBytes } from 'node:crypto'
 import type { LyteboatTurnMetric } from '@lyteboat/contracts'
 import { FLYWHEEL_JOB_STATUSES, flywheelTurnFilterSchema, flywheelTurnFilterShape } from '@lyteboat/contracts/flywheel'
-import type { FlywheelCapability, FlywheelJobStatus, FlywheelJobTarget, FlywheelStoredEvaluation, FlywheelTurnFilter, FlywheelTurnRef, FlywheelTurnReviewLink } from '@lyteboat/contracts/flywheel'
+import type { FlywheelCapability, FlywheelJobKind, FlywheelJobStatus, FlywheelJobTarget, FlywheelStoredEvaluation, FlywheelTurnFilter, FlywheelTurnRef, FlywheelTurnReviewLink } from '@lyteboat/contracts/flywheel'
 import {
   STUDIO_FLYWHEEL_ISSUES_LIMIT, STUDIO_FLYWHEEL_JOBS_LIMIT, STUDIO_FLYWHEEL_TURNS_PAGE,
   studioFlywheelMonitoringRequestSchema, studioFlywheelRateRequestSchema, studioFlywheelReassessRequestSchema, studioFlywheelScoringSetRequestSchema,
@@ -177,7 +178,11 @@ function jobStatusOf(query: URLSearchParams): FlywheelJobStatus | undefined {
   return status
 }
 
+/** The kinds of job a viewer is listed: what scoring does by itself. A deep review and a case draft name the turns an editor looks into. */
+const JOB_KINDS_FOR_A_VIEWER: FlywheelJobKind[] = ['evaluate', 'report']
+
 async function flywheelJobList({ agents, jobs }: StudioFlywheelTurnServices, call: StudioApiCall): Promise<StudioFlywheelJobList> {
+  const mayReadReviews = isStudioRoleAtLeast(studioCallerOf(call).role, 'editor')
   const day = studioFlywheelDay(call.query.get('day') ?? '', 'day')
   const status = jobStatusOf(call.query)
   const agent = await studioFlywheelAgentOf(agents, studioFlywheelAgentIdOf(call.query))
@@ -185,8 +190,10 @@ async function flywheelJobList({ agents, jobs }: StudioFlywheelTurnServices, cal
   const listed = await jobs.list({
     agentId: agent.agentId, createdSince: startedAt, createdBefore: endedAt, limit: STUDIO_FLYWHEEL_JOBS_LIMIT, withQuestions: true,
     ...status === undefined ? {} : { statuses: [status] },
+    ...mayReadReviews ? {} : { kinds: JOB_KINDS_FOR_A_VIEWER },
   })
   return {
+    truncated: listed.total > listed.jobs.length,
     jobs: listed.jobs.map(({ id, target, question, attempts, durationMs, usedTokens, errorCode, status: jobStatus }) => ({
       id,
       kind: target.kind,

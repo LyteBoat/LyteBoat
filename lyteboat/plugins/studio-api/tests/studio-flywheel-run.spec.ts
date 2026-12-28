@@ -1,16 +1,18 @@
 /**
- * The flywheel page's run controls over a real listener: a day's jobs, the
- * scoring switch, the pause, the rate, and scoring a day again, each write
- * audited and refused to a viewer; and what an editor reads beside them that
- * a viewer does not, the open issues of an agent's status and each agent's
- * issues in the fleet summary.
+ * The flywheel page's run controls over a real listener: a day's jobs (a
+ * viewer's without the deep review's and the case draft's), the scoring
+ * switch, the pause, the rate, and scoring a day again, each write audited
+ * and refused to a viewer, a refusal for want of a scoring process saying
+ * which want it is; and what an editor reads beside them that a viewer does
+ * not, the open issues of an agent's status and each agent's issues in the
+ * fleet summary.
  */
 import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
 import type { FlywheelAgentState } from '@lyteboat/contracts/flywheel'
-import type { StudioFlywheelAgent, StudioFlywheelFleetSummary, StudioFlywheelJobList, StudioFlywheelReassessAnswer, StudioFlywheelStatus } from '@lyteboat/contracts/studio-flywheel'
+import { STUDIO_FLYWHEEL_JOBS_LIMIT, type StudioFlywheelAgent, type StudioFlywheelFleetSummary, type StudioFlywheelJobList, type StudioFlywheelReassessAnswer, type StudioFlywheelStatus, type StudioFlywheelUnscorableAnswer } from '@lyteboat/contracts/studio-flywheel'
 import { DAY, DAY_MS, HOUR_MS, MINUTE_MS, MORNING, ONE_DAY, judgedTurn, recordJudgedTurns, studioFlywheelFixture, syncFlywheelAgent, turnMetric, writeTurnMetrics } from './studio-flywheel-fixture.ts'
 import { reviewJudgedTurns, serveFlywheelAgent } from './studio-flywheel-review-fixture.ts'
 
@@ -46,6 +48,7 @@ describe('flywheel/jobs', () => {
     expect(all).toEqual({
       status: 200,
       body: {
+        truncated: false,
         jobs: [
           { id: expect.any(String), kind: 'report', sessionId: null, turn: null, question: null, ...waiting, status: 'running', attempts: 1 },
           { id: expect.any(String), kind: 'evaluate', sessionId: 's1', turn: 2, question: null, ...waiting },
@@ -54,7 +57,44 @@ describe('flywheel/jobs', () => {
       },
     })
     expect(running.body.jobs.map(job => job.kind)).toEqual(['report'])
-    expect(failed.body).toEqual({ jobs: [] })
+    expect(failed.body).toEqual({ truncated: false, jobs: [] })
+  })
+
+  it('lists a viewer the scoring and report jobs only, and an editor the deep review\'s and the case draft\'s too', async () => {
+    const { ctx, get } = await studioFlywheelFixture()
+    await syncFlywheelAgent(ctx)
+    await ctx.flywheelStoreJobs.enqueue([
+      { kind: 'evaluate', agentId: 'alpha', sessionId: 's1', turn: 1 },
+      { kind: 'report', agentId: 'alpha', day: DAY, revision: 1 },
+      { kind: 'review', agentId: 'alpha', sessionId: 's1', turn: 2, reviewId: 'r1' },
+      { kind: 'draft', agentId: 'alpha', sessionId: 's1', turn: 3, reviewId: 'r1', batch: 'b1' },
+    ], MORNING)
+    const path = `flywheel/jobs?agent=alpha&day=${DAY}`
+
+    const viewer = await get<StudioFlywheelJobList>(path)
+    const viewerQueued = await get<StudioFlywheelJobList>(`${path}&status=queued`)
+    const editor = await get<StudioFlywheelJobList>(path, 'admin')
+
+    expect(viewer.body.jobs.map(job => job.kind).sort()).toEqual(['evaluate', 'report'])
+    expect(viewer.body.jobs.map(job => job.turn)).not.toContain(2)
+    expect(viewerQueued.body.jobs.map(job => job.kind).sort()).toEqual(['evaluate', 'report'])
+    expect(viewer.body.truncated).toBe(false)
+    expect(editor.body.jobs.map(job => job.kind).sort()).toEqual(['draft', 'evaluate', 'report', 'review'])
+  })
+
+  it('says the list is cut short when more jobs were queued on the day than it holds, and not when it holds them all', async () => {
+    const { ctx, get } = await studioFlywheelFixture()
+    await syncFlywheelAgent(ctx)
+    const turns = Array.from({ length: STUDIO_FLYWHEEL_JOBS_LIMIT }, (_, turn) => ({ kind: 'evaluate' as const, agentId: 'alpha', sessionId: 's1', turn }))
+    await ctx.flywheelStoreJobs.enqueue(turns, MORNING)
+    const path = `flywheel/jobs?agent=alpha&day=${DAY}`
+
+    const whole = await get<StudioFlywheelJobList>(path)
+    await ctx.flywheelStoreJobs.enqueue([{ kind: 'evaluate', agentId: 'alpha', sessionId: 's2', turn: 1 }], MORNING + MINUTE_MS)
+    const cut = await get<StudioFlywheelJobList>(path)
+
+    expect([whole.body.jobs.length, whole.body.truncated]).toEqual([STUDIO_FLYWHEEL_JOBS_LIMIT, false])
+    expect([cut.body.jobs.length, cut.body.truncated]).toEqual([STUDIO_FLYWHEEL_JOBS_LIMIT, true])
   })
 
   it('refuses a status no job has, a malformed day, and an agent the store does not know', async () => {
@@ -176,6 +216,36 @@ describe('flywheel/days/reassess', () => {
     ])
   })
 
+  it('leaves the day\'s progress counting each turn once, as its newest scoring job stands, after the day is scored again', async () => {
+    const { ctx, studio, get, post } = await studioFlywheelFixture()
+    await syncFlywheelAgent(ctx)
+    await serveFlywheelAgent(ctx)
+    const asked = Date.now()
+    const today = shanghaiDay.format(asked)
+    writeTurnMetrics(studio, [1, 2, 3].map(turn => turnMetric(asked + turn, { turn })))
+    await ctx.flywheelStoreJobs.enqueue([1, 2, 3].map(turn => ({ kind: 'evaluate' as const, agentId: 'alpha', sessionId: 's1', turn })), asked)
+    const finishNext = async (status: 'done' | 'failed'): Promise<void> => {
+      const claim = await ctx.flywheelStoreJobs.claim({ workerId: 'w1', now: Date.now(), leaseMs: MINUTE_MS, reserveTokens: 0, dailyTokenLimit: 1_000_000, minuteTokenLimit: 200_000, kinds: ['evaluate'] })
+      if (claim === undefined) throw new Error('no scoring job is queued')
+      await ctx.flywheelStoreJobs.finish(claim, { status, now: Date.now(), durationMs: 10, usedTokens: 0, ...status === 'failed' ? { errorCode: 'provider_error' } : {} })
+    }
+    await finishNext('done')
+    await finishNext('done')
+    await finishNext('failed')
+    const path = `flywheel/status?agent=alpha&day=${today}`
+    const before = await get<StudioFlywheelStatus>(path)
+
+    const again = await post<StudioFlywheelReassessAnswer>('flywheel/days/reassess', { agentId: 'alpha', day: today })
+    const queued = await get<StudioFlywheelStatus>(path)
+    await finishNext('done')
+    const underWay = await get<StudioFlywheelStatus>(path)
+
+    expect(again.body.queued).toBe(3)
+    expect(before.body.turnDayCounts).toEqual({ completed: 2, pending: 0, running: 0, failed: 1 })
+    expect(queued.body.turnDayCounts).toEqual({ completed: 0, pending: 3, running: 0, failed: 0 })
+    expect(underWay.body.turnDayCounts).toEqual({ completed: 1, pending: 2, running: 0, failed: 0 })
+  })
+
   it('queues nothing, and says so, for a day whose turns were all cancelled', async () => {
     const { ctx, studio, post } = await studioFlywheelFixture()
     await syncFlywheelAgent(ctx)
@@ -192,7 +262,7 @@ describe('flywheel/days/reassess', () => {
     const { ctx, studio, post } = await studioFlywheelFixture({ config: { flywheelWorkerStaleMs: 60_000 } })
     await syncFlywheelAgent(ctx)
     writeTurnMetrics(studio, [turnMetric(MORNING - DAY_MS)])
-    const reassess = (): ReturnType<typeof post<{ error: { message: string } }>> => post('flywheel/days/reassess', { agentId: 'alpha', day: DAY })
+    const reassess = (): ReturnType<typeof post<{ error: { message: string; reason?: string } }>> => post('flywheel/days/reassess', { agentId: 'alpha', day: DAY })
 
     const never = await reassess()
     await ctx.flywheelStoreAgents.heartbeat('alpha', { workerId: 'w1', now: Date.now() - 61_000 })
@@ -208,8 +278,18 @@ describe('flywheel/days/reassess', () => {
     expect(never.body.error.message).toContain('no scoring process serves agent alpha')
     expect(off.body.error.message).toContain('scoring is turned off for agent alpha')
     expect(unread.body.error.message).toBe(`the turn metrics of alpha for ${DAY} did not read, so no turn was queued`)
+    expect([never, stale, off, unread].map(answer => answer.body.error.reason)).toEqual(['not_served', 'not_served', 'scoring_off', undefined])
     expect((await ctx.flywheelStoreJobs.list({ limit: 10 })).total).toBe(0)
     expect(existsSync(join(studio.studioDir, 'audit.jsonl'))).toBe(false)
+  })
+
+  it('says in the refusal\'s body that the agent has no model to be judged with, before it says no scoring process serves it', async () => {
+    const { ctx, post } = await studioFlywheelFixture()
+    await ctx.flywheelStoreAgents.sync({ agentId: 'alpha', skills: [], blockedReason: 'no judging model', now: MORNING })
+
+    const answer = await post<StudioFlywheelUnscorableAnswer>('flywheel/days/reassess', { agentId: 'alpha', day: DAY })
+
+    expect(answer).toEqual({ status: 412, body: { error: { code: 'precondition_failed', message: 'agent alpha cannot be judged: no judging model', reason: 'no_judge_model' } } })
   })
 
   it('is refused as invalid for a day after the agent\'s today, and takes today', async () => {
@@ -266,5 +346,22 @@ describe('what an editor reads of the issues beside the run', () => {
     ])
     expect(editor.body.agents[0]).toMatchObject({ turnCount: 3, scoredCount: 3 })
     expect(viewerAgain.body).toEqual(viewerFirst.body)
+  })
+
+  it('flywheel/fleet-summary shows an editor a decision made through the Studio at once, and what another process wrote once its reuse ends', async () => {
+    const { ctx, get, post } = await studioFlywheelFixture()
+    await syncFlywheelAgent(ctx)
+    await recordJudgedTurns(ctx, [judgedTurn(1), judgedTurn(2), judgedTurn(3)])
+    const { ids } = await reviewJudgedTurns(ctx, [{}, { verdict: 'uncertain' }, { verdict: 'fair' }])
+    const path = `flywheel/fleet-summary?${ONE_DAY}`
+    const openOf = async (): Promise<number | undefined> => (await get<StudioFlywheelFleetSummary>(path, 'admin')).body.agents.find(agent => agent.agentId === 'alpha')?.issues?.open
+
+    const before = await openOf()
+    await ctx.flywheelStoreIssues.confirm({ agentId: 'alpha', issueId: ids.get(1) ?? '', state: 'confirmed', actor: 'w1' }, Date.now())
+    const afterAnotherProcess = await openOf()
+    await post(`flywheel/issues/${ids.get(2) ?? ''}/confirm`, { agentId: 'alpha', state: 'rejected' })
+    const afterDecision = await openOf()
+
+    expect([before, afterAnotherProcess, afterDecision]).toEqual([3, 3, 1])
   })
 })

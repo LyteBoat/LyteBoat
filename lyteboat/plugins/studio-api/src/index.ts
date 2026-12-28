@@ -24,7 +24,8 @@
  * the store says its tables can be used; `config/flywheel` tells the pages
  * which it is. Through them an editor writes one more kind of file into an
  * agent's directory: the eval case of an issue, under `evals/`, with the
- * formats of `flywheelRedactions` taken out of its text.
+ * formats of `flywheelRedactions` taken out of its text. A deep review holds
+ * at most `flywheelReviewMaxTurns` turns.
  * @module @lyteboat/studio-api
  */
 
@@ -37,6 +38,7 @@ import type {} from '@lyteboat/agent-catalog'
 import type {} from '@lyteboat/agent-inspector'
 import type {} from '@lyteboat/chat-api'
 import type {} from '@lyteboat/contracts'
+import { FLYWHEEL_REVIEW_MAX_TURNS } from '@lyteboat/contracts/flywheel'
 import type {} from '@lyteboat/eval-runner/records'
 import type { FlywheelStore } from '@lyteboat/flywheel-store'
 import type {} from '@lyteboat/flywheel-store/agents'
@@ -63,8 +65,9 @@ import { studioFlywheelCaseRoutes } from './studio-flywheel-case-routes.ts'
 import { gatedStudioFlywheelRoutes, studioFlywheelGateRoutes } from './studio-flywheel-gate.ts'
 import { studioFlywheelInsightRoutes } from './studio-flywheel-insight-routes.ts'
 import { studioFlywheelIssueRoutes } from './studio-flywheel-issue-routes.ts'
+import { StudioFlywheelIssueWrites } from './studio-flywheel-issue-writes.ts'
 import { StudioFlywheelMergeCounts } from './studio-flywheel-merge-counts.ts'
-import { STUDIO_FLYWHEEL_DEFAULT_REDACTIONS, compileStudioFlywheelRedactions, type StudioFlywheelRedactionRule } from './studio-flywheel-redaction.ts'
+import { STUDIO_FLYWHEEL_DEFAULT_REDACTIONS, compileStudioFlywheelRedactions, studioFlywheelDefaultRedactionsLeftOut, type StudioFlywheelRedactionRule } from './studio-flywheel-redaction.ts'
 import { studioFlywheelReportRoutes } from './studio-flywheel-report-routes.ts'
 import { studioFlywheelReviewRoutes } from './studio-flywheel-review-routes.ts'
 import { studioFlywheelScoreRoutes } from './studio-flywheel-score-routes.ts'
@@ -102,14 +105,17 @@ export interface StudioApiConfig {
    * The formats taken out of an eval case's text before it leaves the Studio,
    * applied in order: each match of `pattern` (a regular expression) becomes
    * `placeholder`. Default: an email address, an 18-character id number, a
-   * run of 12 to 19 digits, and an 11-digit mobile number. A deployment that
-   * sets it lists every format it wants, its own (a customer number, say)
-   * among them.
+   * run of 12 or more digits, and an 11-digit mobile number. A deployment
+   * that sets it lists every format it wants, its own (a customer number,
+   * say) among them: the list replaces the defaults, and a default format it
+   * leaves out is reported at load.
    */
   flywheelRedactions?: StudioFlywheelRedactionRule[]
+  /** The most turns one deep review holds, from 1 to {@link FLYWHEEL_REVIEW_MAX_TURNS}, which is the default. */
+  flywheelReviewMaxTurns?: number
 }
 
-const STUDIO_API_CONFIG_KEYS = new Set(['dir', 'trustedHosts', 'agentRoots', 'lyteboatVersion', 'traceLinkTemplate', 'timeZone', 'maskedEnv', 'maxBodyBytes', 'lyteboatBin', 'flywheelWorkerStaleMs', 'flywheelRedactions'])
+const STUDIO_API_CONFIG_KEYS = new Set(['dir', 'trustedHosts', 'agentRoots', 'lyteboatVersion', 'traceLinkTemplate', 'timeZone', 'maskedEnv', 'maxBodyBytes', 'lyteboatBin', 'flywheelWorkerStaleMs', 'flywheelRedactions', 'flywheelReviewMaxTurns'])
 
 const STUDIO_DEFAULT_FLYWHEEL_WORKER_STALE_MS = 120_000
 
@@ -140,13 +146,14 @@ export default class StudioApiRoutes {
     lyteboatBin: z.string(),
     flywheelWorkerStaleMs: z.natural().min(1).default(STUDIO_DEFAULT_FLYWHEEL_WORKER_STALE_MS),
     flywheelRedactions: z.array(z.object({ name: z.string().required(), pattern: z.string().required(), placeholder: z.string().required() })).default([...STUDIO_FLYWHEEL_DEFAULT_REDACTIONS]),
+    flywheelReviewMaxTurns: z.natural().min(1).max(FLYWHEEL_REVIEW_MAX_TURNS).default(FLYWHEEL_REVIEW_MAX_TURNS),
   })
 
   /**
    * Register `/api/studio` on the web server.
    * @param ctx - plugin context carrying the web server, studioAuth, the agent catalog, inspector, and session index, the turn-metrics reader, the eval records, and the distro marker.
    * @param studioApiConfig - the validated config.
-   * @throws when a config key is unknown or the trace link template has no `{trace_id}`, the time zone does not exist, or a redaction's pattern does not compile.
+   * @throws when a config key is unknown or the trace link template has no `{trace_id}`, the time zone does not exist, or a redaction's pattern does not compile or matches a placeholder.
    */
   constructor(ctx: Context, studioApiConfig: StudioApiConfig) {
     // schemastery passes unknown keys through; a misspelt one must not be ignored.
@@ -156,7 +163,10 @@ export default class StudioApiRoutes {
       throw new Error('studio-api: traceLinkTemplate must hold {trace_id}, where a session\'s trace id goes')
     }
     const calendar = new StudioCalendar(studioApiConfig.timeZone ?? STUDIO_DEFAULT_TIME_ZONE)
-    const redactions = compileStudioFlywheelRedactions(studioApiConfig.flywheelRedactions ?? STUDIO_FLYWHEEL_DEFAULT_REDACTIONS)
+    const redactionRules = studioApiConfig.flywheelRedactions ?? STUDIO_FLYWHEEL_DEFAULT_REDACTIONS
+    const redactions = compileStudioFlywheelRedactions(redactionRules)
+    const leftOut = studioFlywheelDefaultRedactionsLeftOut(redactionRules)
+    if (leftOut.length > 0) ctx.logger.warn(`lyteboat studio api: flywheelRedactions replaces the default formats and leaves out ${leftOut.join(', ')}, so an eval case's text keeps what ${leftOut.length === 1 ? 'that format' : 'those formats'} would take out; list ${leftOut.length === 1 ? 'it' : 'them'} to keep redacting`)
     const studioDir = studioApiConfig.dir ?? dshHomePath('studio')
     const audit = new StudioAudit(studioDir, message => ctx.logger.warn(message))
     const jobs = new StudioEvalJobs(studioDir, studioApiConfig.lyteboatBin === undefined ? undefined : {
@@ -211,7 +221,9 @@ export default class StudioApiRoutes {
         calendar,
         audit,
         merges: new StudioFlywheelMergeCounts(),
+        issueWrites: new StudioFlywheelIssueWrites(),
         workerStaleMs: studioApiConfig.flywheelWorkerStaleMs ?? STUDIO_DEFAULT_FLYWHEEL_WORKER_STALE_MS,
+        reviewMaxTurns: studioApiConfig.flywheelReviewMaxTurns ?? FLYWHEEL_REVIEW_MAX_TURNS,
         warn: message => ctx.logger.warn(message),
       }
       flywheelCtx.effect(() => {

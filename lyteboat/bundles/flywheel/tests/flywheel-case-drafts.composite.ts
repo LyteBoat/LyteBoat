@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import { FLYWHEEL_CASE_DRAFT_PROMPT_VERSION } from '@lyteboat/contracts/flywheel'
 import type { FlywheelIssue, FlywheelReviewJudging } from '@lyteboat/contracts/flywheel'
 import DatasourceSqlService from '@lyteboat/datasource-sql'
 import FlywheelStoreService from '@lyteboat/flywheel-store'
@@ -153,7 +154,7 @@ describe('eval case drafts on lyteboat flywheel (in process, scripted model)', (
     expect(run.code, run.stderr).toBe(0)
     expect(await studioSide.flywheelStoreIssues.read('desk', issue.id)).toMatchObject({
       status: 'confirmed',
-      caseDraft: { status: 'ready', draft: { contextKeys: [], turns: DRAFT.turns, expect: DRAFT.expect, writtenByModel: true } },
+      caseDraft: { status: 'ready', draft: { contextKeys: [], turns: DRAFT.turns, expect: DRAFT.expect, writtenByModel: true }, stamp: { promptVersion: FLYWHEEL_CASE_DRAFT_PROMPT_VERSION } },
     })
     expect((await studioSide.flywheelStoreJobs.counts('desk')).draft).toEqual({ queued: 0, running: 0, done: 1, failed: 0, cancelled: 0 })
     const drafting = model.requests.filter(isDraftRequest)

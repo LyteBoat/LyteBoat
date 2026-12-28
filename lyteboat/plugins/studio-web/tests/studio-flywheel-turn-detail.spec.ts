@@ -148,3 +148,9 @@ test('the drawer offers nothing to a viewer, for a turn never scored, while a re
   expect(studioFlywheelTurnActions({ evaluation, issue: issue({ confirmState: 'confirmed', status: 'converted' }) }, true)).toEqual([])
   expect(studioFlywheelTurnActions({ evaluation, issue: issue({ verdict: 'good' }) }, true)).toEqual([])
 })
+
+test('the drawer offers no second eval case for a recurred issue that already has one', () => {
+  const recurredWithCase = issue({ confirmState: 'confirmed', status: 'reopened', caseId: 'flywheel-aaedb8de82b8' })
+
+  expect(studioFlywheelTurnActions({ evaluation: turnEvaluation(), issue: recurredWithCase }, true)).toEqual([])
+})

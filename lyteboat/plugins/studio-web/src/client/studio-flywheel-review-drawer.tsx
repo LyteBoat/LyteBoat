@@ -13,6 +13,7 @@ import { useStudioPolling, useStudioReading } from './studio-call-state.ts'
 import { studioFlywheelIssueCategory } from './studio-flywheel-issue-groups.ts'
 import {
   STUDIO_FLYWHEEL_CATEGORY_LABELS,
+  STUDIO_FLYWHEEL_CONFIRM_NOT_NEEDED_LABEL,
   STUDIO_FLYWHEEL_CONFIRM_STATE_LABELS,
   STUDIO_FLYWHEEL_REVIEW_STATUS_LABELS,
   STUDIO_FLYWHEEL_REVIEW_VERDICT_LABELS,
@@ -20,25 +21,31 @@ import {
   studioFlywheelCategoryLabel,
 } from './studio-flywheel-labels.ts'
 import { StudioFlywheelFigure, StudioFlywheelVerdictBadge, studioFlywheelCountText } from './studio-flywheel-review-primitives.tsx'
-import { STUDIO_SCORING_VERDICT_LABELS, studioScoringTotalText } from './studio-flywheel-scoring.ts'
+import { studioScoringTotalText } from './studio-flywheel-scoring.ts'
 import type { StudioFlywheelDrawerContext } from './studio-flywheel-workspace.ts'
 import { StudioInsightLoadError } from './studio-insight-primitives.tsx'
 import { StudioSideDrawer } from './studio-side-drawer.tsx'
 
 const REVIEW_DETAIL_POLL_MS = 3000
 
-/** What the four selects hold; an empty text lists all. */
+/**
+ * What the four selects hold; an empty text lists all. `unjudged` is the
+ * turns the review has not judged, could not judge, or skipped; `not_needed`
+ * the turns judged good that no person decided about.
+ */
 interface StudioFlywheelReviewTurnsFilter {
-  verdict: FlywheelVerdict | ''
+  verdict: FlywheelVerdict | 'unjudged' | ''
   category: FlywheelFailureCategory | ''
   skill: string
-  confirm: FlywheelConfirmState | ''
+  confirm: FlywheelConfirmState | 'not_needed' | ''
 }
 
 const EVERY_TURN: StudioFlywheelReviewTurnsFilter = { verdict: '', category: '', skill: '', confirm: '' }
-const VERDICTS = Object.keys(STUDIO_SCORING_VERDICT_LABELS) as FlywheelVerdict[]
 const CATEGORIES = Object.keys(STUDIO_FLYWHEEL_CATEGORY_LABELS) as FlywheelFailureCategory[]
-const CONFIRM_STATES = Object.keys(STUDIO_FLYWHEEL_CONFIRM_STATE_LABELS) as FlywheelConfirmState[]
+const CONFIRM_FILTERS: readonly { value: FlywheelConfirmState | 'not_needed'; label: string }[] = [
+  ...(Object.keys(STUDIO_FLYWHEEL_CONFIRM_STATE_LABELS) as FlywheelConfirmState[]).map(state => ({ value: state, label: STUDIO_FLYWHEEL_CONFIRM_STATE_LABELS[state] })),
+  { value: 'not_needed', label: STUDIO_FLYWHEEL_CONFIRM_NOT_NEEDED_LABEL },
+]
 
 /** Whether a turn's verdict is one a person confirms or rejects. */
 function isStudioFlywheelTurnAnIssue({ verdict }: StudioFlywheelIssue): boolean {
@@ -47,7 +54,7 @@ function isStudioFlywheelTurnAnIssue({ verdict }: StudioFlywheelIssue): boolean 
 
 function StudioFlywheelReviewTurnState({ turn }: { turn: StudioFlywheelIssue }) {
   if (turn.confirmState !== 'pending') return <span className="flywheel-sub">{STUDIO_FLYWHEEL_CONFIRM_STATE_LABELS[turn.confirmState]}</span>
-  if (!isStudioFlywheelTurnAnIssue(turn)) return <span className="flywheel-sub">{turn.verdict === 'good' ? '无需处理' : '—'}</span>
+  if (!isStudioFlywheelTurnAnIssue(turn)) return <span className="flywheel-sub">{turn.verdict === 'good' ? STUDIO_FLYWHEEL_CONFIRM_NOT_NEEDED_LABEL : '—'}</span>
   return <span className="badge warn flywheel-badge-plain">{STUDIO_FLYWHEEL_CONFIRM_STATE_LABELS.pending}</span>
 }
 
@@ -72,9 +79,14 @@ function StudioFlywheelReviewFilters({ detail, filter, onChange }: {
   const categories = detail.categories.length > 0 ? detail.categories.map(entry => entry.category) : CATEGORIES
   return (
     <div className="flywheel-filter" style={{ marginTop: 12 }}>
-      <select aria-label="判定" className="flywheel-select" onChange={event => onChange({ ...filter, verdict: VERDICTS.find(verdict => verdict === event.target.value) ?? '' })} value={filter.verdict}>
+      <select
+        aria-label="判定"
+        className="flywheel-select"
+        onChange={event => onChange({ ...filter, verdict: STUDIO_FLYWHEEL_REVIEW_VERDICTS.find(verdict => verdict === event.target.value) ?? '' })}
+        value={filter.verdict}
+      >
         <option value="">判定：全部</option>
-        {STUDIO_FLYWHEEL_REVIEW_VERDICTS.flatMap(verdict => verdict === 'unjudged' ? [] : [<option key={verdict} value={verdict}>{STUDIO_FLYWHEEL_REVIEW_VERDICT_LABELS[verdict]}</option>])}
+        {STUDIO_FLYWHEEL_REVIEW_VERDICTS.map(verdict => <option key={verdict} value={verdict}>{STUDIO_FLYWHEEL_REVIEW_VERDICT_LABELS[verdict]}</option>)}
       </select>
       <select
         aria-label="问题类型"
@@ -92,11 +104,11 @@ function StudioFlywheelReviewFilters({ detail, filter, onChange }: {
       <select
         aria-label="确认"
         className="flywheel-select"
-        onChange={event => onChange({ ...filter, confirm: CONFIRM_STATES.find(state => state === event.target.value) ?? '' })}
+        onChange={event => onChange({ ...filter, confirm: CONFIRM_FILTERS.find(option => option.value === event.target.value)?.value ?? '' })}
         value={filter.confirm}
       >
         <option value="">确认：全部</option>
-        {CONFIRM_STATES.map(state => <option key={state} value={state}>{STUDIO_FLYWHEEL_CONFIRM_STATE_LABELS[state]}</option>)}
+        {CONFIRM_FILTERS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
       </select>
     </div>
   )

@@ -67,12 +67,18 @@ describe('what a person types into a new review', () => {
   })
 
   test('is a turn limit between one and the most a review takes', () => {
-    expect(studioFlywheelReviewTurnLimit(String(STUDIO_FLYWHEEL_REVIEW_DEFAULT_TURNS))).toBe(50)
-    expect(studioFlywheelReviewTurnLimit('12.7')).toBe(12)
-    expect(studioFlywheelReviewTurnLimit('0')).toBe(1)
-    expect(studioFlywheelReviewTurnLimit('-4')).toBe(1)
-    expect(studioFlywheelReviewTurnLimit('abc')).toBe(1)
-    expect(studioFlywheelReviewTurnLimit('5000')).toBe(STUDIO_FLYWHEEL_REVIEW_MAX_TURNS)
+    expect(studioFlywheelReviewTurnLimit(String(STUDIO_FLYWHEEL_REVIEW_DEFAULT_TURNS), STUDIO_FLYWHEEL_REVIEW_MAX_TURNS)).toBe(50)
+    expect(studioFlywheelReviewTurnLimit('12.7', STUDIO_FLYWHEEL_REVIEW_MAX_TURNS)).toBe(12)
+    expect(studioFlywheelReviewTurnLimit('0', STUDIO_FLYWHEEL_REVIEW_MAX_TURNS)).toBe(1)
+    expect(studioFlywheelReviewTurnLimit('-4', STUDIO_FLYWHEEL_REVIEW_MAX_TURNS)).toBe(1)
+    expect(studioFlywheelReviewTurnLimit('abc', STUDIO_FLYWHEEL_REVIEW_MAX_TURNS)).toBe(1)
+    expect(studioFlywheelReviewTurnLimit('5000', STUDIO_FLYWHEEL_REVIEW_MAX_TURNS)).toBe(STUDIO_FLYWHEEL_REVIEW_MAX_TURNS)
+  })
+
+  test('is a turn limit no larger than the deployment allows when that is fewer than any deployment may', () => {
+    expect(studioFlywheelReviewTurnLimit('50', 20)).toBe(20)
+    expect(studioFlywheelReviewTurnLimit('20', 20)).toBe(20)
+    expect(studioFlywheelReviewTurnLimit('7', 20)).toBe(7)
   })
 })
 

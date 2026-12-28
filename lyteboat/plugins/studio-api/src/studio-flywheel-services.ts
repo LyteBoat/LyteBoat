@@ -20,6 +20,7 @@ import type { SessionIndexService } from '@lyteboat/session-index'
 import type { TurnMetricsReaderService } from '@lyteboat/turn-metrics/reader'
 import type { StudioAudit } from './studio-audit.ts'
 import type { StudioCalendar } from './studio-calendar.ts'
+import type { StudioFlywheelIssueWrites } from './studio-flywheel-issue-writes.ts'
 import type { StudioFlywheelMergeCounts } from './studio-flywheel-merge-counts.ts'
 import type { StudioFlywheelRedactions } from './studio-flywheel-redaction.ts'
 
@@ -46,8 +47,12 @@ export interface StudioFlywheelServices {
   audit: StudioAudit
   /** The demand merges made so far, which the endpoints that reuse answers key them by. */
   merges: StudioFlywheelMergeCounts
+  /** The changes this Studio made to issues so far, which the fleet summary an editor reads is keyed by. */
+  issueWrites: StudioFlywheelIssueWrites
   /** A scoring process serves an agent while its last heartbeat is younger than this. */
   workerStaleMs: number
+  /** The most turns one deep review holds. */
+  reviewMaxTurns: number
   /** Where a degraded answer is reported: figures the turn metrics could not supply. */
   warn: (message: string) => void
 }

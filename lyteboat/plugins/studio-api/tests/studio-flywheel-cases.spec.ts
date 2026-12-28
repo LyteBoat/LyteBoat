@@ -3,10 +3,12 @@
  * the draft read off the session log with its texts redacted, the model's
  * draft once the scoring process wrote it, asking for that draft, and writing
  * the case into the agent's `evals/` directory, with every refusal that
- * leaves no file behind.
+ * leaves no file behind: what a redaction would match, the logged request's
+ * own values, a directory that cannot take the file, and a case that fails
+ * while the others of its request stand.
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -104,6 +106,14 @@ const draftPath = (issueId: string, agentId = 'alpha'): string => `flywheel/issu
 const caseOf = (issue: FlywheelIssue, overrides: Record<string, unknown> = {}): Record<string, unknown> => ({ issueId: issue.id, context: CONTEXT, turns: [{ message: QUESTIONS[2] }, { message: QUESTIONS[4] }], expect: EXPECT, ...overrides })
 const writeCases = (fixture: CasesFixture, cases: unknown[], as: 'admin' | 'viewer' = 'admin') => fixture.post<StudioFlywheelCaseWriteAnswer>('flywheel/issues/cases', { agentId: 'alpha', cases }, as)
 const caseFilesOf = (evalsDir: string): string[] => existsSync(evalsDir) ? readdirSync(evalsDir) : []
+
+/** Overwrite a stored session's log with bytes dsh does not read back, so reading the session fails. */
+function breakStoredSession(studio: StudioFixture, sessionId: string): void {
+  const stored = join(studio.root, 'sessions')
+  const logs = readdirSync(stored, { recursive: true, encoding: 'utf8' }).filter(file => file.split(sep).includes(sessionId) && file.includes('.jsonl'))
+  if (logs.length === 0) throw new Error(`no stored log of session ${sessionId}`)
+  for (const log of logs) writeFileSync(join(stored, log), 'not a session log\n')
+}
 
 describe('flywheel/issues/:id/case-draft', () => {
   it('answers the three questions before the turn and the turn\'s own, redacted, with the context\'s key names and no value', async () => {
@@ -267,8 +277,65 @@ describe('POST flywheel/issues/cases', () => {
     const answer = await writeCases(fixture, [caseOf(issue)])
 
     expect(answer.body.cases).toMatchObject([{ caseId: null, error: expect.stringContaining('exists already') }])
+    expect(answer.body.cases[0]?.error).toContain(`delete evals/flywheel-${issue.id.slice(0, 12)}.yml from the agent's directory and try again`)
+    expect(answer.body.cases[0]?.error).not.toContain(fixture.studio.root)
     expect(readFileSync(join(evalsDir, `flywheel-${issue.id.slice(0, 12)}.yml`), 'utf8')).toContain('id: kept')
     expect(await fixture.ctx.flywheelStoreIssues.read('alpha', issue.id)).toMatchObject({ status: 'confirmed' })
+  })
+
+  it('writes one case and reports a conflict for every other when the same issue is saved eight times at once', async () => {
+    const { fixture, issue, evalsDir } = await fixtureWithConfirmedIssue()
+
+    const answers = await Promise.all(Array.from({ length: 8 }, () => writeCases(fixture, [caseOf(issue)])))
+
+    const written = answers.flatMap(answer => answer.body.cases)
+    expect(answers.map(answer => answer.status)).toEqual(Array.from({ length: 8 }, () => 200))
+    expect(written.filter(entry => entry.error === null)).toEqual([{ issueId: issue.id, caseId: `flywheel-${issue.id.slice(0, 12)}`, file: `evals/flywheel-${issue.id.slice(0, 12)}.yml`, error: null }])
+    expect(written.filter(entry => entry.error !== null).map(entry => /exists already|already has the eval case/u.test(entry.error ?? ''))).toEqual(Array.from({ length: 7 }, () => true))
+    expect(caseFilesOf(evalsDir)).toEqual([`flywheel-${issue.id.slice(0, 12)}.yml`])
+    expect(await fixture.ctx.flywheelStoreIssues.read('alpha', issue.id)).toMatchObject({ status: 'converted', caseId: `flywheel-${issue.id.slice(0, 12)}` })
+  })
+
+  it('refuses a case, and answers the request, when evals of the agent is a file', async () => {
+    const { fixture, issue, evalsDir } = await fixtureWithConfirmedIssue()
+    writeFileSync(evalsDir, 'not a directory')
+
+    const answer = await writeCases(fixture, [caseOf(issue)])
+
+    expect(answer.status).toBe(200)
+    expect(answer.body.cases).toEqual([{ issueId: issue.id, caseId: null, file: null, error: `evals of the agent is a file, not a directory, so evals/flywheel-${issue.id.slice(0, 12)}.yml is not written` }])
+    expect(readFileSync(evalsDir, 'utf8')).toBe('not a directory')
+    expect(await fixture.ctx.flywheelStoreIssues.read('alpha', issue.id)).toMatchObject({ status: 'confirmed' })
+  })
+
+  it('reports a case that fails while it is written as that case\'s error, without the cause, and keeps the cases written before and after it', async () => {
+    const fixture = await studioFlywheelFixture()
+    await syncFlywheelAgent(fixture.ctx)
+    await storeTurns(fixture.studio, 's1', QUESTIONS, {})
+    await storeTurns(fixture.studio, 's2', ['hello'], {})
+    const [first, second] = await confirmedIssues(fixture.ctx, [1, 3])
+    const created = await fixture.ctx.flywheelStoreReviews.create({
+      agentId: 'alpha', kind: 'selected', name: 'Another session', scope: { requestedTurns: 1, turnLimit: 1 }, createdBy: 'root', turns: [{ sessionId: 's2', turn: 1, askedAt: MORNING, userId: 'u1' }],
+    }, MORNING)
+    const [unreadable] = created.turns
+    if (first === undefined || second === undefined || unreadable === undefined) throw new Error('the reviews have no three turns')
+    const claim = await fixture.ctx.flywheelStoreJobs.claim({ workerId: 'w1', now: MORNING, leaseMs: MINUTE_MS, reserveTokens: 0, dailyTokenLimit: 1_000_000, minuteTokenLimit: 200_000, kinds: ['review'] })
+    if (claim === undefined) throw new Error('no review job is queued')
+    await fixture.ctx.flywheelStoreReviews.recordTurn(claim, { kind: 'judged', judging: JUDGING }, MORNING + MINUTE_MS)
+    await fixture.ctx.flywheelStoreIssues.confirm({ agentId: 'alpha', issueId: unreadable.id, state: 'confirmed', actor: 'root' }, MORNING + 2 * MINUTE_MS)
+    breakStoredSession(fixture.studio, 's2')
+    const requested = (issue: FlywheelIssue): Record<string, unknown> => ({ issueId: issue.id, context: {}, turns: [{ message: 'hello' }], expect: EXPECT })
+
+    const answer = await writeCases(fixture, [requested(first), requested(unreadable), requested(second)])
+
+    expect(answer.status).toBe(200)
+    expect(answer.body.cases).toEqual([
+      { issueId: first.id, caseId: `flywheel-${first.id.slice(0, 12)}`, file: `evals/flywheel-${first.id.slice(0, 12)}.yml`, error: null },
+      { issueId: unreadable.id, caseId: null, file: null, error: 'the Studio failed while writing this case, so it is not kept; the Studio\'s log says why' },
+      { issueId: second.id, caseId: `flywheel-${second.id.slice(0, 12)}`, file: `evals/flywheel-${second.id.slice(0, 12)}.yml`, error: null },
+    ])
+    expect(caseFilesOf(join(fixture.studio.agentsDir, 'alpha', 'evals')).sort()).toEqual([`flywheel-${first.id.slice(0, 12)}.yml`, `flywheel-${second.id.slice(0, 12)}.yml`].sort())
+    expect(await fixture.ctx.flywheelStoreIssues.read('alpha', unreadable.id)).toMatchObject({ status: 'confirmed' })
   })
 
   it.each([
@@ -277,6 +344,13 @@ describe('POST flywheel/issues/cases', () => {
     ['a context key the turn\'s request did not carry', { context: { ...CONTEXT, region: 'north' } }, 'carried no context key region'],
     ['a context value shaped like a mobile number', { context: { ...CONTEXT, account: '13800138000' } }, 'context.account looks like a real phone'],
     ['a number inside a context value shaped like an account number', { context: { ...CONTEXT, channel: { cards: [6222020200012345] } } }, 'context.channel.cards[0] looks like a real account_no'],
+    ['a key inside a context value shaped like a mobile number', { context: { ...CONTEXT, channel: { name: 'web', owners: { '13800138000': true } } } }, 'key 1 of context.channel.owners looks like a real phone'],
+    ['a context value equal to the one the logged request carried', { context: { ...CONTEXT, account: 'acct-88104' } }, 'context.account is the value the logged request carried'],
+    ['a pattern that holds a mobile number', { expect: { text: { matches: 'total|13800138000' } } }, 'expect.text.matches looks like a real phone'],
+    ['a pattern that holds a placeholder', { expect: { text: { matches: 'total|{{PHONE}}' } } }, 'expect.text.matches holds the placeholder {{PHONE}}'],
+    ['a skill name shaped like an email address', { expect: { skill: 'pat@mail.example.org' } }, 'expect.skill looks like a real email'],
+    ['a tool name that holds a mobile number', { expect: { tools: { not_called: ['lookup', 'lookup_13800138000'] } } }, 'expect.tools.not_called[1] looks like a real phone'],
+    ['a card area shaped like an id number', { expect: { cards: { areas: ['110101199003074514'] } } }, 'expect.cards.areas[0] looks like a real id_card'],
     ['a case that expects nothing', { expect: { tools: { called: [] } } }, 'needs at least one expectation'],
   ])('refuses %s and makes no file', async (_fault, overrides, error) => {
     const { fixture, issue, evalsDir } = await fixtureWithConfirmedIssue()
@@ -289,12 +363,33 @@ describe('POST flywheel/issues/cases', () => {
     expect(await fixture.ctx.flywheelStoreIssues.read('alpha', issue.id)).toMatchObject({ status: 'confirmed' })
   })
 
-  it('removes again a file the eval runner does not load, and reports the runner\'s error', async () => {
+  it('says a context value is the logged request\'s own without the value in its answer or in the audit log, and takes the same value under another key', async () => {
+    const fixture = await studioFlywheelFixture()
+    await syncFlywheelAgent(fixture.ctx)
+    await storeTurns(fixture.studio, 's1', QUESTIONS, { account: 'acct-88104', region: { code: 'north-7', tags: ['vip'] }, trial: true })
+    const [issue] = await confirmedIssues(fixture.ctx, [5])
+    if (issue === undefined) throw new Error('the review has no turn')
+    const context = { account: 'test-account-1', region: { code: 'test-region', tags: ['plain'] }, trial: true }
+
+    const nested = await writeCases(fixture, [caseOf(issue, { context: { ...context, region: { code: 'north-7', tags: ['plain'] } } })])
+    const listed = await writeCases(fixture, [caseOf(issue, { context: { ...context, region: { code: 'test-region', tags: ['vip'] } } })])
+    const moved = await writeCases(fixture, [caseOf(issue, { context: { ...context, region: { code: 'acct-88104', tags: ['north-7'] } } })])
+
+    expect(nested.body.cases[0]?.error).toBe('context.region.code is the value the logged request carried; give a test value of your own')
+    expect(listed.body.cases[0]?.error).toBe('context.region.tags[0] is the value the logged request carried; give a test value of your own')
+    expect(moved.body.cases).toMatchObject([{ issueId: issue.id, error: null }])
+    expect(JSON.stringify([nested.body, listed.body])).not.toMatch(/north-7|vip/u)
+    expect(JSON.stringify(fixture.audit())).not.toMatch(/acct-88104|north-7|vip/u)
+  })
+
+  it('removes again a file the eval runner does not load, and reports the runner\'s error with the file named inside the agent\'s directory', async () => {
     const { fixture, issue, evalsDir } = await fixtureWithConfirmedIssue()
 
     const answer = await writeCases(fixture, [caseOf(issue, { expect: { text: { matches: '(' } } })])
 
     expect(answer.body.cases).toMatchObject([{ caseId: null, file: null, error: expect.stringContaining('is not a regular expression') }])
+    expect(answer.body.cases[0]?.error).toContain(`eval-runner: evals/flywheel-${issue.id.slice(0, 12)}.yml: `)
+    expect(answer.body.cases[0]?.error).not.toContain(fixture.studio.root)
     expect(caseFilesOf(evalsDir)).toEqual([])
     expect(await fixture.ctx.flywheelStoreIssues.read('alpha', issue.id)).not.toHaveProperty('caseId')
   })

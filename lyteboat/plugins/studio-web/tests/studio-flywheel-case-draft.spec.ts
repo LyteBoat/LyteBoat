@@ -10,6 +10,8 @@ import {
   studioFlywheelCaseCheckProblem,
   studioFlywheelCaseChecksOf,
   studioFlywheelCaseContextValue,
+  studioFlywheelCaseDraftsRead,
+  studioFlywheelCaseDrawerActions,
   studioFlywheelCaseEditOf,
   studioFlywheelCaseExpectOf,
   studioFlywheelCaseTurnLabel,
@@ -210,5 +212,49 @@ describe('the case a save sends', () => {
   test('leaves out the earlier questions left blank and keeps the target last', () => {
     expect(studioFlywheelCaseWriteOf(editOf({ turns: ['', '看看我的订单', '  ', '退掉第二个'] })).turns).toEqual([{ message: '看看我的订单' }, { message: '退掉第二个' }])
     expect(studioFlywheelCaseWriteOf(editOf({ turns: ['退掉第二个'] })).turns).toEqual([{ message: '退掉第二个' }])
+  })
+})
+
+describe('what the case drawer\'s buttons allow', () => {
+  test('a case is saved while a model\'s draft is still awaited, and the model is asked again only once none is', () => {
+    expect(studioFlywheelCaseDrawerActions([editOf()], false, 1)).toEqual({ save: true, generate: false })
+    expect(studioFlywheelCaseDrawerActions([editOf()], false, 0)).toEqual({ save: true, generate: true })
+  })
+
+  test('nothing is saved while one case cannot be, while a write is under way, or with no case to edit', () => {
+    expect(studioFlywheelCaseDrawerActions([editOf(), editOf({ context: { customer: '' } })], false, 0)).toEqual({ save: false, generate: true })
+    expect(studioFlywheelCaseDrawerActions([editOf()], true, 0)).toEqual({ save: false, generate: false })
+    expect(studioFlywheelCaseDrawerActions([], false, 0)).toEqual({ save: false, generate: false })
+  })
+})
+
+describe('a reading of the model drafts the case drawer waits for', () => {
+  const modelDraft = draftOf({ turns: [{ message: '退款' }], writtenByModel: true })
+  const answered = (issueId: string, model: 'none' | 'queued' | 'ready' | 'failed') => ({ issueId, answer: { draft: model === 'ready' ? modelDraft : draftOf(), model } })
+
+  test('puts a ready draft on screen, reports a failed one, and goes on waiting for a queued one', () => {
+    const read = studioFlywheelCaseDraftsRead(new Set(['a', 'b', 'c']), [answered('a', 'ready'), answered('b', 'failed'), answered('c', 'queued')], true)
+
+    expect(read).toEqual({ ready: [{ issueId: 'a', draft: modelDraft }], failed: ['b'], awaited: ['c'], stranded: [] })
+  })
+
+  test('drops a draft that arrives for an issue saved meanwhile, so it replaces nothing', () => {
+    const afterSave = studioFlywheelCaseDraftsRead(new Set(), [answered('a', 'ready'), answered('b', 'failed')], true)
+    const afterSavingOne = studioFlywheelCaseDraftsRead(new Set(['b']), [answered('a', 'ready'), answered('b', 'ready')], true)
+
+    expect(afterSave).toEqual({ ready: [], failed: [], awaited: [], stranded: [] })
+    expect(afterSavingOne.ready.map(entry => entry.issueId)).toEqual(['b'])
+  })
+
+  test('stops waiting for a queued draft when no scoring process serves the agent, and still takes the ready ones', () => {
+    const read = studioFlywheelCaseDraftsRead(new Set(['a', 'b']), [answered('a', 'queued'), answered('b', 'ready')], false)
+
+    expect(read.awaited).toEqual([])
+    expect(read.stranded).toEqual(['a'])
+    expect(read.ready.map(entry => entry.issueId)).toEqual(['b'])
+  })
+
+  test('counts a draft the Studio no longer knows as failed', () => {
+    expect(studioFlywheelCaseDraftsRead(new Set(['a']), [answered('a', 'none')], true).failed).toEqual(['a'])
   })
 })

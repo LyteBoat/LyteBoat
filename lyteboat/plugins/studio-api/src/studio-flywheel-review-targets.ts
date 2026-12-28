@@ -9,7 +9,6 @@
  * @module @lyteboat/studio-api/studio-flywheel-review-targets
  */
 
-import { FLYWHEEL_REVIEW_MAX_TURNS } from '@lyteboat/contracts/flywheel'
 import type { FlywheelStoredEvaluation, FlywheelTurnFilter } from '@lyteboat/contracts/flywheel'
 import type { FlywheelReviewTurnSeed } from '@lyteboat/flywheel-store/reviews'
 import { StudioApiError } from './studio-api-router.ts'
@@ -74,10 +73,11 @@ export async function studioFlywheelFilteredTurnSeeds(services: StudioFlywheelRe
  * @param services - the flywheel's store services.
  * @param agentId - the agent.
  * @param since - when the earliest of the fixes was made (epoch ms).
- * @returns a seed per judged turn asked at or after it, the lowest score first, at most what a review holds.
+ * @param limit - the most turns a review holds.
+ * @returns a seed per judged turn asked at or after it, the lowest score first, at most `limit`.
  */
-export async function studioFlywheelRecheckTurnSeeds(services: StudioFlywheelReviewTargetServices, agentId: string, since: number): Promise<FlywheelReviewTurnSeed[]> {
-  const { evaluations } = await services.store.listEvaluations({ agentId, since, order: 'score', limit: FLYWHEEL_REVIEW_MAX_TURNS, withEvidence: true })
+export async function studioFlywheelRecheckTurnSeeds(services: StudioFlywheelReviewTargetServices, agentId: string, since: number, limit: number): Promise<FlywheelReviewTurnSeed[]> {
+  const { evaluations } = await services.store.listEvaluations({ agentId, since, order: 'score', limit, withEvidence: true })
   return seedsOf(services, agentId, evaluations)
 }
 

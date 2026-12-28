@@ -6,6 +6,7 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 import { LlmError, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
+import { FLYWHEEL_CASE_DRAFT_PROMPT_VERSION, FLYWHEEL_RUBRIC_VERSION } from '@lyteboat/contracts/flywheel'
 import type { FlywheelCaseDraftState, FlywheelIssue, FlywheelJob, FlywheelReviewJudging } from '@lyteboat/contracts/flywheel'
 import { textResponse } from '@lyteboat/testkit'
 import { JUDGE_MODEL, judgeAnswer, workerFixture } from './flywheel-worker-fixture.ts'
@@ -98,7 +99,7 @@ async function draftJobOf(fixture: Fixture): Promise<FlywheelJob | undefined> {
 }
 
 describe('the flywheel worker\'s eval case drafts', () => {
-  it('writes a queued draft on its issue from what the model answers, read back ready', async () => {
+  it('writes a queued draft on its issue from what the model answers, read back ready with the stamp of what made it', async () => {
     const fixture = await workerFixture({ agents: [textResponse('It ships on Monday.'), textResponse('It arrives on Wednesday.')], judge: judgeScript(() => textResponse(JSON.stringify(DRAFT))) }, ['desk'])
     await storedTurns(fixture, 's-1', ['When does order 17 ship?', 'And when does it arrive?'])
     const issue = await issueAwaitingDraft(fixture, 's-1', 2)
@@ -106,7 +107,11 @@ describe('the flywheel worker\'s eval case drafts', () => {
     await fixture.startWorker({ model: JUDGE_MODEL })
 
     await vi.waitFor(async () => { expect((await draftStateOf(fixture, issue))?.status).toBe('ready') })
-    expect(await draftStateOf(fixture, issue)).toEqual({ status: 'ready', draft: { contextKeys: [], turns: DRAFT.turns, expect: DRAFT.expect, writtenByModel: true } })
+    expect(await draftStateOf(fixture, issue)).toEqual({
+      status: 'ready',
+      draft: { contextKeys: [], turns: DRAFT.turns, expect: DRAFT.expect, writtenByModel: true },
+      stamp: { model: 'judge/judge-1', rubricVersion: FLYWHEEL_RUBRIC_VERSION, promptVersion: FLYWHEEL_CASE_DRAFT_PROMPT_VERSION },
+    })
     expect(await draftJobOf(fixture)).toMatchObject({ status: 'done', attempts: 1, target: { kind: 'draft', agentId: 'desk', reviewId: issue.reviewId, sessionId: 's-1', turn: 2 } })
     expect(await fixture.ctx.flywheelStoreIssues.read('desk', issue.id)).toMatchObject({ status: 'confirmed' })
   })
@@ -180,6 +185,20 @@ describe('the flywheel worker\'s eval case drafts', () => {
     await vi.waitFor(async () => { expect(await draftJobOf(fixture)).toMatchObject({ status: 'failed', errorCode: 'case_written' }) })
     expect(await fixture.ctx.flywheelStoreIssues.read('desk', issue.id)).toMatchObject({ status: 'converted', caseId: 'flywheel-written' })
     expect(await draftStateOf(fixture, issue)).toBeUndefined()
+    expect(fixture.judgeModel.requests.filter(isDraftRequest)).toEqual([])
+  })
+
+  it.each([['rejected', 'dismissed'], ['pending', 'open']] as const)('asks the model nothing for an issue a person decided as %s while the draft waited, and leaves its draft failed', async (state, status) => {
+    const fixture = await workerFixture({ agents: [textResponse('It ships on Monday.')], judge: judgeScript(() => textResponse(JSON.stringify(DRAFT))) }, ['desk'])
+    await storedTurns(fixture, 's-1', ['When does order 17 ship?'])
+    const issue = await issueAwaitingDraft(fixture, 's-1', 1)
+    await fixture.ctx.flywheelStoreIssues.confirm({ agentId: 'desk', issueId: issue.id, state, actor: 'root' }, Date.now())
+
+    await fixture.startWorker({ model: JUDGE_MODEL })
+
+    await vi.waitFor(async () => { expect(await draftJobOf(fixture)).toMatchObject({ status: 'failed', errorCode: 'status_not_allowed' }) })
+    expect(await fixture.ctx.flywheelStoreIssues.read('desk', issue.id)).toMatchObject({ status })
+    expect(await draftStateOf(fixture, issue)).toEqual({ status: 'failed', errorCode: 'status_not_allowed' })
     expect(fixture.judgeModel.requests.filter(isDraftRequest)).toEqual([])
   })
 })

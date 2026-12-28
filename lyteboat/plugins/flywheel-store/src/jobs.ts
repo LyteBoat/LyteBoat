@@ -16,7 +16,7 @@ import { assertFlywheelTextFits } from './flywheel-column-lengths.ts'
 import type { FlywheelDatabase } from './flywheel-database.ts'
 import type { FlywheelTables } from './flywheel-tables.ts'
 import { endFlywheelJobAttempt, flywheelJobOf, flywheelJobRow, markFlywheelJobTargetEnded } from './job-rows.ts'
-import { settleFlywheelReview } from './review-rows.ts'
+import { settleFlywheelReview, settleFlywheelReviewsWithoutWaitingTurns } from './review-rows.ts'
 import { sharedFlywheelDatabase } from './shared-flywheel-database.ts'
 import { flywheelRateTierFactor, flywheelSettledTokens, liveFlywheelReservations } from './token-budget.ts'
 import { flywheelEvaluationId } from './turn-evaluation-rows.ts'
@@ -130,7 +130,10 @@ export interface FlywheelStoreJobs {
    * that is still queued, or running under a lease that lapsed: each ends
    * `failed` with the error code {@link FLYWHEEL_JOB_EXPIRED_ERROR_CODE}, and
    * a `review` or `draft` job among them leaves its mark as `finish` says. A
-   * job running under a live lease is left to its attempt.
+   * job running under a live lease is left to its attempt. Then every review
+   * left running without a waiting turn ends: the ones whose last jobs were
+   * given up here, and one whose last turn was written by a process that
+   * stopped before it ended the review.
    * @param request - the creation time jobs must predate, and the time.
    * @returns how many jobs were given up.
    */
@@ -142,10 +145,10 @@ export interface FlywheelStoreJobs {
   list(query: FlywheelJobQuery): Promise<{ jobs: FlywheelListedJob[]; total: number }>
   /**
    * @param agentId - one agent's jobs; absent: every agent's.
-   * @param created - only the jobs queued from `since` up to, not including, `until` (epoch ms); absent: whenever.
+   * @param created - only the jobs queued from `since` up to, not including, `until` (epoch ms); absent: whenever. With `latestPerTurn`, the `evaluate` jobs count turns: each turn once, as its latest job that was not cancelled stands, so a turn scored again is not counted twice.
    * @returns how many jobs are in each status, by kind.
    */
-  counts(agentId?: string, created?: { since: number; until: number }): Promise<Record<FlywheelJobKind, Record<FlywheelJobStatus, number>>>
+  counts(agentId?: string, created?: { since: number; until: number; latestPerTurn?: true }): Promise<Record<FlywheelJobKind, Record<FlywheelJobStatus, number>>>
 }
 
 declare module '@deepseek-ai/cordis' {
@@ -267,7 +270,6 @@ export default class FlywheelStoreJobsService extends Service implements Flywhee
   async abandon(request: { createdBefore: number; now: number }): Promise<number> {
     const { createdBefore, now } = request
     const db = this.database.handle()
-    const reviewIds = new Set<string>()
     const isGivenUp = ({ eb, and, or }: ExpressionBuilder<FlywheelTables, 'flywheel_jobs'>) => and([
       eb('created_at', '<', createdBefore),
       or([eb('status', '=', 'queued'), and([eb('status', '=', 'running'), eb('lease_until', '<=', now)])]),
@@ -279,14 +281,10 @@ export default class FlywheelStoreJobsService extends Service implements Flywhee
         .set({ status: 'failed', error_code: FLYWHEEL_JOB_EXPIRED_ERROR_CODE, lease_until: null, reserved_tokens: 0, ended_at: now, updated_at: now })
         .where(isGivenUp)
         .executeTakeFirst()
-      for (const row of marked) {
-        const { target } = flywheelJobOf(row)
-        await markFlywheelJobTargetEnded(trx, target, FLYWHEEL_JOB_EXPIRED_ERROR_CODE, now)
-        if (target.kind === 'review') reviewIds.add(target.reviewId)
-      }
+      for (const row of marked) await markFlywheelJobTargetEnded(trx, flywheelJobOf(row).target, FLYWHEEL_JOB_EXPIRED_ERROR_CODE, now)
       return Number(ended.numUpdatedRows)
     })
-    for (const reviewId of reviewIds) await settleFlywheelReview(db, reviewId, now)
+    await settleFlywheelReviewsWithoutWaitingTurns(db, now)
     return abandoned
   }
 
@@ -320,7 +318,7 @@ export default class FlywheelStoreJobsService extends Service implements Flywhee
     return { jobs: listed, total: Number(total) }
   }
 
-  async counts(agentId?: string, created?: { since: number; until: number }): Promise<Record<FlywheelJobKind, Record<FlywheelJobStatus, number>>> {
+  async counts(agentId?: string, created?: { since: number; until: number; latestPerTurn?: true }): Promise<Record<FlywheelJobKind, Record<FlywheelJobStatus, number>>> {
     let grouped = this.database.handle().selectFrom('flywheel_jobs').select(({ fn }) => ['kind', 'status', fn.countAll<number>().as('jobs')]).groupBy(['kind', 'status'])
     if (agentId !== undefined) grouped = grouped.where('agent_id', '=', agentId)
     if (created !== undefined) grouped = grouped.where('created_at', '>=', created.since).where('created_at', '<', created.until)
@@ -329,6 +327,26 @@ export default class FlywheelStoreJobsService extends Service implements Flywhee
     const byStatus = (kind: FlywheelJobKind): Record<FlywheelJobStatus, number> => ({
       queued: jobsOf(kind, 'queued'), running: jobsOf(kind, 'running'), done: jobsOf(kind, 'done'), failed: jobsOf(kind, 'failed'), cancelled: jobsOf(kind, 'cancelled'),
     })
-    return { evaluate: byStatus('evaluate'), review: byStatus('review'), report: byStatus('report'), draft: byStatus('draft') }
+    const evaluate = created?.latestPerTurn === true ? await this.scoredTurnCounts(agentId, created) : byStatus('evaluate')
+    return { evaluate, review: byStatus('review'), report: byStatus('report'), draft: byStatus('draft') }
+  }
+
+  /** The `evaluate` jobs of a span by turn: each turn under the status of its latest job that was not cancelled. */
+  private async scoredTurnCounts(agentId: string | undefined, created: { since: number; until: number }): Promise<Record<FlywheelJobStatus, number>> {
+    // One narrow read and a pass in memory: the table has no index by turn, so "no later job of the turn" in SQL would compare every pair of the span's jobs.
+    let scoring = this.database.handle().selectFrom('flywheel_jobs').select(['agent_id', 'session_id', 'turn', 'status'])
+      .where('kind', '=', 'evaluate').where('status', '<>', 'cancelled')
+      .where('created_at', '>=', created.since).where('created_at', '<', created.until)
+      .orderBy('created_at', 'desc').orderBy('id', 'desc')
+    if (agentId !== undefined) scoring = scoring.where('agent_id', '=', agentId)
+    const turnsIn = new Map<string, number>()
+    const counted = new Set<string>()
+    for (const row of await scoring.execute()) {
+      const turn = JSON.stringify([row.agent_id, row.session_id, row.turn])
+      if (counted.has(turn)) continue
+      counted.add(turn)
+      turnsIn.set(row.status, (turnsIn.get(row.status) ?? 0) + 1)
+    }
+    return { queued: turnsIn.get('queued') ?? 0, running: turnsIn.get('running') ?? 0, done: turnsIn.get('done') ?? 0, failed: turnsIn.get('failed') ?? 0, cancelled: 0 }
   }
 }

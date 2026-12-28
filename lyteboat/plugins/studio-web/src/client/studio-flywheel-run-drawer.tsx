@@ -11,15 +11,17 @@ import { useCallback, useState } from 'react'
 import type { FlywheelRateTier } from '@lyteboat/contracts/flywheel'
 import type { StudioErrorCode } from '@lyteboat/contracts/studio'
 import type { StudioFlywheelJobList, StudioFlywheelStatus } from '@lyteboat/contracts/studio-flywheel'
-import { studioApi, studioErrorCode, studioErrorMessage } from './studio-api-client.ts'
+import { studioApi, studioErrorCode, studioErrorMessage, studioErrorReason } from './studio-api-client.ts'
 import { useStudioPolling, useStudioReading } from './studio-call-state.ts'
 import { useStudioAlert, useStudioConfirm } from './studio-confirm-dialog.tsx'
 import {
-  STUDIO_FLYWHEEL_JOB_KIND_LABELS, STUDIO_FLYWHEEL_JOB_STATUS_LABELS, studioFlywheelDurationText, studioFlywheelShortId, studioFlywheelTokenText,
+  STUDIO_FLYWHEEL_JOBS_SHOWN_MAX, STUDIO_FLYWHEEL_JOB_KIND_LABELS, STUDIO_FLYWHEEL_JOB_STATUS_LABELS, studioFlywheelCutListText, studioFlywheelDurationText, studioFlywheelShortId,
+  studioFlywheelTokenText,
 } from './studio-flywheel-labels.ts'
+import { STUDIO_FLYWHEEL_UNSERVED_TEXT } from './studio-flywheel-refusal-copy.ts'
 import {
-  STUDIO_FLYWHEEL_JOB_FILTERS, STUDIO_FLYWHEEL_RATE_OPTIONS, STUDIO_FLYWHEEL_UNSERVED_TEXT, isStudioFlywheelRunWatched, studioFlywheelJobStatusOf, studioFlywheelReassessErrorText,
-  studioFlywheelRunProgress, studioFlywheelRunState, studioFlywheelWriteErrorText,
+  STUDIO_FLYWHEEL_JOB_FILTERS, STUDIO_FLYWHEEL_RATE_OPTIONS, isStudioFlywheelRunWatched, studioFlywheelJobStatusOf, studioFlywheelReassessErrorText, studioFlywheelRunProgress,
+  studioFlywheelRunState, studioFlywheelWriteErrorText,
 } from './studio-flywheel-run-progress.ts'
 import type { StudioFlywheelDrawerContext } from './studio-flywheel-workspace.ts'
 import { StudioInsightLoadError, StudioInsightMetric, StudioInsightSectionHead } from './studio-insight-primitives.tsx'
@@ -28,7 +30,7 @@ import { StudioSideDrawer } from './studio-side-drawer.tsx'
 const RUN_POLL_MS = 2500
 
 type StudioFlywheelJobFilter = typeof STUDIO_FLYWHEEL_JOB_FILTERS[number]['id']
-type StudioFlywheelWriteErrorText = (code: StudioErrorCode | 'unreachable' | undefined, message: string) => string
+type StudioFlywheelWriteErrorText = (code: StudioErrorCode | 'unreachable' | undefined, message: string, reason?: string) => string
 
 function StudioFlywheelJobsTable({ jobs }: { jobs: StudioFlywheelJobList['jobs'] }) {
   return (
@@ -129,6 +131,8 @@ export function StudioFlywheelRunDrawer({ context, agentName, day, onClose }: { 
   const reloadRun = useCallback(async () => { await Promise.all([reloadStatus(), reloadJobs()]) }, [reloadStatus, reloadJobs])
   const status = statusReading.answer
   const jobs = jobsReading.answer?.jobs ?? null
+  // More jobs matched than one answer lists: the rows on screen are not all of them, so their number is no total.
+  const jobsCut = jobsReading.answer?.truncated === true
 
   useStudioPolling(isStudioFlywheelRunWatched(status), reloadRun, RUN_POLL_MS)
 
@@ -140,8 +144,8 @@ export function StudioFlywheelRunDrawer({ context, agentName, day, onClose }: { 
       void reloadRun()
       reloadWorkspace()
     } catch (error: unknown) {
-      await alert({ title: failTitle, message: textOf(studioErrorCode(error), studioErrorMessage(error)), tone: 'danger' })
-      // Refused because no scoring process serves the agent: the drawer may still show the state it was opened in.
+      await alert({ title: failTitle, message: textOf(studioErrorCode(error), studioErrorMessage(error), studioErrorReason(error)), tone: 'danger' })
+      // Refused because nothing would do the work: the drawer may still show the state it was opened in.
       if (studioErrorCode(error) === 'precondition_failed') void reloadRun()
     } finally {
       setBusy(false)
@@ -188,13 +192,14 @@ export function StudioFlywheelRunDrawer({ context, agentName, day, onClose }: { 
             {STUDIO_FLYWHEEL_JOB_FILTERS.map(option => (
               <button aria-pressed={option.id === jobFilter} className="segmented-option" key={option.id} onClick={() => setJobFilter(option.id)} type="button">
                 {option.label}
-                {option.id === 'all' && jobFilter === 'all' && jobs !== null && <span className="flywheel-segmented-count">{jobs.length}</span>}
+                {option.id === 'all' && jobFilter === 'all' && jobs !== null && !jobsCut && <span className="flywheel-segmented-count">{jobs.length}</span>}
               </button>
             ))}
           </div>
         </StudioInsightSectionHead>
         {loadError !== null && <StudioInsightLoadError error={loadError} onRetry={() => void reloadRun()} />}
         {jobs !== null && jobs.length === 0 && <div className="flywheel-empty">当前筛选下没有任务</div>}
+        {jobsCut && <p className="flywheel-note" role="note">{studioFlywheelCutListText(STUDIO_FLYWHEEL_JOBS_SHOWN_MAX)}</p>}
         {jobs !== null && jobs.length > 0 && <StudioFlywheelJobsTable jobs={jobs} />}
       </section>
     </StudioSideDrawer>

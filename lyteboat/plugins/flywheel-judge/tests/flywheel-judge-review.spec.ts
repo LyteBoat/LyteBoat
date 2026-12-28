@@ -282,6 +282,39 @@ describe('ctx.flywheelJudge.reviewTurn: its calls\' failures', () => {
     expect(JSON.parse(promptTextOf(repair))).toMatchObject({ invalid_output: complianceOutput(4.5) })
   })
 
+  test('a compliance score under the good line that quotes nothing is sent back for repair, and the repaired output is the judgment', async () => {
+    const adapter = new MockAdapter(reviewScript({ compliance: [complianceOutput(1), complianceOutput(1, ['已为你预订'])] }))
+    const ctx = await judgeHost(adapter)
+
+    const judging = judgingOf(await review(ctx, { material: turnMaterial(), evaluation: storedEvaluation(), skillText: SKILL_TEXT }))
+
+    expect(judging.review.dimensions[3]).toMatchObject({ score: 1, evidence: ['已为你预订'] })
+    expect(JSON.parse(promptTextOf(requestWith(adapter, FLYWHEEL_REVIEW_COMPLIANCE_REPAIR_SYSTEM)))).toMatchObject({
+      invalid_output: complianceOutput(1),
+      validation_errors: ['skill_compliance.quotes: a score under 4 needs at least one quote copied from the turn'],
+    })
+  })
+
+  test('a compliance score under the good line that still quotes nothing after the repair is not scored, and a good turn ends uncertain', async () => {
+    const adapter = new MockAdapter(reviewScript({ compliance: [complianceOutput(1), complianceOutput(1)] }))
+    const ctx = await judgeHost(adapter)
+
+    const judging = judgingOf(await review(ctx, { material: turnMaterial(), evaluation: storedEvaluation(), skillText: SKILL_TEXT }))
+
+    expect(judging.review.verdict).toBe('uncertain')
+    expect(judging.review.dimensions[3]).toEqual({ dimension: 'skill_compliance', score: null, rationale: '对照技能规则的判断没有完成，这一维不计分。', evidence: [] })
+  })
+
+  test('a compliance score at the good line needs no quote', async () => {
+    const adapter = new MockAdapter(reviewScript({ compliance: [complianceOutput(4)] }))
+    const ctx = await judgeHost(adapter)
+
+    const judging = judgingOf(await review(ctx, { material: turnMaterial(), evaluation: storedEvaluation(), skillText: SKILL_TEXT }))
+
+    expect(judging.review.dimensions[3]).toMatchObject({ score: 4, evidence: [] })
+    expect(judging.modelCalls).toBe(1)
+  })
+
   test('a rate limit on one of the review\'s calls fails the review as retryable, with the cost of every call', async () => {
     const nextTurn = nextTurnOutput('neutral')
     const adapter = new MockAdapter(reviewScript({ compliance: [rateLimited], nextTurn: [nextTurn] }))

@@ -2,11 +2,14 @@
  * The deep review's endpoints, for an editor or an admin; a viewer sees no
  * review. `flywheel/reviews` lists an agent's reviews, `flywheel/reviews/:id`
  * answers one with its category counts and skills, `flywheel/reviews/:id/turns`
- * its turns, and `flywheel/agents/:id/sessions/:sid/reviews` each turn of one
- * session with its latest review turn. `POST flywheel/reviews` starts a
+ * its turns (narrowed by verdict, or to the turns without one, by category,
+ * by skill, and by what a person decided, or to the good turns nobody had to
+ * decide about), and `flywheel/agents/:id/sessions/:sid/reviews` each turn of
+ * one session with its latest review turn. `POST flywheel/reviews` starts a
  * review of hand-picked turns, or of the lowest-scored turns a filter
  * matches, without the turns a person already confirmed or rejected; it is
- * refused while no scoring process would judge it, and when no turn is left.
+ * refused for more turns than the deployment lets one review hold, while no
+ * scoring process would judge it, and when no turn is left.
  * `POST flywheel/reviews/:id/cancel` stops a running review, and `DELETE
  * flywheel/reviews/:id` removes one that ended. Every change is written to
  * the audit log.
@@ -28,7 +31,13 @@ import { assertStudioFlywheelAgentScorable, studioFlywheelAgentIdOf, studioFlywh
 import { studioFlywheelFilteredTurnSeeds, studioFlywheelPickedTurnSeeds, undecidedStudioFlywheelTurnSeeds } from './studio-flywheel-review-targets.ts'
 import type { StudioFlywheelServices } from './studio-flywheel-services.ts'
 
-type StudioFlywheelReviewServices = Pick<StudioFlywheelServices, 'store' | 'agents' | 'reviews' | 'issues' | 'audit' | 'workerStaleMs'>
+type StudioFlywheelReviewServices = Pick<StudioFlywheelServices, 'store' | 'agents' | 'reviews' | 'issues' | 'audit' | 'issueWrites' | 'workerStaleMs' | 'reviewMaxTurns'>
+
+/** What `verdict` names beside a verdict: the turns that have none, whether waiting, skipped, or failed. */
+const UNJUDGED_TURNS = 'unjudged'
+
+/** What `confirm` names beside a person's decision: the turns judged `good` that nobody decided about. */
+const NO_DECISION_NEEDED = 'not_needed'
 
 /** A query parameter that names one of a closed set; undefined when absent. */
 function choiceOf<const Choices extends readonly [string, ...string[]]>(query: URLSearchParams, name: string, choices: Choices): Choices[number] | undefined {
@@ -52,15 +61,22 @@ async function flywheelReviewDetail({ agents, reviews }: StudioFlywheelReviewSer
   return reading
 }
 
-/** The turns a request asks to review, with what the review records of how they were chosen. */
+/**
+ * The turns a request asks to review, with what the review records of how they were chosen.
+ * @throws `invalid_request` when it asks for more turns than one review holds here.
+ */
 async function requestedReviewTurns(services: StudioFlywheelReviewServices, request: StudioFlywheelReviewCreateRequest): Promise<{ kind: FlywheelReviewKind; seeds: FlywheelReviewTurnSeed[]; scope: Pick<FlywheelReviewScope, 'turnLimit' | 'day' | 'filter'> }> {
   const { agentId } = request
+  const { reviewMaxTurns } = services
   if (request.filter === undefined) {
-    const seeds = await studioFlywheelPickedTurnSeeds(services, agentId, request.turns ?? [])
+    const picked = request.turns ?? []
+    if (picked.length > reviewMaxTurns) throw new StudioApiError('invalid_request', `turns: one deep review holds at most ${String(reviewMaxTurns)} turns here, and ${String(picked.length)} were picked`)
+    const seeds = await studioFlywheelPickedTurnSeeds(services, agentId, picked)
     return { kind: 'selected', seeds, scope: { turnLimit: seeds.length } }
   }
   const { day, limit, ...filter } = request.filter
   studioFlywheelDay(day, 'filter.day')
+  if (limit > reviewMaxTurns) throw new StudioApiError('invalid_request', `filter.limit: one deep review holds at most ${String(reviewMaxTurns)} turns here`)
   return { kind: 'filtered', seeds: await studioFlywheelFilteredTurnSeeds(services, agentId, day, filter, limit), scope: { turnLimit: limit, day, filter } }
 }
 
@@ -102,22 +118,24 @@ async function cancelFlywheelReview({ agents, reviews, audit }: StudioFlywheelRe
   return { cancelled: true }
 }
 
-async function removeFlywheelReview({ agents, reviews, audit }: StudioFlywheelReviewServices, call: StudioApiCall): Promise<{ removed: true }> {
+async function removeFlywheelReview({ agents, reviews, audit, issueWrites }: StudioFlywheelReviewServices, call: StudioApiCall): Promise<{ removed: true }> {
   const actor = studioCallerOf(call).userId
   const reviewId = call.params['id'] ?? ''
   const { agentId } = await studioFlywheelAgentOf(agents, studioFlywheelAgentIdOf(call.query))
   const outcome = await reviews.remove(agentId, reviewId)
   if (outcome === 'not_found') throw new StudioApiError('not_found', `agent ${agentId} has no deep review ${reviewId}`)
   if (outcome === 'running') throw new StudioApiError('conflict', `deep review ${reviewId} is still running; cancel it before deleting it`)
+  // Its undecided and rejected turns went with it.
+  issueWrites.record()
   await audit.record({ actor, action: 'flywheel.review.delete', agentId, reviewId })
   return { removed: true }
 }
 
 async function flywheelReviewTurns({ agents, reviews }: StudioFlywheelReviewServices, call: StudioApiCall): Promise<StudioFlywheelReviewTurnsAnswer> {
   const { query } = call
-  const verdict = choiceOf(query, 'verdict', FLYWHEEL_VERDICTS)
+  const verdict = choiceOf(query, 'verdict', [...FLYWHEEL_VERDICTS, UNJUDGED_TURNS])
   const category = choiceOf(query, 'category', FLYWHEEL_FAILURE_CATEGORIES)
-  const confirmState = choiceOf(query, 'confirm', FLYWHEEL_CONFIRM_STATES)
+  const confirmState = choiceOf(query, 'confirm', [...FLYWHEEL_CONFIRM_STATES, NO_DECISION_NEEDED])
   const skill = query.get('skill') ?? ''
   const { agentId } = await studioFlywheelAgentOf(agents, studioFlywheelAgentIdOf(query))
   const reviewId = call.params['id'] ?? ''
@@ -126,7 +144,7 @@ async function flywheelReviewTurns({ agents, reviews }: StudioFlywheelReviewServ
   const turns = await reviews.turns({
     agentId,
     reviewId,
-    ...verdict === undefined ? {} : { verdicts: [verdict] },
+    ...verdict === undefined ? {} : verdict === UNJUDGED_TURNS ? { unjudged: true } : { verdicts: [verdict] },
     ...category === undefined ? {} : { category },
     ...skill === '' ? {} : { skill },
     ...confirmState === undefined ? {} : { confirmState },
@@ -143,7 +161,7 @@ async function flywheelSessionReviewTurns({ agents, reviews, issues }: StudioFly
 
 /**
  * The routes.
- * @param services - the flywheel's store services, the audit log, and how old a scoring process's heartbeat may be.
+ * @param services - the flywheel's store services, the audit log, the count of issue changes, how old a scoring process's heartbeat may be, and the most turns of a review.
  */
 export function studioFlywheelReviewRoutes(services: StudioFlywheelReviewServices): StudioApiRoute[] {
   return [

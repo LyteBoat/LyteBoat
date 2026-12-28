@@ -143,6 +143,31 @@ describe('flywheelStoreCases.recordDraft', () => {
     expect(await draftJobsOf(ctx)).toMatchObject({ done: 1, running: 0 })
   })
 
+  test('keeps the stamp of what made the draft with the ready draft', async () => {
+    const { ctx, first } = await hostWithConfirmedIssues()
+    await ctx.flywheelStoreCases.requestDrafts('helper', [first.id], 'b1', LATER)
+    const stamp = { model: 'mock/judge', rubricVersion: '1', promptVersion: '7' }
+
+    await ctx.flywheelStoreCases.recordDraft(await claimDraftJob(ctx), { ...DRAFTING, stamp }, LATER + MINUTE_MS)
+
+    expect(await draftOf(ctx, first)).toEqual({ status: 'ready', draft: DRAFTING.draft, stamp })
+  })
+
+  test.each(['rejected', 'pending'] as const)('marks the queued draft failed, not ready, on an issue a person decided as %s while the job ran, and still ends the job', async (state) => {
+    const { ctx, first } = await hostWithConfirmedIssues()
+    await ctx.flywheelStoreCases.requestDrafts('helper', [first.id], 'b1', LATER)
+    const claim = await claimDraftJob(ctx)
+    await ctx.flywheelStoreIssues.confirm({ agentId: 'helper', issueId: first.id, state, actor: 'bob' }, LATER + 1)
+
+    const written = await ctx.flywheelStoreCases.recordDraft(claim, DRAFTING, LATER + MINUTE_MS)
+
+    expect(written).toBe(true)
+    expect(await draftOf(ctx, first)).toEqual({ status: 'failed', errorCode: 'status_not_allowed' })
+    expect(await draftJobsOf(ctx)).toMatchObject({ done: 1, running: 0 })
+    const { jobs } = await ctx.flywheelStoreJobs.list({ kinds: ['draft'], limit: 10 })
+    expect(jobs).toMatchObject([{ status: 'done', usedTokens: 900 }])
+  })
+
   test('refuses the lease of a job that is not a draft job', async () => {
     const ctx = await mountFlywheelStore(flywheelDatabaseFile())
     await syncHelper(ctx)

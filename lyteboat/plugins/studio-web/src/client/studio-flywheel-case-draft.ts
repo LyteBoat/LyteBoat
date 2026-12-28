@@ -4,14 +4,16 @@
  * question with the target turn last, and one row per check on the target
  * turn), the rows turned back into the expectation a case file holds, when
  * the edit can be saved, and the case the save sends. The checks are those an
- * eval turn can make, named as the eval pages name them.
+ * eval turn can make, named as the eval pages name them. It also says what
+ * the drawer's two buttons allow while the model's drafts are awaited, and
+ * what a reading of those drafts settles.
  * @module @lyteboat/studio-web/client/studio-flywheel-case-draft
  */
 
 import type { JsonValue, LyteboatTurnOutcomeKind } from '@lyteboat/contracts'
 import type { FlywheelCaseDraft } from '@lyteboat/contracts/flywheel'
 import type { StudioEvalExpect } from '@lyteboat/contracts/studio'
-import type { StudioFlywheelCaseWrite } from '@lyteboat/contracts/studio-flywheel'
+import type { StudioFlywheelCaseDraftAnswer, StudioFlywheelCaseWrite } from '@lyteboat/contracts/studio-flywheel'
 import { STUDIO_EVAL_OUTCOME_LABELS, studioEvalCheckLabel } from './studio-evals-check-copy.ts'
 
 /** The checks a row can make, in the order the 类型 select lists them; the request count is two rows, its least and its most. */
@@ -239,4 +241,48 @@ export function studioFlywheelCaseWriteOf({ issueId, contextKeys, context, turns
     turns: [...earlier, turns.at(-1) ?? ''].map(message => ({ message })),
     expect: studioFlywheelCaseExpectOf(checks),
   }
+}
+
+/**
+ * @param edits - the cases on screen, as edited.
+ * @param busy - a write is under way.
+ * @param awaitedDrafts - how many model drafts the drawer waits for.
+ * @returns what the drawer's buttons allow. Saving does not wait for a model's draft: the draft on screen is a case as it stands, and a draft may stay queued for as long as its job lives. Asking the model again waits for the drafts already asked for.
+ */
+export function studioFlywheelCaseDrawerActions(edits: readonly StudioFlywheelCaseEdit[], busy: boolean, awaitedDrafts: number): { save: boolean; generate: boolean } {
+  const idle = !busy && edits.length > 0
+  return { save: idle && edits.every(isStudioFlywheelCaseSavable), generate: idle && awaitedDrafts === 0 }
+}
+
+/** What a reading of the awaited model drafts settles. */
+interface StudioFlywheelCaseDraftsRead {
+  /** The model's drafts to put on screen. */
+  ready: { issueId: string; draft: FlywheelCaseDraft }[]
+  /** The issues whose draft the model did not write. */
+  failed: string[]
+  /** The issues whose draft is still on its way. */
+  awaited: string[]
+  /** The issues whose draft is queued with no scoring process to write it; the drawer stops waiting for them. */
+  stranded: string[]
+}
+
+/**
+ * @param awaited - the issues whose model draft the drawer waits for when the reading arrives; a save takes its issues out.
+ * @param answers - what the Studio answered for each issue the reading asked about.
+ * @param served - whether a scoring process serves the agent.
+ * @returns what the reading settles. An answer for an issue the drawer no longer waits for is dropped, so a model's draft that arrives after a save replaces nothing.
+ */
+export function studioFlywheelCaseDraftsRead(
+  awaited: ReadonlySet<string>,
+  answers: readonly { issueId: string; answer: Pick<StudioFlywheelCaseDraftAnswer, 'draft' | 'model'> }[],
+  served: boolean,
+): StudioFlywheelCaseDraftsRead {
+  const read: StudioFlywheelCaseDraftsRead = { ready: [], failed: [], awaited: [], stranded: [] }
+  for (const { issueId, answer } of answers) {
+    if (!awaited.has(issueId)) continue
+    if (answer.model === 'ready') read.ready.push({ issueId, draft: answer.draft })
+    else if (answer.model === 'queued') (served ? read.awaited : read.stranded).push(issueId)
+    else read.failed.push(issueId)
+  }
+  return read
 }

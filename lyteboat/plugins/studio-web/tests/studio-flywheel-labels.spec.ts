@@ -3,11 +3,12 @@ import {
   FLYWHEEL_CONFIRM_STATES, FLYWHEEL_FAILURE_CATEGORIES, FLYWHEEL_ISSUE_ACTION_STATUSES, FLYWHEEL_ISSUE_STATUSES, FLYWHEEL_JOB_KINDS, FLYWHEEL_JOB_STATUSES,
   FLYWHEEL_NEXT_TURN_SIGNALS, FLYWHEEL_REVIEW_STATUSES, FLYWHEEL_TURN_QUALITIES, FLYWHEEL_VERDICTS, type FlywheelIssueAction,
 } from '@lyteboat/contracts/flywheel'
+import { STUDIO_FLYWHEEL_CASES_LIMIT, STUDIO_FLYWHEEL_ISSUES_LIMIT, STUDIO_FLYWHEEL_JOBS_LIMIT } from '@lyteboat/contracts/studio-flywheel'
 import {
-  STUDIO_FLYWHEEL_CATEGORY_LABELS, STUDIO_FLYWHEEL_CONFIRM_STATE_LABELS, STUDIO_FLYWHEEL_ISSUE_STATUSES, STUDIO_FLYWHEEL_JOB_KIND_LABELS, STUDIO_FLYWHEEL_JOB_STATUS_LABELS,
-  STUDIO_FLYWHEEL_NEXT_TURN_LABELS, STUDIO_FLYWHEEL_QUALITY_LABELS, STUDIO_FLYWHEEL_REVIEW_STATUS_LABELS, STUDIO_FLYWHEEL_REVIEW_VERDICTS, STUDIO_FLYWHEEL_REVIEW_VERDICT_LABELS,
-  isStudioFlywheelIssueActionAllowed, studioFlywheelCategoryLabel, studioFlywheelDurationText, studioFlywheelIssueStatusLabel, studioFlywheelIssueStep, studioFlywheelShortId,
-  studioFlywheelTimeText, studioFlywheelTokenText,
+  STUDIO_FLYWHEEL_CASES_WRITTEN_MAX, STUDIO_FLYWHEEL_CATEGORY_LABELS, STUDIO_FLYWHEEL_CONFIRM_STATE_LABELS, STUDIO_FLYWHEEL_ISSUES_SHOWN_MAX, STUDIO_FLYWHEEL_ISSUE_STATUSES,
+  STUDIO_FLYWHEEL_JOBS_SHOWN_MAX, STUDIO_FLYWHEEL_JOB_KIND_LABELS, STUDIO_FLYWHEEL_JOB_STATUS_LABELS, STUDIO_FLYWHEEL_NEXT_TURN_LABELS, STUDIO_FLYWHEEL_QUALITY_LABELS,
+  STUDIO_FLYWHEEL_REVIEW_STATUS_LABELS, STUDIO_FLYWHEEL_REVIEW_VERDICTS, STUDIO_FLYWHEEL_REVIEW_VERDICT_LABELS, isStudioFlywheelIssueActionAllowed, studioFlywheelCategoryLabel,
+  studioFlywheelCutListText, studioFlywheelDurationText, studioFlywheelIssueStatusLabel, studioFlywheelIssueStep, studioFlywheelShortId, studioFlywheelTimeText, studioFlywheelTokenText,
 } from '../src/client/studio-flywheel-labels.ts'
 
 const sorted = (values: readonly string[]): string[] => [...values].sort()
@@ -52,6 +53,23 @@ test('an id is written by its first eight characters, and a missing one as a das
   expect(studioFlywheelShortId('0f3c9a1b7d2e4455')).toBe('#0f3c9a1b')
   expect(studioFlywheelShortId('')).toBe('—')
   expect(studioFlywheelShortId(null)).toBe('—')
+})
+
+test('a session id is written by the eight characters after the prefix every session id starts with', () => {
+  expect(studioFlywheelShortId('session-4c1d9e77-0a52-4b1e-9d3f-2f6a8c0e1b34')).toBe('#4c1d9e77')
+  expect(studioFlywheelShortId('session-ab')).toBe('#ab')
+  expect(studioFlywheelShortId('session-4c1d9e77-0a52')).not.toBe(studioFlywheelShortId('session-9b20c3f1-77aa'))
+})
+
+test('the page\'s limits are the Studio\'s: the jobs and issues one answer lists, and the cases one save writes', () => {
+  expect(STUDIO_FLYWHEEL_JOBS_SHOWN_MAX).toBe(STUDIO_FLYWHEEL_JOBS_LIMIT)
+  expect(STUDIO_FLYWHEEL_ISSUES_SHOWN_MAX).toBe(STUDIO_FLYWHEEL_ISSUES_LIMIT)
+  expect(STUDIO_FLYWHEEL_CASES_WRITTEN_MAX).toBe(STUDIO_FLYWHEEL_CASES_LIMIT)
+})
+
+test('a cut list says how many of its newest rows it shows, and how many matched when that is known', () => {
+  expect(studioFlywheelCutListText(200)).toBe('仅显示最近 200 条')
+  expect(studioFlywheelCutListText(300, 412)).toBe('共 412 条，仅显示最近 300 条')
 })
 
 test('a moment is written as month, day, hour and minute of the browser\'s zone', () => {
