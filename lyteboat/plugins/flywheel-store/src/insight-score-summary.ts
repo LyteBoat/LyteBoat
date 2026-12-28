@@ -53,6 +53,9 @@ export function flywheelMeanOf(scoreSum: number, scoredCount: number): number | 
 
 const countedScore = sql<number | null>`case when verification <> 'verification_failed' then score end`
 
+/** A row's score over `flywheel_turn_evaluations` when it counts, null when it has none or its verification call failed: what a listing orders by. */
+export const flywheelCountedScore = countedScore
+
 /** The aggregates of a group's scores over `flywheel_turn_evaluations`; a sum is null or a decimal text on some dialects, so read each through `Number`. */
 export const flywheelScoreAggregates = {
   scoredCount: sql<number>`count(${countedScore})`,

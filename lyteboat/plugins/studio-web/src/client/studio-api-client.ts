@@ -1,8 +1,9 @@
 /**
  * The pages' client of `/api/studio`: one method per endpoint the pages
  * call, typed by `@lyteboat/contracts/studio` and, for the flywheel's
- * endpoints, `@lyteboat/contracts/studio-flywheel` (types only, so no schema
- * code reaches the browser). The bearer token is the one the auth context holds; a
+ * endpoints, `@lyteboat/contracts/flywheel` and
+ * `@lyteboat/contracts/studio-flywheel` (types only, so no schema code
+ * reaches the browser). The bearer token is the one the auth context holds; a
  * 401 on anything but a login tells the auth context the sign-in is gone.
  * @module @lyteboat/studio-web/client/studio-api-client
  */
@@ -50,32 +51,63 @@ import type {
   StudioTraceLinkAnswer,
   StudioUsersAnswer,
 } from '@lyteboat/contracts/studio'
+import type { FlywheelConfirmState, FlywheelFailureCategory, FlywheelIssueStatus, FlywheelJobStatus, FlywheelTurnFilter, FlywheelVerdict } from '@lyteboat/contracts/flywheel'
 import type {
+  StudioFlywheelAgent,
+  StudioFlywheelAgentRequest,
   StudioFlywheelAgentsAnswer,
   StudioFlywheelAlignment,
   StudioFlywheelAvailability,
   StudioFlywheelCalendar,
+  StudioFlywheelCaseDraftAnswer,
+  StudioFlywheelCaseDraftsAnswer,
+  StudioFlywheelCaseDraftsRequest,
+  StudioFlywheelCaseWriteAnswer,
+  StudioFlywheelCaseWriteRequest,
   StudioFlywheelDemandMergeAnswer,
   StudioFlywheelDemandMergeRequest,
   StudioFlywheelDemands,
   StudioFlywheelFleetSummary,
   StudioFlywheelGate,
+  StudioFlywheelIssue,
+  StudioFlywheelIssueActionAnswer,
+  StudioFlywheelIssueConfirmRequest,
+  StudioFlywheelIssueFixRequest,
+  StudioFlywheelIssueList,
+  StudioFlywheelIssueVerifyRequest,
+  StudioFlywheelJobList,
+  StudioFlywheelMonitoringRequest,
   StudioFlywheelPaths,
+  StudioFlywheelRateRequest,
+  StudioFlywheelReassessAnswer,
+  StudioFlywheelReassessRequest,
   StudioFlywheelReportAnswer,
   StudioFlywheelReportGenerateAnswer,
   StudioFlywheelReportGenerateRequest,
+  StudioFlywheelReviewCreateAnswer,
+  StudioFlywheelReviewCreateRequest,
+  StudioFlywheelReviewDetail,
+  StudioFlywheelReviewList,
+  StudioFlywheelReviewTurnsAnswer,
+  StudioFlywheelScoringSetRequest,
   StudioFlywheelSessionScores,
   StudioFlywheelStatus,
   StudioFlywheelTrends,
+  StudioFlywheelTurnDetail,
+  StudioFlywheelTurnList,
 } from '@lyteboat/contracts/studio-flywheel'
 import type { StudioDayRange } from './studio-days.ts'
+import { studioFlywheelTurnFilterQuery, type StudioFlywheelTurnTarget } from './studio-flywheel-workspace.ts'
 
-/** A call the Studio refused, or one that did not reach it. */
+/** A call the Studio refused, or one that did not reach it; `reason` is the finer cause some refusals name beside their code. */
 class StudioApiCallError extends Error {
-  constructor(readonly status: number, readonly code: StudioErrorCode | 'unreachable', message: string) {
+  constructor(readonly status: number, readonly code: StudioErrorCode | 'unreachable', message: string, readonly reason?: string) {
     super(message)
   }
 }
+
+/** A refusal's body; the flywheel's `precondition_failed` refusals add which precondition failed. */
+type StudioRefusalBody = { error: StudioErrorAnswer['error'] & { reason?: unknown } }
 
 const studioApiSession: { token: string | undefined; unauthorized: () => void } = { token: undefined, unauthorized: () => {} }
 
@@ -91,8 +123,8 @@ export function configureStudioApi(token: string | undefined, unauthorized: () =
 
 async function studioErrorOf(response: Response): Promise<StudioApiCallError> {
   try {
-    const { error } = await response.json() as StudioErrorAnswer
-    return new StudioApiCallError(response.status, error.code, error.message)
+    const { error } = await response.json() as StudioRefusalBody
+    return new StudioApiCallError(response.status, error.code, error.message, typeof error.reason === 'string' ? error.reason : undefined)
   } catch {
     return new StudioApiCallError(response.status, 'internal', `HTTP ${String(response.status)}`)
   }
@@ -218,6 +250,26 @@ function studioFlywheelDaysQuery(agentId: string, { fromDay, toDay }: StudioDayR
   return studioQueryString({ agent: agentId, from: fromDay, to: toDay })
 }
 
+function studioFlywheelReviewPath(reviewId: string): string {
+  return `flywheel/reviews/${encodeURIComponent(reviewId)}`
+}
+
+function studioFlywheelIssuePath(issueId: string): string {
+  return `flywheel/issues/${encodeURIComponent(issueId)}`
+}
+
+/**
+ * The conditions a review's turns are listed by; each narrows. `unjudged` is
+ * the turns without a verdict (waiting, skipped, errored), `not_needed` the
+ * turns judged good that no person decided about.
+ */
+type StudioFlywheelReviewTurnsQuery = {
+  verdict?: FlywheelVerdict | 'unjudged'
+  category?: FlywheelFailureCategory
+  skill?: string
+  confirm?: FlywheelConfirmState | 'not_needed'
+}
+
 /** Which recent ontology runs to list: one action's executions, or the runs that did not get through one line. */
 export type StudioOntologyRecentScope = { action: string } | { source: string; kind: string; target: string }
 
@@ -295,6 +347,53 @@ export const studioApi = {
   flywheelFleetSummary: (range: StudioDayRange) => studioCall<StudioFlywheelFleetSummary>('GET', `flywheel/fleet-summary?${studioDaysQuery(range)}`),
   flywheelSessionScores: (agentId: string, sessionId: string, offset = 0) =>
     studioCall<StudioFlywheelSessionScores>('GET', `flywheel/${studioSessionPath(agentId, sessionId)}/evaluations?${studioQueryString({ offset })}`),
+  /** One page of the judged turns of the days that match the filter, the newest question first; `forbidden` for a viewer who filters by `review`. */
+  flywheelTurns: (agentId: string, { fromDay, toDay }: StudioDayRange, filter: FlywheelTurnFilter, offset = 0) =>
+    studioCall<StudioFlywheelTurnList>('GET', `flywheel/evaluations?${studioQueryString({ agent: agentId, from: fromDay, to: toDay, offset, ...studioFlywheelTurnFilterQuery(filter) })}`),
+  /** The turns a review of the day's filter would take, in its order, and nothing written: the lowest-scored up to `limit`, without those a person already decided about. Editors and admins. */
+  flywheelReviewPreview: (agentId: string, day: string, filter: FlywheelTurnFilter, limit: number) =>
+    studioCall<StudioFlywheelTurnList>('GET', `flywheel/evaluations?${studioQueryString({ agent: agentId, from: day, to: day, reviewLimit: limit, ...studioFlywheelTurnFilterQuery(filter) })}`),
+  /** One turn for the turn drawer; a viewer's answer carries no issue. */
+  flywheelTurn: (agentId: string, { sessionId, turn, issueId }: StudioFlywheelTurnTarget) =>
+    studioCall<StudioFlywheelTurnDetail>('GET', `flywheel/turn?${studioQueryString({ agent: agentId, session: sessionId, turn, issue: issueId })}`),
+  /** The agent's jobs queued on the day, the newest first. */
+  flywheelJobs: (agentId: string, day: string, status?: FlywheelJobStatus) =>
+    studioCall<StudioFlywheelJobList>('GET', `flywheel/jobs?${studioQueryString({ agent: agentId, day, status })}`),
+  /** Editors and admins, as every call below; turning scoring on scores turns from now on. */
+  setFlywheelScoring: (request: StudioFlywheelScoringSetRequest) => studioCall<StudioFlywheelAgent>('POST', 'flywheel/agents/evaluation', request),
+  /** Pausing holds automatic scoring and the daily report; a deep review and a case draft run either way. */
+  setFlywheelMonitoring: (request: StudioFlywheelMonitoringRequest) => studioCall<StudioFlywheelAgent>('POST', 'flywheel/monitoring', request),
+  setFlywheelRate: (request: StudioFlywheelRateRequest) => studioCall<StudioFlywheelAgent>('POST', 'flywheel/budget/rate', request),
+  /** `invalid_request` for a day that has not begun, `precondition_failed` when no scoring process serves the agent. */
+  reassessFlywheelDay: (request: StudioFlywheelReassessRequest) => studioCall<StudioFlywheelReassessAnswer>('POST', 'flywheel/days/reassess', request),
+  /** Newest first. */
+  flywheelReviews: (agentId: string) => studioCall<StudioFlywheelReviewList>('GET', `flywheel/reviews?${studioQueryString({ agent: agentId })}`),
+  flywheelReview: (agentId: string, reviewId: string) => studioCall<StudioFlywheelReviewDetail>('GET', `${studioFlywheelReviewPath(reviewId)}?${studioQueryString({ agent: agentId })}`),
+  /** `conflict` when no turn is left to review, `precondition_failed` when no scoring process serves the agent. */
+  createFlywheelReview: (request: StudioFlywheelReviewCreateRequest) => studioCall<StudioFlywheelReviewCreateAnswer>('POST', 'flywheel/reviews', request),
+  /** `conflict` when the review is not running. */
+  cancelFlywheelReview: (agentId: string, reviewId: string) =>
+    studioCall<{ cancelled: true }>('POST', `${studioFlywheelReviewPath(reviewId)}/cancel`, { agentId } satisfies StudioFlywheelAgentRequest),
+  /** `conflict` while the review is running. */
+  deleteFlywheelReview: (agentId: string, reviewId: string) => studioCall<{ removed: true }>('DELETE', `${studioFlywheelReviewPath(reviewId)}?${studioQueryString({ agent: agentId })}`),
+  flywheelReviewTurns: (agentId: string, reviewId: string, query: StudioFlywheelReviewTurnsQuery = {}) =>
+    studioCall<StudioFlywheelReviewTurnsAnswer>('GET', `${studioFlywheelReviewPath(reviewId)}/turns?${studioQueryString({ agent: agentId, ...query })}`),
+  /** Each reviewed turn of the session, as its latest review judged it. */
+  flywheelSessionReviews: (agentId: string, sessionId: string) => studioCall<StudioFlywheelReviewTurnsAnswer>('GET', `flywheel/${studioSessionPath(agentId, sessionId)}/reviews`),
+  /** The newest question first; `counts` is over every issue, whatever `status`. */
+  flywheelIssues: (agentId: string, status?: FlywheelIssueStatus) => studioCall<StudioFlywheelIssueList>('GET', `flywheel/issues?${studioQueryString({ agent: agentId, status })}`),
+  /** `conflict` for a review turn that was not judged, and for rejecting or taking back an issue that has its case, its fix, or recurred. */
+  confirmFlywheelIssue: (issueId: string, request: StudioFlywheelIssueConfirmRequest) => studioCall<StudioFlywheelIssue>('POST', `${studioFlywheelIssuePath(issueId)}/confirm`, request),
+  /** Refused whole with `conflict` when one issue's status does not allow it, as the call below. */
+  fixFlywheelIssues: (request: StudioFlywheelIssueFixRequest) => studioCall<StudioFlywheelIssueActionAnswer>('POST', 'flywheel/issues/fix', request),
+  /** A recheck answers the review it started and changes no issue; `conflict` when no turn was asked after the fix. */
+  verifyFlywheelIssues: (request: StudioFlywheelIssueVerifyRequest) => studioCall<StudioFlywheelIssueActionAnswer>('POST', 'flywheel/issues/verify', request),
+  /** The issue's eval case draft, redacted; `conflict` when its status allows no case, it has one, or the turn's log is gone. */
+  flywheelCaseDraft: (agentId: string, issueId: string) => studioCall<StudioFlywheelCaseDraftAnswer>('GET', `${studioFlywheelIssuePath(issueId)}/case-draft?${studioQueryString({ agent: agentId })}`),
+  /** `precondition_failed` when no scoring process serves the agent. */
+  requestFlywheelCaseDrafts: (request: StudioFlywheelCaseDraftsRequest) => studioCall<StudioFlywheelCaseDraftsAnswer>('POST', 'flywheel/issues/case-drafts', request),
+  /** One entry per case: its file, or why it was not written. */
+  writeFlywheelCases: (request: StudioFlywheelCaseWriteRequest) => studioCall<StudioFlywheelCaseWriteAnswer>('POST', 'flywheel/issues/cases', request),
   /** The whole ontology at once; `version` is empty when the Studio has none. */
   ontologyPage: () => studioCall<StudioOntologyPageAnswer>('GET', 'ontology/page'),
   /** `since` is epoch ms. */
@@ -309,6 +408,11 @@ export const studioApi = {
 /** Why a caught error's Studio call was refused; undefined for an error that did not come from a call. */
 export function studioErrorCode(error: unknown): StudioErrorCode | 'unreachable' | undefined {
   return error instanceof StudioApiCallError ? error.code : undefined
+}
+
+/** Which precondition a caught `precondition_failed` refusal names (`scoring_off`, `no_judge_model`, `not_served`); undefined when the refusal names none. */
+export function studioErrorReason(error: unknown): string | undefined {
+  return error instanceof StudioApiCallError ? error.reason : undefined
 }
 
 /** A caught error's message, for a page's error banner. */

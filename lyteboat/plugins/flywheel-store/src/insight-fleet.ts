@@ -1,15 +1,17 @@
 /**
- * Every agent's judged turns over a span of days, by primary capability, and
- * the users across the agents. The evaluations are read agent by agent, since
- * every index of their table starts with the agent: a span costs its own
- * rows, not the table's.
+ * Every agent's judged turns over a span of days, by primary capability, its
+ * issues with the span as their window, and the users across the agents. The
+ * evaluations are read agent by agent, since every index of their table
+ * starts with the agent: a span costs its own rows, not the table's.
  * @module @lyteboat/flywheel-store/insight-fleet
  */
 
 import type { Kysely } from 'kysely'
 import type { FlywheelDayRange, FlywheelInsightFleet, FlywheelInsightFleetAgent } from '@lyteboat/contracts/flywheel'
+import { flywheelDaysWindowOf } from './flywheel-day.ts'
 import type { FlywheelCapabilitiesTable, FlywheelTables } from './flywheel-tables.ts'
 import { FlywheelInsightCapabilityIndex } from './insight-capability-index.ts'
+import { emptyFlywheelIssueFlow, readFlywheelIssueFlows } from './insight-issue-flow.ts'
 import { flywheelScoreAggregates } from './insight-score-summary.ts'
 import { compareFlywheelText } from './insight-text-order.ts'
 
@@ -31,12 +33,16 @@ async function readFlywheelFleetCapabilities(db: Kysely<FlywheelTables>, agentId
 /**
  * @param db - the handle.
  * @param days - the span, both days included.
- * @returns every agent the store knows that has a judged turn in the span, by id, each with its skills the most turns first, and the users across them.
+ * @returns every agent the store knows that has a judged turn in the span or an issue, by id, each with its skills the most turns first and its issues, and the users across them.
  */
 export async function readFlywheelInsightFleet(db: Kysely<FlywheelTables>, days: FlywheelDayRange): Promise<FlywheelInsightFleet> {
-  const agentIds = (await db.selectFrom('flywheel_agents').select('agent_id').execute()).map(agent => agent.agent_id)
+  const known = await db.selectFrom('flywheel_agents').select(['agent_id', 'time_zone']).orderBy('agent_id').execute()
+  const agentIds = known.map(agent => agent.agent_id)
+  // Every agent's days are cut in one time zone, the database's.
+  const timeZone = known[0]?.time_zone
   // No dialect agrees on an empty `in ()`.
-  if (agentIds.length === 0) return { ...days, userCount: 0, agents: [] }
+  if (timeZone === undefined) return { ...days, userCount: 0, agents: [] }
+  const issueFlows = await readFlywheelIssueFlows(db, agentIds, flywheelDaysWindowOf(days.fromDay, days.toDay, timeZone))
   const inSpan = db.selectFrom('flywheel_turn_evaluations').where('agent_id', 'in', agentIds).where('day', '>=', days.fromDay).where('day', '<=', days.toDay)
   const groups = await inSpan
     .select(({ fn }) => [
@@ -53,9 +59,15 @@ export async function readFlywheelInsightFleet(db: Kysely<FlywheelTables>, days:
   const { users } = await inSpan.select(({ fn }) => fn.count<number>('user_id').distinct().as('users')).executeTakeFirstOrThrow()
   const capabilitiesByAgent = await readFlywheelFleetCapabilities(db, agentIds)
   const tallies = new Map<string, FlywheelFleetAgentTally>()
+  const tallyOf = (agentId: string): FlywheelFleetAgentTally => {
+    const tally = tallies.get(agentId) ?? { agent: { agentId, turnCount: 0, scoreSum: 0, scoredCount: 0, lowCount: 0, newDemandCount: 0, issues: issueFlows.get(agentId) ?? emptyFlywheelIssueFlow(), skills: [] }, skills: new Map<string, FlywheelFleetSkill>() }
+    tallies.set(agentId, tally)
+    return tally
+  }
+  // An agent's open issues are shown whatever the span, so an agent with an issue is listed without a judged turn in it.
+  for (const agentId of issueFlows.keys()) tallyOf(agentId)
   for (const group of groups) {
-    const tally = tallies.get(group.agent_id) ?? { agent: { agentId: group.agent_id, turnCount: 0, scoreSum: 0, scoredCount: 0, lowCount: 0, newDemandCount: 0, skills: [] }, skills: new Map<string, FlywheelFleetSkill>() }
-    tallies.set(group.agent_id, tally)
+    const tally = tallyOf(group.agent_id)
     const counts = { turnCount: Number(group.turns), scoredCount: Number(group.scored), lowCount: Number(group.low ?? 0) }
     tally.agent.turnCount += counts.turnCount
     tally.agent.scoredCount += counts.scoredCount

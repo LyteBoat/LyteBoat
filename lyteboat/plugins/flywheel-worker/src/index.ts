@@ -13,7 +13,8 @@
  * than `jobMaxAgeMs` are given up, yesterday's reports are asked for once
  * they are due, and the daily purge runs when it is due. The job slots run
  * beside the scans: they score turns and write the reports asked for, by the
- * scans or by anyone else. A scan or a job
+ * scans or by anyone else, and judge the deep reviews and draft the eval
+ * cases a person asked for. A scan or a job
  * that fails is logged and the work goes on. Disposing the plugin stops the
  * scans, aborts the running model calls, and writes no job's end, so the
  * leases of the jobs it held lapse; its one last write ends its heartbeat on
@@ -36,16 +37,21 @@ import type { FlywheelCapability, FlywheelJudgeModel, FlywheelTurnJudging, Flywh
 import type {} from '@lyteboat/flywheel-judge'
 import type {} from '@lyteboat/flywheel-store'
 import type {} from '@lyteboat/flywheel-store/agents'
+import type {} from '@lyteboat/flywheel-store/cases'
 import type {} from '@lyteboat/flywheel-store/insight'
+import type {} from '@lyteboat/flywheel-store/issues'
 import type {} from '@lyteboat/flywheel-store/reports'
+import type {} from '@lyteboat/flywheel-store/reviews'
 import type {} from '@lyteboat/session-index'
 import { abortableDelay } from './abortable-delay.ts'
+import { FlywheelDraftJob } from './draft-job.ts'
 import { flywheelEvaluationRecordOf } from './evaluation-record.ts'
 import { assertFlywheelWorkerConfigCoherent, flywheelWorkerConfigSchema, type FlywheelWorkerConfig } from './flywheel-worker-config.ts'
 import { FlywheelJobRunner } from './job-runner.ts'
 import { FlywheelReportJob } from './report-job.ts'
 import { FlywheelReportSchedule } from './report-schedule.ts'
 import { FlywheelRetentionPurge } from './retention-purge.ts'
+import { FlywheelReviewJob } from './review-job.ts'
 import { FlywheelServedAgents, type FlywheelServedAgent, type FlywheelWorkerServedAgent } from './served-agents.ts'
 import { FlywheelTurnDiscovery } from './turn-discovery.ts'
 
@@ -75,7 +81,7 @@ declare module '@deepseek-ai/cordis' {
 
 /** Host service: the scoring process's standing work, and the agents it serves. */
 export class FlywheelWorkerService extends Service {
-  static inject = ['agentCatalog', 'agentInspector', 'sessionIndex', 'turnMetricsReader', 'flywheelStore', 'flywheelStoreAgents', 'flywheelStoreJobs', 'flywheelStoreInsight', 'flywheelStoreReports', 'flywheelJudge']
+  static inject = ['agentCatalog', 'agentInspector', 'sessionIndex', 'turnMetricsReader', 'flywheelStore', 'flywheelStoreAgents', 'flywheelStoreJobs', 'flywheelStoreInsight', 'flywheelStoreReports', 'flywheelStoreReviews', 'flywheelStoreIssues', 'flywheelStoreCases', 'flywheelJudge']
   // The loader applies a class plugin's static Config, not the module's.
   static Config = flywheelWorkerConfigSchema
 
@@ -107,7 +113,8 @@ export class FlywheelWorkerService extends Service {
     this.workerId = `${hostname()}-${String(process.pid)}-${randomBytes(3).toString('hex')}`
     this.agents = new FlywheelServedAgents(ctx, () => this.givenModel ?? flywheelWorkerConfig.model)
     this.discovery = new FlywheelTurnDiscovery(ctx, flywheelWorkerConfig, this.workerId)
-    this.jobs = new FlywheelJobRunner(ctx, flywheelWorkerConfig, this.agents, new FlywheelReportJob(ctx, flywheelWorkerConfig), this.workerId)
+    const kinds = { reports: new FlywheelReportJob(ctx, flywheelWorkerConfig), reviews: new FlywheelReviewJob(ctx, flywheelWorkerConfig), drafts: new FlywheelDraftJob(ctx) }
+    this.jobs = new FlywheelJobRunner(ctx, flywheelWorkerConfig, this.agents, kinds, this.workerId)
     this.reportSchedule = new FlywheelReportSchedule(ctx, flywheelWorkerConfig)
     this.purge = new FlywheelRetentionPurge(ctx, flywheelWorkerConfig)
   }

@@ -1,0 +1,9 @@
+# The scoring process for the review smoke: short waits, one job at a time, and a lease that lapses within
+# seconds, so a job a killed process left running is taken again soon after the next one starts.
+- id: flywheel-worker
+  config:
+    scanIntervalMs: 200
+    pollIntervalMs: 100
+    materialRetryMs: 200
+    concurrency: 1
+    leaseMs: 2000

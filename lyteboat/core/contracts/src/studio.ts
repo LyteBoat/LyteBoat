@@ -9,7 +9,7 @@
 
 import { z } from 'zod'
 import type { LyteboatSkillFinding } from './cli.ts'
-import { LYTEBOAT_EVAL_CASE_ID_PATTERN, lyteboatJsonValueSchema } from './index.ts'
+import { LYTEBOAT_EVAL_CASE_ID_PATTERN, LYTEBOAT_TURN_OUTCOME_KINDS, lyteboatJsonValueSchema } from './index.ts'
 import type { JsonValue, LyteboatAgentIdentity, LyteboatAgentModel, LyteboatRequest, LyteboatRequestOwner, LyteboatTurnOutcomeKind } from './index.ts'
 import type { OntologyExecutionResult, OntologyPendingConfirmation } from './ontology.ts'
 
@@ -523,6 +523,22 @@ export type StudioEvalExpect = {
   text?: { includes?: string[]; excludes?: string[]; matches?: string }
   model_requests?: { min?: number; max?: number }
 }
+
+const studioEvalNamesSchema = z.array(z.string().min(1))
+
+/**
+ * The schema of {@link StudioEvalExpect}, strict, for an expectation that
+ * arrives over the wire or from a model. The eval runner's own reading of a
+ * case file is the authority on whether a case loads.
+ */
+export const studioEvalExpectSchema: z.ZodType<StudioEvalExpect> = z.strictObject({
+  skill: z.string().min(1).nullable().exactOptional(),
+  tools: z.strictObject({ called: studioEvalNamesSchema.exactOptional(), not_called: studioEvalNamesSchema.exactOptional() }).exactOptional(),
+  cards: z.strictObject({ areas: studioEvalNamesSchema.exactOptional(), count: z.number().int().nonnegative().exactOptional() }).exactOptional(),
+  outcome: z.enum(LYTEBOAT_TURN_OUTCOME_KINDS).exactOptional(),
+  text: z.strictObject({ includes: studioEvalNamesSchema.exactOptional(), excludes: studioEvalNamesSchema.exactOptional(), matches: z.string().min(1).exactOptional() }).exactOptional(),
+  model_requests: z.strictObject({ min: z.number().int().nonnegative().exactOptional(), max: z.number().int().nonnegative().exactOptional() }).exactOptional(),
+})
 
 /** One case of an agent's case file: a new session and its turns. */
 export type StudioEvalCase = {

@@ -1,11 +1,13 @@
 /**
  * The flywheel's endpoints about an agent's scoring state, over a real
  * listener: the agents the store knows with the catalog's names, an agent's
- * latest judged day and today in its time zone, a day's scoring jobs by
- * state, and whether a scoring process serves the agent, by its heartbeat;
- * an agent the store does not know and a malformed day are refused.
+ * latest judged day and today in its time zone, a day's turns by the state
+ * of their newest scoring job, the most turns of a review, and whether a
+ * scoring process serves the agent, by its heartbeat; an agent the store
+ * does not know and a malformed day are refused.
  */
 import { describe, expect, it } from 'vitest'
+import { FLYWHEEL_REVIEW_MAX_TURNS } from '@lyteboat/contracts/flywheel'
 import type { StudioFlywheelAgentsAnswer, StudioFlywheelAvailability, StudioFlywheelStatus } from '@lyteboat/contracts/studio-flywheel'
 import { DAY, DAY_MS, MINUTE_MS, MORNING, judgedTurn, recordJudgedTurns, studioFlywheelFixture, syncFlywheelAgent } from './studio-flywheel-fixture.ts'
 
@@ -99,11 +101,46 @@ describe('flywheel/status', () => {
     const answer = await get<StudioFlywheelStatus>(`flywheel/status?agent=alpha&day=${DAY}`)
     const nextDay = await get<StudioFlywheelStatus>('flywheel/status?agent=alpha&day=2026-03-11')
 
-    expect(answer).toEqual({
+    expect(answer).toMatchObject({
       status: 200,
       body: { evaluationEnabled: true, ready: true, served: false, monitoringPaused: true, day: DAY, turnDayCounts: { completed: 1, pending: 1, running: 1, failed: 1 } },
     })
     expect(nextDay.body.turnDayCounts).toEqual({ completed: 0, pending: 1, running: 0, failed: 0 })
+  })
+
+  it('counts a turn queued for scoring twice on the day once, as the newer job stands, and falls back to the older job when the newer was cancelled', async () => {
+    const { ctx, get } = await studioFlywheelFixture()
+    await syncFlywheelAgent(ctx)
+    const claimAt = (now: number): ReturnType<typeof ctx.flywheelStoreJobs.claim> =>
+      ctx.flywheelStoreJobs.claim({ workerId: 'w1', now, leaseMs: 10 * MINUTE_MS, reserveTokens: 0, dailyTokenLimit: 1_000_000, minuteTokenLimit: 200_000 })
+    await ctx.flywheelStoreJobs.enqueue([1, 2].map(turn => ({ kind: 'evaluate' as const, agentId: 'alpha', sessionId: 's1', turn })), MORNING)
+    for (let finished = 0; finished < 2; finished += 1) {
+      const first = await claimAt(MORNING + MINUTE_MS)
+      if (first === undefined) throw new Error('no job was claimed')
+      await ctx.flywheelStoreJobs.finish(first, { status: 'done', now: MORNING + 2 * MINUTE_MS, durationMs: 10, usedTokens: 0 })
+    }
+    await ctx.flywheelStoreJobs.enqueue([{ kind: 'evaluate', agentId: 'alpha', sessionId: 's1', turn: 1, batch: 'again' }], MORNING + 3 * MINUTE_MS)
+    const path = `flywheel/status?agent=alpha&day=${DAY}`
+
+    const rescoring = await get<StudioFlywheelStatus>(path)
+    const second = await claimAt(MORNING + 4 * MINUTE_MS)
+    if (second === undefined) throw new Error('no job was claimed')
+    await ctx.flywheelStoreJobs.finish(second, { status: 'cancelled', now: MORNING + 5 * MINUTE_MS, durationMs: 10, usedTokens: 0 })
+    const cancelled = await get<StudioFlywheelStatus>(path)
+
+    expect(rescoring.body.turnDayCounts).toEqual({ completed: 1, pending: 1, running: 0, failed: 0 })
+    expect(cancelled.body.turnDayCounts).toEqual({ completed: 2, pending: 0, running: 0, failed: 0 })
+  })
+
+  it('answers the most turns one deep review holds: the contract\'s ceiling, or what the deployment configures', async () => {
+    const byDefault = await studioFlywheelFixture()
+    const configured = await studioFlywheelFixture({ config: { flywheelReviewMaxTurns: 40 } })
+    await syncFlywheelAgent(byDefault.ctx)
+    await syncFlywheelAgent(configured.ctx)
+    const path = `flywheel/status?agent=alpha&day=${DAY}`
+
+    expect((await byDefault.get<StudioFlywheelStatus>(path)).body.reviewMaxTurns).toBe(FLYWHEEL_REVIEW_MAX_TURNS)
+    expect((await configured.get<StudioFlywheelStatus>(path)).body.reviewMaxTurns).toBe(40)
   })
 
   it('says no scoring process serves the agent while jobs are queued, when its heartbeat is stale or was never written', async () => {

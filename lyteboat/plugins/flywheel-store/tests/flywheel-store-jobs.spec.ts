@@ -543,7 +543,8 @@ describe('flywheelStoreJobs.list and counts', () => {
       evaluate: { ...none, queued: 2, running: 1, failed: 1 },
       review: none,
       report: { ...none, done: 1 },
+      draft: none,
     })
-    expect(await ctx.flywheelStoreJobs.counts('second')).toEqual({ evaluate: { ...none, queued: 1 }, review: none, report: none })
+    expect(await ctx.flywheelStoreJobs.counts('second')).toEqual({ evaluate: { ...none, queued: 1 }, review: none, report: none, draft: none })
   })
 })

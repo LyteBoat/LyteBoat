@@ -13,7 +13,7 @@ describe('flywheelStore.availability', () => {
   test('a process that migrates creates the tables and reports their last migration and the time zone their days are cut in', async () => {
     const ctx = await mountFlywheelStore(flywheelDatabaseFile())
 
-    expect(ctx.flywheelStore.availability()).toEqual({ available: true, schemaVersion: '0006', timeZone: 'Asia/Shanghai' })
+    expect(ctx.flywheelStore.availability()).toEqual({ available: true, schemaVersion: '0008', timeZone: 'Asia/Shanghai' })
   })
 
   test('a process that does not migrate reports missing, creates nothing, and refuses every query when there is no database', async () => {
@@ -31,7 +31,7 @@ describe('flywheelStore.availability', () => {
 
     await mountFlywheelStore(file)
 
-    await expect.poll(() => studio.flywheelStore.availability(), { timeout: 5000 }).toEqual({ available: true, schemaVersion: '0006', timeZone: 'Asia/Shanghai' })
+    await expect.poll(() => studio.flywheelStore.availability(), { timeout: 5000 }).toEqual({ available: true, schemaVersion: '0008', timeZone: 'Asia/Shanghai' })
     expect(await studio.flywheelStoreAgents.list()).toEqual([])
   })
 
@@ -43,7 +43,7 @@ describe('flywheelStore.availability', () => {
     const migrated = await ctx.flywheelStore.migrate()
 
     expect(mounted).toMatchObject({ available: false, reason: 'missing' })
-    expect(migrated).toEqual({ available: true, schemaVersion: '0006', timeZone: 'Asia/Kolkata' })
+    expect(migrated).toEqual({ available: true, schemaVersion: '0008', timeZone: 'Asia/Kolkata' })
     expect(ctx.flywheelStore.availability()).toEqual(migrated)
     expect((await ctx.flywheelStoreAgents.sync({ agentId: 'helper', skills: HELPER_SKILLS, now: MORNING })).timeZone).toBe('Asia/Kolkata')
   })
@@ -80,7 +80,7 @@ describe('flywheelStore.availability', () => {
     const studio = await mountFlywheelStore(file, { migrate: false })
 
     expect(studio.flywheelStore.availability()).toMatchObject({ available: false, reason: 'newer', message: expect.stringContaining('0099') })
-    await expect(mountFlywheelStore(file)).rejects.toThrow('have migration 0099, which this build does not have (its last is 0006)')
+    await expect(mountFlywheelStore(file)).rejects.toThrow('have migration 0099, which this build does not have (its last is 0008)')
   })
 
   test('tables an earlier build migrated are reported older until a process that migrates brings them up', async () => {
@@ -92,7 +92,7 @@ describe('flywheelStore.availability', () => {
 
     await mountFlywheelStore(file)
 
-    await expect.poll(() => studio.flywheelStore.availability(), { timeout: 5000 }).toEqual({ available: true, schemaVersion: '0006', timeZone: 'Asia/Shanghai' })
+    await expect.poll(() => studio.flywheelStore.availability(), { timeout: 5000 }).toEqual({ available: true, schemaVersion: '0008', timeZone: 'Asia/Shanghai' })
   })
 })
 
@@ -389,7 +389,7 @@ describe('flywheelStore.purgeExpired', () => {
 
     const purged = await ctx.flywheelStore.purgeExpired(MORNING + 90 * DAY_MS + 1, 90)
 
-    expect(purged).toEqual({ evidence: 1, jobs: 1, reports: 0 })
+    expect(purged).toEqual({ evidence: 1, jobs: 1, reports: 0, issues: 0 })
     expect(await ctx.flywheelStore.readEvaluation(sampleRecord(1))).toMatchObject({ verdict: 'good', revision: 1 })
     expect(await ctx.flywheelStore.readEvaluation(sampleRecord(1))).not.toHaveProperty('evidence')
     expect(await ctx.flywheelStore.readEvaluation(sampleRecord(2))).toHaveProperty('evidence')
@@ -428,6 +428,6 @@ describe('flywheelStore.purgeExpired', () => {
     const ctx = await mountFlywheelStore(flywheelDatabaseFile())
     await ctx.flywheelStore.recordEvaluation(sampleRecord(1), { now: MORNING })
 
-    expect(await ctx.flywheelStore.purgeExpired(MORNING + 90 * DAY_MS, 90)).toEqual({ evidence: 0, jobs: 0, reports: 0 })
+    expect(await ctx.flywheelStore.purgeExpired(MORNING + 90 * DAY_MS, 90)).toEqual({ evidence: 0, jobs: 0, reports: 0, issues: 0 })
   })
 })

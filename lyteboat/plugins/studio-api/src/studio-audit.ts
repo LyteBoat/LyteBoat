@@ -10,14 +10,20 @@ import { appendFile, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
 /** What a line records. */
-type StudioAuditAction = 'login.failed' | 'grant.set' | 'grant.remove' | 'agents.reload' | 'skill.update' | 'eval.start' | 'eval.stop' | 'eval.delete' | 'chat.send' | 'flywheel.demand.merge' | 'flywheel.report.generate' | 'ontology.confirm' | 'ontology.cancel'
+type StudioAuditAction =
+  | 'login.failed' | 'grant.set' | 'grant.remove' | 'agents.reload' | 'skill.update' | 'eval.start' | 'eval.stop' | 'eval.delete' | 'chat.send'
+  | 'flywheel.demand.merge' | 'flywheel.report.generate' | 'flywheel.scoring.set' | 'flywheel.day.reassess'
+  | 'flywheel.review.create' | 'flywheel.review.cancel' | 'flywheel.review.delete'
+  | 'flywheel.issue.confirm' | 'flywheel.issue.fix' | 'flywheel.issue.verify' | 'flywheel.case.draft' | 'flywheel.case.write'
+  | 'ontology.confirm' | 'ontology.cancel'
 
 /** One line of the audit log, beside its time. */
 interface StudioAuditEntry {
   /** Who did it: a user id, or the username a failed login gave. */
   actor: string
   action: StudioAuditAction
-  [detail: string]: string | number | boolean
+  /** What the change was about; a list holds names, as the places of a request context a person acknowledged. */
+  [detail: string]: string | number | boolean | string[]
 }
 
 /** Appends audit lines in order. */

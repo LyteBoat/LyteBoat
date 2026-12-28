@@ -147,7 +147,7 @@ const judgedAgent = (agentId: string, skills: Record<string, JudgedCounts>, gene
     ...general[0] > 0 ? [{ name: '通用回答', turnCount: general[0], scoredCount: general[0], lowCount: general[1] }] : [],
   ]
   const sum = (pick: (row: typeof rows[number]) => number): number => rows.reduce((total, row) => total + pick(row), 0)
-  return { agentId, turnCount: sum(row => row.turnCount), scoreSum: sum(row => row.scoredCount) * 4, scoredCount: sum(row => row.scoredCount), lowCount: sum(row => row.lowCount), newDemandCount: 0, skills: rows, evaluationEnabled: true }
+  return { agentId, turnCount: sum(row => row.turnCount), scoreSum: sum(row => row.scoredCount) * 4, scoredCount: sum(row => row.scoredCount), lowCount: sum(row => row.lowCount), newDemandCount: 0, skills: rows, evaluationEnabled: true, issues: null }
 }
 const summaryOf = (...agents: StudioFlywheelFleetSummary['agents']): StudioFlywheelFleetSummary => ({ fromDay: '2026-12-15', toDay: '2026-12-21', userCount: 3, agents })
 const scoredModelOf = (fleet: StudioFleetAgentTurns[], summary: StudioFlywheelFleetSummary) => studioRiverModel(fleet, agentId => agentId.toUpperCase(), DAYS, summary)
@@ -217,10 +217,11 @@ describe('the river\'s rows with the flywheel\'s scores', () => {
       [`/agents/quiet/overview${DAYS}`, '/agents/quiet/skills?skill=chat'],
     ])
     expect(model.scores?.goodTo).toBe(`/business/guide/overview${DAYS}`)
+    expect(model.scores?.lowTo).toBe(`/rsi/order%20desk/turns${DAYS}&quality=low`)
   })
 
-  test('lead from the good turns to 业务洞察 itself when the flywheel knows no agent', () => {
-    expect(scoredModelOf([fleetAgent('desk', { refund: 5 })], summaryOf()).scores).toEqual({ goodCount: 0, lowCount: 0, unscoredCount: 5, goodTo: '/business' })
+  test('lead from the good turns to 业务洞察 itself and from the low ones to 飞轮 itself when the flywheel knows no agent', () => {
+    expect(scoredModelOf([fleetAgent('desk', { refund: 5 })], summaryOf()).scores).toEqual({ goodCount: 0, lowCount: 0, unscoredCount: 5, goodTo: '/business', lowTo: '/rsi' })
   })
 
   test('are today\'s rows without a summary: no scores, every turn not scored', () => {
@@ -280,12 +281,22 @@ describe('the river\'s layout with scores', () => {
     expect(insightBand).toEqual({ key: 'good', tone: 'flow', from: { x: 888, ...good }, to: { x: 1130, y: insight.y, height: 80 } })
   })
 
+  test('puts 飞轮 between 业务洞察 and the evals, with the low turns flowing into the middle of it', () => {
+    const { insight, flywheel, flywheelBand, low } = layout.scores ?? { insight: { y: 0, height: 0 }, flywheel: { y: 0, height: 0 }, flywheelBand: null, low: { y: 0, height: 0 } }
+
+    expect(flywheel.y).toBeGreaterThanOrEqual(insight.y + insight.height + 34)
+    expect(layout.output.y).toBe(flywheel.y + flywheel.height + 42)
+    expect(flywheelBand).toEqual({ key: 'low', tone: 'low', from: { x: 888, ...low }, to: { x: 1130, y: flywheel.y + (flywheel.height - low.height) / 2, height: low.height } })
+    expect(low.height).toBeLessThanOrEqual(flywheel.height)
+  })
+
   test('centers the one band when nothing is scored, and sends nothing to 业务洞察', () => {
     const unscoredLayout = studioRiverLayout(scoredModelOf([fleetAgent('desk', { refund: 10 })], summaryOf()), 1440)
     const { unscored, insightBand, bands } = unscoredLayout.scores ?? { unscored: { y: 0, height: 0 }, insightBand: undefined, bands: [] }
 
     expect(unscored.y + unscored.height / 2).toBeCloseTo(52 + (unscoredLayout.height - 20 - 52) / 2)
     expect(insightBand).toBeNull()
+    expect(unscoredLayout.scores?.flywheelBand).toBeNull()
     expect(bands.map(band => band.tone)).toEqual(['unscored'])
   })
 

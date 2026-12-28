@@ -4,8 +4,9 @@
  * system drawer over it), the ontology, an agent's workspace (`/agents` opens
  * the last agent, `/agents/:agentId` its overview), an agent's evals
  * (`/evals` opens the first agent's datasets, `/evals/:agentId` that agent's),
- * and, while the Studio shows the flywheel, an agent's 业务洞察 (`/business`
- * opens the last agent's, `/business/:agentId` its first tab).
+ * and, while the Studio shows the flywheel, an agent's 飞轮 (`/rsi` opens the
+ * last agent's, `/rsi/:agentId` its first tab) and 业务洞察 (`/business`,
+ * likewise).
  * @module @lyteboat/studio-web/client/studio-app
  */
 
@@ -18,6 +19,8 @@ import { StudioEvalsComparePage } from './studio-evals-compare-page.tsx'
 import { StudioEvalsDatasetWorkbench } from './studio-evals-dataset-workbench.tsx'
 import { StudioEvalsHome } from './studio-evals-home.tsx'
 import { StudioEvalsRunDetail } from './studio-evals-run-detail.tsx'
+import { StudioFlywheelLanding, StudioFlywheelPage } from './studio-flywheel-page.tsx'
+import { STUDIO_FLYWHEEL_PATH } from './studio-flywheel-workspace.ts'
 import { StudioInsightLanding, StudioInsightPage } from './studio-insight-page.tsx'
 import { STUDIO_INSIGHT_PATH } from './studio-insight-workspace.ts'
 import { StudioLoginPage } from './studio-login-page.tsx'
@@ -82,6 +85,11 @@ export function StudioApp() {
               <Route element={<StudioEvalsRunDetail />} path="runs/:runId" />
               <Route element={<StudioEvalsComparePage />} path="compare" />
             </Route>
+          </Route>
+          <Route element={<StudioFlywheelRoute />} path={STUDIO_FLYWHEEL_PATH.slice(1)}>
+            <Route element={<StudioFlywheelLanding />} index />
+            <Route element={<StudioFlywheelPage />} path=":agentId" />
+            <Route element={<StudioFlywheelPage />} path=":agentId/:tab" />
           </Route>
           <Route element={<StudioFlywheelRoute />} path={STUDIO_INSIGHT_PATH.slice(1)}>
             <Route element={<StudioInsightLanding />} index />

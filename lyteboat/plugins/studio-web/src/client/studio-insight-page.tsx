@@ -8,12 +8,14 @@
  * @module @lyteboat/studio-web/client/studio-insight-page
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Navigate, useLocation, useParams, useSearchParams } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { studioApi } from './studio-api-client.ts'
 import { canEditStudioFlywheel, useStudioAuth } from './studio-auth-context.tsx'
-import { useStudioPolling, useStudioReading } from './studio-call-state.ts'
+import { useStudioReading } from './studio-call-state.ts'
 import { studioWithDayRange, type StudioDayRange } from './studio-days.ts'
+import { StudioFlywheelDrawerHost } from './studio-flywheel-drawer-host.tsx'
+import { studioFlywheelPath, type StudioFlywheelDrawer, type StudioFlywheelDrawerContext } from './studio-flywheel-workspace.ts'
 import { studioInsightDaysIn, studioInsightOpeningDay } from './studio-insight-days.ts'
 import { StudioInsightHeader } from './studio-insight-header.tsx'
 import { StudioInsightMindTab } from './studio-insight-mind-tab.tsx'
@@ -22,12 +24,12 @@ import { StudioInsightLoadError } from './studio-insight-primitives.tsx'
 import { StudioInsightRadarTab } from './studio-insight-radar-tab.tsx'
 import { useStudioInsightReading } from './studio-insight-reading.ts'
 import { StudioInsightReportTab } from './studio-insight-report-tab.tsx'
+import { StudioInsightScoringOff, useStudioInsightScoringWatch } from './studio-insight-scoring-frame.tsx'
 import { isStudioInsightScoringUnderWay } from './studio-insight-status-badge.ts'
 import { STUDIO_INSIGHT_TABS, studioInsightLandingAgentId, studioInsightPath, studioInsightTabOf, type StudioInsightTabId, type StudioInsightWorkspace } from './studio-insight-workspace.ts'
 import { readStudioLastAgentId } from './studio-last-agent.ts'
 
 const DEFAULT_TAB = STUDIO_INSIGHT_TABS[0].id
-const STATUS_POLL_MS = 2500
 
 function StudioInsightTabBody({ tab, workspace }: { tab: StudioInsightTabId; workspace: StudioInsightWorkspace }) {
   switch (tab) {
@@ -50,38 +52,13 @@ export function StudioInsightLanding() {
   return <Navigate replace to={studioInsightPath(agentId, DEFAULT_TAB, search)} />
 }
 
-/** What the page says while the agent's turns are not scored: a line above the earlier data, or, with no data at all, only that. */
-function StudioInsightScoringOff({ agentName, hasHistory }: { agentName: string; hasHistory: boolean }) {
-  if (hasHistory) return <div className="flywheel-notice flywheel-notice-action">飞轮已关闭，新对话不再分析，下面是关闭前的数据。</div>
-  return (
-    <div className="flywheel-empty-page">
-      <p style={{ margin: 0 }}>{agentName}没有开启飞轮</p>
-    </div>
-  )
-}
-
-/**
- * Read a day's scoring state again while its scoring is under way, and the whole page once when it ends, so the figures on screen are the finished day's.
- * @param analysing - whether scoring jobs of the day are queued or running under a scoring process.
- * @param readStatus - reads the scoring state again.
- * @param reloadPage - reads the whole page again.
- */
-function useStudioInsightScoringWatch(analysing: boolean, readStatus: () => Promise<void>, reloadPage: () => void): void {
-  const wasAnalysing = useRef(false)
-  useStudioPolling(analysing, readStatus, STATUS_POLL_MS)
-  useEffect(() => {
-    if (analysing) wasAnalysing.current = true
-    else if (wasAnalysing.current) {
-      wasAnalysing.current = false
-      reloadPage()
-    }
-  }, [analysing, reloadPage])
-}
-
 function StudioInsightAgentPage({ agentId, tab }: { agentId: string; tab: StudioInsightTabId }) {
   const [searchParams, setSearchParams] = useSearchParams()
+  const navigate = useNavigate()
   const { user } = useStudioAuth()
+  const editable = canEditStudioFlywheel(user?.role)
   const [refreshKey, setRefreshKey] = useState(0)
+  const [drawer, setDrawer] = useState<StudioFlywheelDrawer | null>(null)
   const reload = useCallback(() => setRefreshKey(key => key + 1), [])
 
   const agents = useStudioInsightReading(studioApi.flywheelAgents, refreshKey)
@@ -116,12 +93,22 @@ function StudioInsightAgentPage({ agentId, tab }: { agentId: string; tab: Studio
   const workspace: StudioInsightWorkspace | null = status.answer === null || range === null ? null : {
     agentId,
     agentName,
-    editable: canEditStudioFlywheel(user?.role),
+    editable,
     range,
     alignment: alignment.answer,
+    openIssues: status.answer.openIssues,
     refreshKey,
     selectRange,
     reload,
+    openDrawer: setDrawer,
+  }
+  const drawerContext: StudioFlywheelDrawerContext = {
+    agentId,
+    editable,
+    openDrawer: setDrawer,
+    reloadWorkspace: reload,
+    // A review runs on the 飞轮 page, so that is where the user goes to watch it.
+    onReviewCreated: () => void navigate(studioFlywheelPath(agentId, 'reviews', daysSearch)),
   }
   const loadError = agents.error ?? availability.error ?? status.error ?? alignment.error
   const unknownAgent = agents.answer !== null && !known
@@ -132,11 +119,14 @@ function StudioInsightAgentPage({ agentId, tab }: { agentId: string; tab: Studio
         activeTab={tab}
         agentId={agentId}
         latestDay={availability.answer?.latestDay ?? null}
+        onOpenRun={() => { if (toDay !== null) setDrawer({ kind: 'run', day: toDay, agentName }) }}
         onRefresh={reload}
         onSelectRange={selectRange}
         range={range}
         status={status.answer}
         tabHref={id => studioInsightPath(agentId, id, daysSearch)}
+        tabs={STUDIO_INSIGHT_TABS}
+        title="业务洞察"
         today={today}
       />
       {alignment.loading && alignment.answer !== null && <div aria-hidden="true" className="flywheel-loading-line" />}
@@ -144,9 +134,10 @@ function StudioInsightAgentPage({ agentId, tab }: { agentId: string; tab: Studio
         {loadError !== null && <StudioInsightLoadError error={loadError} onRetry={reload} />}
         {loadError === null && workspace === null && !unknownAgent && <div className="empty-surface">载入中…</div>}
         {unknownAgent && <div className="flywheel-empty-page">{agentId} 没有接入飞轮</div>}
-        {status.answer !== null && !scored && <StudioInsightScoringOff agentName={agentName} hasHistory={hasHistory} />}
+        {status.answer !== null && !scored && <StudioInsightScoringOff agentId={agentId} agentName={agentName} editable={editable} hasHistory={hasHistory} onEnabled={reload} />}
         {workspace !== null && readable && <StudioInsightTabBody tab={tab} workspace={workspace} />}
       </div>
+      {drawer !== null && <StudioFlywheelDrawerHost context={drawerContext} drawer={drawer} onClose={() => setDrawer(null)} />}
     </div>
   )
 }

@@ -148,7 +148,7 @@ flowchart TB
 | bundle：`@lyteboat/base` | `lyteboat/bundles/base/cordis.patch.yml` | 业务底座，serve、eval、studio、inspect、flywheel 五个 profile 都在 dsh-base 之后列它，只有一层 patch：先插入 9 个 lyteboat 服务行（distro、tool-policy、model-side-call、request-context、turn-outcome、request-admission、skill-router、a2ui、history-import，按这个顺序）；再关掉 dsh-base 的编码工具和只为它们服务的行、沙箱、审批与权限、spill、工作目录的 AGENTS.md、插件管理、会话标题的旁路请求，`fs` 改由 `dsh-fs-local` 提供；skill-filesystem 不读宿主的默认目录；系统提示不加宿主 persona 和 harness 身份段。业务 agent 因此只拿到它自己组合里声明的能力，外加 dsh-base 的 `skill` 工具 | 行 + 行的改动 |
 | bundle：`@lyteboat/serve` | `lyteboat/bundles/serve/cordis.patch.yml` + `src/` | 服务模式：解析 `--agents` 或 `--release`（发布锁）、`--host`、`--port`、`--auth`、`--secret-env`，经 agent-catalog 声明 `--agents` 里的全部 agent（或只声明发布锁里的 agent，按锁钉住；agent 声明的模型必须是进程的默认模型），挂上 dsh 的 session-controller（连同 workspace、connection、file-upload，不带 Web 界面）和 host-webserver，由 `@lyteboat/chat-api` 在上面提供 `/chat`；一条消息经 session-controller 进会话（会话的 cwd 是 agent 的工作目录） | 行 + startup 代码 |
 | bundle：`@lyteboat/eval` | `lyteboat/bundles/eval/cordis.patch.yml` + `src/` | 评测模式：解析 `--agents`、`--agent`、`--cases`、`--case`、`--run-id`、`--model`（`real` 或 `replay`）、`--from`，或 `compare <前> <后>`，或 `release`（发布闸门，通过就写 agent 的发布锁）；经 agent-catalog 只声明 `--agent` 这一个 agent，和 serve 一样挂上 session-controller（不带 Web 界面），由 `@lyteboat/eval-runner` 把每个用例的每一轮经 session-controller 送进一个新会话并逐轮检查，跑完按结果退出 | 行 + startup 代码 |
-| bundle：`@lyteboat/studio` | `lyteboat/bundles/studio/cordis.patch.yml` + `src/` | `lyteboat studio`：Studio 工作台。带业务底座，agent 的工具和技能按 serve 的样子挂上；解析 `--agents`、`--host`、`--port`、`--trusted-host`、`--gateway-secret-env`、`--admin`、`--anonymous-viewer`、`--trace-link`，或做一次 `account` 命令就退出；经 agent-catalog 声明 `--agents` 里的全部 agent（挂不上的在页面左栏标出，根目录一变就重新声明），挂上 agent-inspector、session-index、轮次指标读取器、评测记录、host-webserver 和 studio-auth、studio-api、studio-web。另挂 datasource-sql 和飞轮 store 的五个服务，飞轮的表由打分进程建好，它不建、不迁移，也不挂 judge；本体的台账和运行记录在同一个数据库里，表由 ontology-store 建。dsh 的 session-controller 和不开路由的 chat-api 只给对话栏跑测试会话；关掉投影缓存，读会话不写回。见 [1.5](#15-studio-工作台另一个进程同一个-lyteboat_home) | 行 + startup 代码 |
+| bundle：`@lyteboat/studio` | `lyteboat/bundles/studio/cordis.patch.yml` + `src/` | `lyteboat studio`：Studio 工作台。带业务底座，agent 的工具和技能按 serve 的样子挂上；解析 `--agents`、`--host`、`--port`、`--trusted-host`、`--gateway-secret-env`、`--admin`、`--anonymous-viewer`、`--trace-link`，或做一次 `account` 命令就退出；经 agent-catalog 声明 `--agents` 里的全部 agent（挂不上的在页面左栏标出，根目录一变就重新声明），挂上 agent-inspector、session-index、轮次指标读取器、评测记录、host-webserver 和 studio-auth、studio-api、studio-web。另挂 datasource-sql 和飞轮 store 的八个服务，飞轮的表由打分进程建好，它不建、不迁移，也不挂 judge；本体的台账和运行记录在同一个数据库里，表由 ontology-store 建。dsh 的 session-controller 和不开路由的 chat-api 只给对话栏跑测试会话；关掉投影缓存，读会话不写回。见 [1.5](#15-studio-工作台另一个进程同一个-lyteboat_home) | 行 + startup 代码 |
 | bundle：`@lyteboat/inspect` | `lyteboat/bundles/inspect/cordis.patch.yml` + `src/` | `lyteboat inspect`：带业务底座，按 serve、eval 的样子挂上 `--agent` 这一个 agent（agent-catalog 不严格，挂不上就报告原因、退出 1），用 agent-inspector 从它的常驻作用域读出工具、技能和每个技能的检查，用评测记录读它的用例文件，打成文字或一个 JSON 对象（`--result json`）后退出；不建 agent 实例，不调模型 | 行 + startup 代码 |
 | bundle：`@lyteboat/flywheel` | `lyteboat/bundles/flywheel/cordis.patch.yml` + `src/` | `lyteboat flywheel`：给线上对话打分的进程。带业务底座；解析 `--agents`、`--model`、`--result`，或 `status`、`score`、`db export` 三个子命令；经 agent-catalog 声明 `--agents` 里的全部 agent（不严格，挂不上的只记日志，根目录一变就重新声明），挂上 agent-inspector、session-index、轮次指标读取器、datasource-sql 和飞轮的 store、judge、worker。常驻时启动 worker，子命令答完就退出；不建 agent 实例，关掉投影缓存，读会话不写回。见 [1.6](#16-飞轮打分进程只读会话分数进数据库) | 行 + startup 代码 |
 | 内核 | `dsh/`（17 包） | 服务 `llm`、`tools`、`skills`、`sessions`、`systemPrompt`、`sessionProjections`、`sessionPersistence`、`compaction`、`agents`、`agentLoop`，serve、eval 组合另挂 `sessionController`；driver 本身；dsh-base、dsh-headless 两个 bundle 的组合和一次性 runner | `dsh/*/*/lib/` |
@@ -157,7 +157,7 @@ flowchart TB
 | agents | `examples/agents/<id>/`（只有 `finance` 一个） | 业务 agent 的声明 `lyteboatAgentDef`（`src/agent.ts` → `lib/agent.js`，没有 `agent.cordis.yml` 时它就是 agent 唯一的一行）与业务代码（`src/` → `lib/`） | 行 + skills + 模板 |
 | 会话存储 | `$LYTEBOAT_HOME/sessions/<编码后的 cwd>/<session-id>/session.v4.jsonl.zstd` | 追加式事件日志，每次落盘一个 zstd 帧 | 文件 |
 | 轮次指标、评测运行、Studio 的文件 | `$LYTEBOAT_HOME/run-metrics/`、`$LYTEBOAT_HOME/evals/<运行 id>/`、`$LYTEBOAT_HOME/studio/` | serve 每轮写一行指标，`lyteboat eval` 写运行，Studio 写账户、角色、令牌密钥、审计日志和评测任务；Studio 读前两样和会话（[1.5](#15-studio-工作台另一个进程同一个-lyteboat_home)） | 文件 |
-| 飞轮的数据库 | `$LYTEBOAT_HOME/db/lyteboat.sqlite` | SQLite 文件，WAL 模式，本机多个进程可以同时读写；`lyteboat flywheel` 往里写评分、日报、任务队列和各 agent 的打分状态，`lyteboat studio` 读它，只写新需求的合并和日报任务（[1.6](#16-飞轮打分进程只读会话分数进数据库)） | 文件 |
+| 飞轮的数据库 | `$LYTEBOAT_HOME/db/lyteboat.sqlite` | SQLite 文件，WAL 模式，本机多个进程可以同时读写；`lyteboat flywheel` 往里写评分、日报、深度评审的判定、任务队列和各 agent 的打分状态，`lyteboat studio` 读它，写人在页面上做的事：新需求的合并、打分开关、评审和问题的流转，以及排给打分进程的任务（[1.6](#16-飞轮打分进程只读会话分数进数据库)） | 文件 |
 | 模型服务 | 外部 | 回答循环请求、旁路请求（路由、准入分类）、飞轮的打分请求 | HTTP |
 
 `lyteboat/core/contracts`（声明）和 `lyteboat/test-support/testkit`（测试设施）不是运行时容器：前者只有类型、常量、声明合并和它所声明类型的 zod schema，后者只被测试依赖。
@@ -387,7 +387,7 @@ flowchart LR
     recs["evalRecords"]
     jobs["评测任务"]
     dock["chat-api（不开路由）<br/>session-controller"]
-    fst["飞轮 store 的五个服务<br/>datasource-sql"]
+    fst["飞轮 store 的八个服务<br/>datasource-sql"]
   end
   subgraph HOME["$LYTEBOAT_HOME"]
     sessions["sessions/"]
@@ -404,13 +404,13 @@ flowchart LR
   er -->|"写运行"| evals
   web -->|"浏览器调"| api
   api --> auth & cat & insp & idx & rmr & recs & jobs & dock & fst
-  fst -->|"读评分、统计和日报；写新需求的合并、日报任务"| fdb
+  fst -->|"读评分、统计、日报、评审和问题；写人的操作和排给打分进程的任务"| fdb
   dock -->|"对话栏的测试会话"| sessions
   auth -->|"读账户，写角色"| sdir
   api -->|"审计"| sdir
   cat -->|"读、声明 preset"| adir
   insp -->|"查 agent，读它的常驻作用域"| cat
-  api -->|"admin 热修 SKILL.md"| adir
+  api -->|"admin 热修 SKILL.md；editor 写评测用例"| adir
   idx -->|"读句柄"| sessions
   rmr -->|"读"| metrics
   recs -->|"读、删运行"| evals
@@ -430,10 +430,10 @@ flowchart LR
 | `evalRecords` | `eval-records` → `@lyteboat/eval-runner/records` | `evals/<运行 id>/`（`run.json` 按 contracts 的 schema 读）、agent 目录里的用例文件 | 删除一次运行（`lyteboat/plugins/eval-runner/src/records.ts`） |
 | `datasourceSql` | `datasource-sql` → `@lyteboat/datasource-sql` | `db/lyteboat.sqlite` | 库文件不存在时，由 ontology-store 打开时建；不碰飞轮的表 |
 | `ontologyStore`、`ontologyStoreRuns` | `ontology-store`、`ontology-store-runs` → `@lyteboat/ontology-store` 和它的 `./runs` | 同一个数据库里的 `ontology_*` 表 | 建表和迁移；对话栏办理的台账和运行记录 |
-| `flywheelStore`、`flywheelStoreAgents`、`flywheelStoreJobs`、`flywheelStoreInsight`、`flywheelStoreReports` | `flywheel-store`（`migrate: false`）、`flywheel-store-agents`、`flywheel-store-jobs`、`flywheel-store-insight`、`flywheel-store-reports` → `@lyteboat/flywheel-store` 和它的四个子路径 | 打分进程存下的评分、统计、日报、任务计数和各 agent 的打分状态 | 新需求的合并、日报任务；库不存在或读不了时只报不可用（[1.6](#16-飞轮打分进程只读会话分数进数据库)） |
+| `flywheelStore`、`flywheelStoreAgents`、`flywheelStoreJobs`、`flywheelStoreInsight`、`flywheelStoreReports`、`flywheelStoreReviews`、`flywheelStoreIssues`、`flywheelStoreCases` | `flywheel-store`（`migrate: false`）、`flywheel-store-agents`、`flywheel-store-jobs`、`flywheel-store-insight`、`flywheel-store-reports`、`flywheel-store-reviews`、`flywheel-store-issues`、`flywheel-store-cases` → `@lyteboat/flywheel-store` 和它的七个子路径 | 打分进程存下的评分、统计、日报、评审的判定、任务和各 agent 的打分状态 | 新需求的合并、打分开关和速率、评审和问题的流转，以及日报、评审、草稿、重评四种任务；库不存在或读不了时只报不可用（[1.6](#16-飞轮打分进程只读会话分数进数据库)） |
 | `webServer` | `webserver` → dsh-host-webserver | — | 监听 `--host`、`--port`（默认 `127.0.0.1:8090`） |
 | `studioAuth` | `studio-auth` → `@lyteboat/studio-auth` | `studio/accounts.json`、`grants.json`、`token-secret`；网关模式下的共享密钥（凭据引用） | 角色授予（`grants.json`）；第一次用到时生成 `token-secret`；网关模式下第一次出现的身份记为 viewer（`lyteboat/plugins/studio-auth/src/index.ts`） |
-| 不发布服务 | `studio-api` → `@lyteboat/studio-api` | 上面这些服务和 `lyteboatDistro` | `studio/audit.jsonl`；admin 热修的 SKILL.md；`studio/eval-jobs/<运行 id>.json` 与 `.log`，并起 `lyteboat eval --run-id` 子进程（`lyteboat/plugins/studio-api/src/index.ts`） |
+| 不发布服务 | `studio-api` → `@lyteboat/studio-api` | 上面这些服务和 `lyteboatDistro` | `studio/audit.jsonl`；admin 热修的 SKILL.md；editor 从飞轮的问题转出的评测用例 `<agent>/evals/flywheel-*.yml`；`studio/eval-jobs/<运行 id>.json` 与 `.log`，并起 `lyteboat eval --run-id` 子进程（`lyteboat/plugins/studio-api/src/index.ts`） |
 | 不发布服务 | `studio-web` → `@lyteboat/studio-web` | 自己的 `lib/web/` | 不写 |
 | 不发布服务 | `lyteboat-studio` → `@lyteboat/studio` | `agentCatalog`、`webServer`、`studioAuth` | stdout 上的地址、登录方式和 agent 列表（`lyteboat/bundles/studio/src/index.ts` `LyteboatStudioRunner`） |
 
@@ -444,11 +444,11 @@ flowchart LR
 - Studio 起的评测运行是启动器 bin 的 `lyteboat eval --run-id` 子进程，在自己的进程组里（Studio 重启不会带走它），环境沿用 Studio 的，网关模式下去掉共享密钥所在的变量；同一 agent 同时一个、全局两个；停止发 SIGINT 给进程组；Studio 启动时还标着 running 的任务记为 interrupted，它的进程写完的运行照样列出（`lyteboat/plugins/studio-api/src/studio-eval-jobs.ts`）。
 - `studio/` 目录建成 0700，下面的文件 0600（`lyteboat/plugins/studio-auth/src/studio-files.ts` `writeStudioJson`）。
 
-**Studio 的写只有这几样**：账户与角色（运维的 `account` 命令、启动时的 `--admin`、网关模式下自动授予的 viewer，以及 admin 在系统抽屉「用户」页签里的授予和撤销；经 Studio 改不了自己的角色，最后一个 admin 降不了级）；admin 热修一个已有技能的 SKILL.md（`If-Match` 为读到的 sha256，按技能加载器的规则先校验，保存后重载 agent，加载器不认就还原；有发布锁的 agent 随后在左栏标为「偏离发布」，`lyteboat/plugins/studio-api/src/studio-skill-hotfix.ts`）；editor 及以上起、停、删评测运行，在对话栏里和 agent 对话，以及在「业务洞察」页并入新需求、重新生成日报（写进飞轮的数据库，见 [1.6](#16-飞轮打分进程只读会话分数进数据库)）。经 `/api/studio` 做的改动都追加到 `studio/audit.jsonl`：失败的登录、授予与撤销、Reload、热修、评测的起停删、对话栏的每条消息（不含正文）、新需求的合并和日报的重新生成（`lyteboat/plugins/studio-api/src/studio-audit.ts`）；`account` 命令、`--admin` 和网关的自动授予不经 API，不进审计日志。admin 的 Reload 只重新声明 agent，不写 agent 目录。
+**Studio 的写只有这几样**：账户与角色（运维的 `account` 命令、启动时的 `--admin`、网关模式下自动授予的 viewer，以及 admin 在系统抽屉「用户」页签里的授予和撤销；经 Studio 改不了自己的角色，最后一个 admin 降不了级）；admin 热修一个已有技能的 SKILL.md（`If-Match` 为读到的 sha256，按技能加载器的规则先校验，保存后重载 agent，加载器不认就还原；有发布锁的 agent 随后在左栏标为「偏离发布」，`lyteboat/plugins/studio-api/src/studio-skill-hotfix.ts`）；editor 及以上起、停、删评测运行，在对话栏里和 agent 对话，在「业务洞察」页并入新需求、重新生成日报，在「飞轮」页开关打分、发起和取消深度评审、确认和流转问题（这些写进飞轮的数据库），以及把确认的问题写成 agent 目录 `evals/` 下的评测用例。最后一样让 editor 能往 agent 目录里写文件，原先只有 admin 的热修能写；它只在 `evals/` 下新建文件，不覆盖已有的，也不重载 agent（见 [1.6](#16-飞轮打分进程只读会话分数进数据库)）。经 `/api/studio` 做的改动都追加到 `studio/audit.jsonl`：失败的登录、授予与撤销、Reload、热修、评测的起停删、对话栏的每条消息（不含正文）、新需求的合并、日报的重新生成和飞轮页的每个写操作（`lyteboat/plugins/studio-api/src/studio-audit.ts`）；`account` 命令、`--admin` 和网关的自动授予不经 API，不进审计日志。admin 的 Reload 只重新声明 agent，不写 agent 目录。
 
 ### 1.6 飞轮打分进程：只读会话，分数进数据库
 
-`lyteboat flywheel` 是和 serve、Studio 并列的第三个进程，给 serve 答完的轮次逐轮打分，每天给前一天写一份日报。profile `flywheel` 是 dsh-base、`@lyteboat/base`、`@lyteboat/flywheel`（`lyteboat/apps/cli/src/templates.ts`）。它和 serve 共用的只是 `$LYTEBOAT_HOME` 下的文件：读 serve 写的轮次指标和会话日志，往 SQLite 数据库里写评分和日报。Studio 读这个数据库，把分数和日报显示在页面上。它不建 agent 实例，不写任何会话，`hmr` 和 `session-projection-cache` 都禁掉（`lyteboat/bundles/flywheel/cordis.patch.yml`）。
+`lyteboat flywheel` 是和 serve、Studio 并列的第三个进程，给 serve 答完的轮次逐轮打分，每天给前一天写一份日报，并替 Studio 做深度评审和用例草稿的模型调用。profile `flywheel` 是 dsh-base、`@lyteboat/base`、`@lyteboat/flywheel`（`lyteboat/apps/cli/src/templates.ts`）。它和 serve 共用的只是 `$LYTEBOAT_HOME` 下的文件：读 serve 写的轮次指标和会话日志，往 SQLite 数据库里写评分和日报。Studio 读这个数据库，把分数和日报显示在页面上。它不建 agent 实例，不写任何会话，`hmr` 和 `session-projection-cache` 都禁掉（`lyteboat/bundles/flywheel/cordis.patch.yml`）。
 
 ```mermaid
 flowchart LR
@@ -456,9 +456,9 @@ flowchart LR
     rec["turn-metrics 记录器"]
   end
   subgraph FLYP["lyteboat flywheel 进程"]
-    worker["flywheel-worker<br/>发现、排队、预算、日报调度、清理"]
-    judge["flywheel-judge<br/>提示词、模型调用、校验、算分、写日报"]
-    fstore["flywheel-store<br/>评分、agent 状态与预算、任务队列、统计、日报"]
+    worker["flywheel-worker<br/>发现、排队、预算、评审和草稿任务、日报调度、清理"]
+    judge["flywheel-judge<br/>提示词、模型调用、校验、算分、写日报、深度评审、用例草稿"]
+    fstore["flywheel-store<br/>评分、agent 状态与预算、任务队列、统计、日报、评审、问题、用例草稿"]
     sidx["session-index<br/>turnMaterial"]
     dsql["datasource-sql<br/>SQLite、迁移"]
   end
@@ -478,10 +478,11 @@ flowchart LR
   worker -->|"任务、预算、结果"| fstore
   fstore --> dsql
   dsql --> db
-  studio -->|"读评分、统计、日报；写新需求的合并、日报任务"| db
+  studio -->|"读评分、统计、日报、评审和问题；写人的操作和排给打分进程的任务"| db
+  studio -->|"editor 写评测用例到 evals/"| agentdir
 ```
 
-看图里的三条边界：会话和指标只读，数据库是这个进程唯一写的地方，模型调用不经过任何会话。Studio 不经过打分进程，直接读同一个数据库。
+看图里的三条边界：会话和指标只读，数据库是这个进程唯一写的地方，模型调用不经过任何会话。Studio 不经过打分进程，直接读同一个数据库；要调模型的事，它往库里排任务，由打分进程领走。
 
 - **发现和排队。** worker 每隔 `scanIntervalMs`（默认 30 秒）读一遍轮次指标，给每个新结束、由真人用户发起、没被用户取消的轮次排一个打分任务；同一轮只排一次。一个 agent 从 worker 第一次把它告诉 store 的时刻起才打分（`FlywheelAgentState.startedAt`）。
 - **领任务和预算。** 任务带租约，一个任务同一时刻只租给一个进程。领任务时从 agent 的每日和每分钟 token 预算里预留一份，租约过期预留就退回，任务由下一次领取接手；拿着旧租约的写入会被拒绝。排队超过 `jobMaxAgeMs`（默认两天）的任务放弃。
@@ -489,8 +490,31 @@ flowchart LR
 - **打分调用不进会话日志。** 它不属于任何会话。复查要用的东西记在评分旁边：用的模型、评分标准和提示词的版本、每次调用的原始输出、材料被截掉了哪些部分、用了多少 token（`FlywheelTurnJudging`）。
 - **数据库。** `@lyteboat/datasource-sql` 打开 `$LYTEBOAT_HOME/db/lyteboat.sqlite`，在一把锁下跑各表拥有者的迁移，自己不认识任何表；飞轮的表和表上的全部 SQL 都在 `@lyteboat/flywheel-store` 里。只有常驻的打分进程和 `score --save` 建表、迁移：bundle 的 runner 调 `flywheelStore.migrate()`，store 行不带配置，所以只改 `timeZone` 的 patch 冲不掉迁移。迁移后表仍不可用，常驻进程什么都不启动，退出码 1，打印原因和处理办法。`status` 这类只读命令遇到没建好的库就报不可用。现在只支持 SQLite。
 - **日报。** worker 每天过了 `reportAfter`（默认 00:05）给每个在打分、没暂停的 agent 排前一天的日报任务。两个时刻按 agent 自己的时区算。前一天的评分没完就等：那天的轮次还有打分任务在排队或在跑，或者扫描还没越过那天的结尾；今天的任务不算。等到 `reportDeadline`（默认 06:00）还没完，就按已评的部分写。那天一轮都没评出来时，只有到了截止时刻评分仍没完、轮次指标里那天又确有该评的轮次，才写一份；更早的日子不补。日报任务和打分任务走同一个队列，从同一份预算里预留 `reserveTokensPerReport`。worker 从 store 取那天的统计和最多 `reportSampleLimit` 个样本轮次，从轮次指标数出那天的请求数，交给 judge 的 `writeDailyReport`，一次模型调用写成。模型写到输出上限被截断的日报照常存下，正文末尾加一行固定的说明（`FLYWHEEL_REPORT_CUT_OFF_NOTICE`）。日报记下覆盖范围：请求数、已评的轮次、有分数的轮次、没评完的轮次（`FlywheelDailyReportCoverage`）；还记下写它的模型和提示词版本（`FlywheelDailyReportStamp`），失败的那次记下任务结束时的失败码（`errorCode`）。每条引用带着会话 id 和轮次号。一天可以有多次尝试，从 1 编号；一次尝试和它的任务在同一个事务里开始，也在同一个事务里结束（`lyteboat/plugins/flywheel-store/src/reports.ts`）。
-- **Studio 读同一个数据库。** studio 组合挂 datasource-sql 和 store 的五个服务，store 行写着 `migrate: false`：Studio 不建飞轮的表、不迁移，也不挂 judge。数据库文件本身可能由本体的 ontology-store 先建好（serve 和 Studio 启动时都会建），这时里面没有飞轮的表。表不存在，或者这个构建读不了，store 就报不可用；`GET /api/studio/config/flywheel` 给出原因，`flywheel/` 下的路由回 `not_found`，页面上不出现任何飞轮入口（`lyteboat/plugins/studio-api/src/studio-flywheel-gate.ts`）。store 的统计（`flywheelStoreInsight`）只管评分，请求数和工具的调用、出错数由 studio-api 从轮次指标补上。Studio 往飞轮的表里只写两样。一是把一条新需求并入另一项能力：`mergeDemand` 只在能力行上记 `merged_into`，不改评分，统计在读的时候归并，已评的轮次因此跟着走。二是排一个日报任务（`flywheelStoreReports.begin`），由打分进程领走去写。打分进程在不在跑看心跳：agent 的 `heartbeatAt` 距今不到 studio-api 行的 `flywheelWorkerStaleMs`（默认 120 秒）才算在跑，否则重新生成日报被拒（`precondition_failed`）。打分进程正常停止时清掉自己的心跳（`flywheelStoreAgents.endHeartbeat`），Studio 立刻知道它停了；被强杀的要等心跳过期。飞轮的一天按 agent 打分状态里记的时区算，一个数据库只有一个时区，所以 studio 组合里 store 行的 `timeZone` 要和打分进程的一致。
-- **清理。** 每天过了 `purgeAfter`（默认 23:30，按库的时区算）清一次：评分的长文本、日报的正文和引用、失败原因的原文、已结束的任务留 `retentionDays` 天（默认 90）。日报按它写的是哪一天算，不看生成时间。分数、结论、失败码和日报的日期、修订号、覆盖范围留着。
+- **Studio 读同一个数据库。** studio 组合挂 datasource-sql 和 store 的八个服务，store 行写着 `migrate: false`：Studio 不建飞轮的表、不迁移，也不挂 judge。数据库文件本身可能由本体的 ontology-store 先建好（serve 和 Studio 启动时都会建），这时里面没有飞轮的表。表不存在，或者这个构建读不了，store 就报不可用；`GET /api/studio/config/flywheel` 给出原因，`flywheel/` 下的路由回 `not_found`，页面上不出现任何飞轮入口（`lyteboat/plugins/studio-api/src/studio-flywheel-gate.ts`）。store 的统计（`flywheelStoreInsight`）只管评分，请求数和工具的调用、出错数由 studio-api 从轮次指标补上。Studio 往飞轮的表里写的，除了下面三条讲的评审、问题和草稿，还有三样。一是把一条新需求并入另一项能力：`mergeDemand` 只在能力行上记 `merged_into`，不改评分，统计在读的时候归并，已评的轮次因此跟着走。二是排一个日报任务（`flywheelStoreReports.begin`），由打分进程领走去写。三是运行抽屉里的操作：开关一个 agent 的打分、暂停、调速率（都是 `flywheelStoreAgents.update`），以及给一天里该评的轮次重新排自动评分任务。打分进程在不在跑看心跳：agent 的 `heartbeatAt` 距今不到 studio-api 行的 `flywheelWorkerStaleMs`（默认 120 秒）才算在跑，否则重新生成日报、发起评审、重评一天、AI 生成草稿都被拒（`precondition_failed`）。发起评审、复检、重评一天和 AI 生成草稿的拒绝还在 `error.reason` 里写明是哪一种：打分关着（`scoring_off`）、agent 没有可用的评分模型（`no_judge_model`）、没有打分进程在服务它（`not_served`）。打分进程正常停止时清掉自己的心跳（`flywheelStoreAgents.endHeartbeat`），Studio 立刻知道它停了；被强杀的要等心跳过期。飞轮的一天按 agent 打分状态里记的时区算，一个数据库只有一个时区，所以 studio 组合里 store 行的 `timeZone` 要和打分进程的一致。
+- **深度评审。** 一次评审是 `flywheel_reviews` 的一行，圈进来的每一轮是 `flywheel_issues` 的一行，外加一个 `review` 任务，三样在同一个事务里写下（`flywheelStoreReviews.create`）。一次最多 `FLYWHEEL_REVIEW_MAX_TURNS`（200）轮，部署可以用 studio-api 行的 `flywheelReviewMaxTurns` 调低。worker 领到任务，取这一轮的内容、下一句提问、已有的自动评分和技能的 SKILL.md，交给 judge 的 `reviewTurn`。judge 做三次判定，已经有的不再问模型：只看问答的那次沿用已有的自动评分，没有才现评；对照技能正文判 `skill_compliance`，这一轮没有技能就跳过，低于 4 分的判定必须引这一轮的原文，没引就算输出无效，走修复那一轮；看用户下一句是不是不满，没有下一句就跳过。被准入拒掉的轮次按自动评分里的边界定结论，跑失败的轮次直接判 bad，都不调模型。下一句不满，或者后两次调用失败，会把 good 降成 uncertain。每轮一个任务，所以打分进程中途被杀也不丢进度：租约过期后，没判的轮次由下一次领取接手，判过的不重评。取消一次评审会结束它排队和在跑的任务，没判的轮次记为跳过。评审的每一轮都写完后，评审在事务提交之后才结算为 `completed`，两个进程同时写完最后两轮也不会漏。进程写完最后一轮、还没结算就退出的，由打分进程下一次扫描补上：`flywheelStoreJobs.abandon` 放弃超期任务之后，把所有还在 `running`、却没有待判轮次的评审都结算掉。暂停只停自动评分和日报，暂停的 agent 照样可以评审；预算用完时评审停在 `running`，预算回来接着评。
+- **问题台账。** 评审里判定不是 good 的一轮就是一条问题，和评审的那一轮是同一行。状态有 `open`、`confirmed`、`converted`、`fixed`、`verified`、`reopened`、`dismissed` 七种，哪个状态能做哪个动作写在 contracts 的 `FLYWHEEL_ISSUE_ACTION_STATUSES` 里，store、路由和页面的按钮都读它。状态只由人推动：复检只是再发起一次 `recheck` 评审，圈的是最早一次修复之后提问的轮次，评完由人看结果再点「已解决」或「复发」。已转用例、已修复、已验证、复发的问题不能再驳回或撤销（`flywheelStoreIssues.confirm` 回 `status_not_allowed`，路由回 `conflict`）。删一次评审只带走它 `open` 和 `dismissed` 的行。流转表见 [03 §4.18](03-agent-development.md#418-给线上对话打分lyteboat-flywheel-与-diagnosisyml)。
+- **转评测用例。** 草稿有两种。Studio 自己按规则从会话日志生成一份，不调模型。editor 点「AI 生成」时，Studio 只排一个 `draft` 任务（`flywheelStoreCases.requestDrafts`），打分进程领走，judge 的 `draftEvalCase` 用一次调用加一次修复写出提问和期望；模型不写请求上下文的值；写了 agent 没有的技能或工具，或者前置提问不是给它看过的那几句，都算输出无效。写成的草稿带着模型和提示词版本的戳（`FLYWHEEL_CASE_DRAFT_PROMPT_VERSION`）。任务排队期间问题被驳回或撤销了确认，不再允许转用例，这个任务就不调模型，以 `status_not_allowed` 失败。脱敏只在 Studio 进程里做，在两个时刻：每份草稿答给页面之前，用例写文件之前（`lyteboat/plugins/studio-api/src/studio-flywheel-redaction.ts`）。文件是 `<agent 目录>/evals/flywheel-<问题 id 前 12 位>.yml`，一个用例一个文件，用 `wx` 标志新建，已有同名文件就回 `conflict`，不动它。写完后路由用 `evalRecords` 重读用例，新文件加载不了就删掉并回 `invalid_request`。`evals/` 不计入 agent 的摘要，也不触发重载，所以写用例不影响正在跑的 agent；下次 `lyteboat release` 之前要重录基线。
+- **清理。** 每天过了 `purgeAfter`（默认 23:30，按库的时区算）清一次：评分的长文本、日报的正文和引用、失败原因的原文、已结束的任务留 `retentionDays` 天（默认 90）。日报按它写的是哪一天算，不看生成时间。分数、结论、失败码和日报的日期、修订号、覆盖范围留着。问题到期后清掉提问摘录、判定的长文本和用例草稿；状态是 `confirmed`、`converted`、`reopened` 的不清，人写的根因一直留着。评审行不清，要人来删。
+
+`flywheel/` 下现在有 34 条路由，都在同一道闸门后面（`gatedStudioFlywheelRoutes`）。原有 13 条是业务洞察页、概览和会话页用的。新增 21 条如下，带 ⚙ 的要有打分进程在服务这个 agent，否则回 `precondition_failed`；写操作都进审计日志。请求和回答的类型在 `@lyteboat/contracts/studio-flywheel`。
+
+| 用途 | 角色 | 路由 |
+|---|---|---|
+| 对话明细、单轮详情、当天的任务 | viewer 及以上 | `GET evaluations`、`GET turn`、`GET jobs` |
+| 运行抽屉的操作 | editor 及以上 | `POST agents/evaluation`、`POST monitoring`、`POST budget/rate`、`POST days/reassess` ⚙ |
+| 深度评审 | editor 及以上 | `GET reviews`、`GET reviews/:id`、`GET reviews/:id/turns`、`GET agents/:id/sessions/:sid/reviews`、`POST reviews` ⚙、`POST reviews/:id/cancel`、`DELETE reviews/:id` |
+| 问题台账 | editor 及以上 | `GET issues`、`POST issues/:id/confirm`、`POST issues/fix`、`POST issues/verify`（其中的复检 ⚙） |
+| 转评测用例 | editor 及以上 | `GET issues/:id/case-draft`、`POST issues/case-drafts` ⚙、`POST issues/cases` |
+
+viewer 读对话明细和单轮详情时，回答里的评审和问题字段一律是 `null`；`GET jobs` 只给 viewer 自动评分和日报两种任务。
+
+两个组合的 store 行也从五行变成八行：`flywheel-store`、`flywheel-store-agents`、`flywheel-store-jobs`、`flywheel-store-insight`、`flywheel-store-reports`，加上新的 `flywheel-store-reviews`、`flywheel-store-issues`、`flywheel-store-cases`（`lyteboat/bundles/flywheel/cordis.patch.yml`、`lyteboat/bundles/studio/cordis.patch.yml`）。新增的三个服务：
+
+| 服务 | 子路径 | 管什么 |
+|---|---|---|
+| `flywheelStoreReviews` | `./reviews` | 评审的建立、逐轮记判定、取消、删除、列表和每一轮 |
+| `flywheelStoreIssues` | `./issues` | 问题的确认与驳回、列表、标记修复、验证和复发 |
+| `flywheelStoreCases` | `./cases` | 排草稿任务、记草稿、把问题和写出的用例关联起来 |
 
 ---
 
@@ -1410,6 +1434,7 @@ flowchart LR
 | 飞轮（flywheel） | `lyteboat flywheel` 起的打分进程和它背后的包：给 serve 答完的轮次自动打分，分数存进数据库（[1.6](#16-飞轮打分进程只读会话分数进数据库)） |
 | 评分（evaluation）与判定（judging） | 评分是一轮对话按评分标准得到的结果：边界、各维度的分数、总分和结论（good、fair、bad、uncertain）。判定是 judge 做的一次评分，连同做它的模型、版本、用量和原始输出（`FlywheelTurnEvaluation`、`FlywheelTurnJudging`） |
 | 能力（capability） | 飞轮统计轮次时用的单位：agent 的一个技能是一项已建能力，另有一项「通用回答」；judge 发现没有能力承接的需求记为候选能力（`FlywheelCapability`） |
+| 深度评审（review）与问题（issue） | 深度评审是人在 Studio 里对一批轮次发起的再判一遍：沿用自动评分，再对照技能正文和用户的下一句（`FlywheelReview`、`FlywheelTurnReview`）。评审里判定不是 good 的一轮是一条问题，由人确认、转评测用例、标记修复、复检（`FlywheelIssue`，[1.6](#16-飞轮打分进程只读会话分数进数据库)） |
 | 轮次指标（turn metric） | serve 的 `@lyteboat/turn-metrics` 在每轮结束后写的一行 `LyteboatTurnMetric`，按轮开始的 UTC 日期放在 `$LYTEBOAT_HOME/run-metrics/<日期>.jsonl`；运行中的轮次在同目录 `running/` 的心跳文件里；Studio 的概览读它们 |
 | emit | 同步依次调用所有监听，不等 Promise，返回值被忽略，谁也不能否决（`up:vendor/cordis/src/events.ts:194`） |
 | parallel | 所有监听并发执行并等全部结束；有监听失败就抛 `AggregateError`（`events.ts:183`） |

@@ -15,8 +15,9 @@
  * good leaves groundedness unjudged, which makes the turn `uncertain`.
  *
  * It also writes an agent's daily report from the day's statistics and the
- * turns the report may quote, under the same rules: one model, nothing read
- * or written, a failure returned as data.
+ * turns the report may quote, judges one turn again for a deep review, and
+ * drafts the eval case of an issue, all under the same rules: one model,
+ * nothing read or written, a failure returned as data.
  * @module @lyteboat/flywheel-judge
  */
 
@@ -24,14 +25,15 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-llm'
 import { FLYWHEEL_AUTO_DIMENSIONS, FLYWHEEL_RUBRIC_VERSION } from '@lyteboat/contracts/flywheel'
 import type {
-  FlywheelAgentProfile, FlywheelCapabilityScores, FlywheelJudgeFailure, FlywheelJudgeModel, FlywheelJudgeOutcome, FlywheelJudgeReportOutcome,
-  FlywheelJudgeReportRequest, FlywheelJudgeTurnRequest, FlywheelTurnEvaluation, FlywheelTurnJudging, FlywheelTurnMaterial,
+  FlywheelAgentProfile, FlywheelCapabilityScores, FlywheelJudgeCaseDraftOutcome, FlywheelJudgeCaseDraftRequest, FlywheelJudgeOutcome, FlywheelJudgeReportOutcome,
+  FlywheelJudgeReportRequest, FlywheelJudgeReviewOutcome, FlywheelJudgeReviewRequest, FlywheelJudgeTurnRequest, FlywheelTurnEvaluation, FlywheelTurnJudging, FlywheelTurnMaterial,
 } from '@lyteboat/contracts/flywheel'
 import { readFlywheelAgentProfile } from './agent-profile.ts'
+import { draftFlywheelEvalCase } from './case-draft-judging.ts'
 import { flywheelJudgeConfigSchema, type FlywheelJudgeConfig } from './flywheel-judge-config.ts'
 import { callFlywheelJudgeModel } from './judge-model-call.ts'
 import { readFlywheelTurnOutput, readFlywheelVerificationOutput } from './judge-output.ts'
-import type { FlywheelJudgeOutputReading, FlywheelJudgedTurn } from './judge-output.ts'
+import type { FlywheelJudgedTurn } from './judge-output.ts'
 import {
   FLYWHEEL_JUDGE_NO_DETAIL_REQUEST, FLYWHEEL_JUDGE_PROMPT_VERSION, FLYWHEEL_JUDGE_TURN_REPAIR_SYSTEM, FLYWHEEL_JUDGE_VERIFICATION_REPAIR_SYSTEM,
   FLYWHEEL_JUDGE_VERIFICATION_SYSTEM, flywheelCapabilityDirectory, flywheelProfileSection, flywheelTurnSystemPrompt,
@@ -39,10 +41,13 @@ import {
 import { readFlywheelReportCitations } from './report-citations.ts'
 import { layOutFlywheelDailyReport } from './report-layout.ts'
 import { FLYWHEEL_REPORT_CUT_OFF_NOTICE, FLYWHEEL_REPORT_PROMPT_VERSION, FLYWHEEL_REPORT_SYSTEM, flywheelReportWithoutTurns } from './report-prompt.ts'
+import { judgeFlywheelReview } from './review-judging.ts'
 import { flywheelItemExcerpt, flywheelVerifiableToolsOf, layOutFlywheelTurn, layOutFlywheelVerification } from './turn-layout.ts'
 import type { FlywheelTurnLayout } from './turn-layout.ts'
 import { flywheelDimensionScoresOf, flywheelTotalScoreOf, flywheelVerdictOf } from './turn-scoring.ts'
 import { judgeFlywheelTurnWithoutModel } from './turn-without-model.ts'
+import { FLYWHEEL_JUDGE_FAILURE_MESSAGE_MAX_CHARS, callFlywheelJudgeValidated } from './validated-model-call.ts'
+import type { FlywheelJudgeCallFailure, FlywheelJudgeCalls, FlywheelJudgingCost } from './validated-model-call.ts'
 
 export type { FlywheelJudgeConfig } from './flywheel-judge-config.ts'
 
@@ -69,6 +74,25 @@ export interface FlywheelJudge {
    */
   writeDailyReport(request: FlywheelJudgeReportRequest, signal: AbortSignal): Promise<FlywheelJudgeReportOutcome>
   /**
+   * Judge one turn again for a deep review: on the question and the answer
+   * alone, which is the turn's stored automatic evaluation when the request
+   * carries one, against the active skill's own text, and by the user's next
+   * message.
+   * @param request - the turn's material read with the next question, the skill's text, the stored evaluation, and the model.
+   * @param signal - aborts the model calls.
+   * @returns the judging, or why there is none; it never throws for a model's failure.
+   */
+  reviewTurn(request: FlywheelJudgeReviewRequest, signal: AbortSignal): Promise<FlywheelJudgeReviewOutcome>
+  /**
+   * Draft the eval case of one issue: the questions that reproduce the
+   * problem and what the target turn must show. The draft holds no context
+   * value and names only skills and tools the request lists.
+   * @param request - the issue, its turn's material, the agent's skill and tool names, and the model.
+   * @param signal - aborts the model calls.
+   * @returns the draft with what it cost, or why there is none; it never throws for a model's failure.
+   */
+  draftEvalCase(request: FlywheelJudgeCaseDraftRequest, signal: AbortSignal): Promise<FlywheelJudgeCaseDraftOutcome>
+  /**
    * @param agentDir - an agent's directory.
    * @returns its diagnosis file, or undefined when it has none.
    * @throws when the file does not parse or fails its schema.
@@ -82,25 +106,8 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
-/** The most characters of a failure's message and of a verification error. */
-const FAILURE_MESSAGE_MAX_CHARS = 1_500
+/** The most characters of a verification error. */
 const VERIFICATION_ERROR_MAX_CHARS = 300
-
-/** What the calls of one judging cost so far; every call adds to it, failed ones included. */
-type FlywheelJudgingCost = Pick<FlywheelTurnJudging, 'modelCalls' | 'usedTokens' | 'rawOutputs'>
-
-type FlywheelJudgeCallFailure = Pick<FlywheelJudgeFailure, 'code' | 'message' | 'retryable'>
-
-/** One call whose output is validated, and sent back for repair when it fails. */
-type FlywheelValidatedCall<Judged> = {
-  system: string
-  repairSystem: string
-  payload: object
-  /** What a repaired output may name; sent with the repair request. */
-  repairNames: { capability_names: string[]; valid_evidence_seqs: number[]; valid_call_ids: string[] }
-  /** Read one raw output; `lastRound` says no repair follows. */
-  read(raw: string, lastRound: boolean): FlywheelJudgeOutputReading<Judged>
-}
 
 /** How the verification step ended: with the capabilities' final scores, or with a failure that ends the judging (the caller's abort, or one worth another try). */
 type FlywheelVerificationOutcome =
@@ -137,6 +144,19 @@ export default class FlywheelJudgeService extends Service implements FlywheelJud
     super(ctx, 'flywheelJudge')
   }
 
+  /** What a judging borrows of the service. */
+  private get calls(): FlywheelJudgeCalls {
+    return { llm: this.ctx.llm, judgeConfig: this.judgeConfig, logger: this.ctx.logger }
+  }
+
+  reviewTurn(request: FlywheelJudgeReviewRequest, signal: AbortSignal): Promise<FlywheelJudgeReviewOutcome> {
+    return judgeFlywheelReview({ ...this.calls, evaluateTurn: (turnRequest, turnSignal) => this.evaluateTurn(turnRequest, turnSignal) }, request, signal)
+  }
+
+  draftEvalCase(request: FlywheelJudgeCaseDraftRequest, signal: AbortSignal): Promise<FlywheelJudgeCaseDraftOutcome> {
+    return draftFlywheelEvalCase(this.calls, request, signal)
+  }
+
   readAgentProfile(agentDir: string): FlywheelAgentProfile | undefined {
     return readFlywheelAgentProfile(agentDir)
   }
@@ -157,7 +177,7 @@ export default class FlywheelJudgeService extends Service implements FlywheelJud
     const capabilityNames = new Set(request.capabilities.filter(capability => capability.kind === 'built' && capability.enabled).map(capability => capability.name))
     const itemSeqs = new Set(layout.payload.turn.items.map(item => item.seq))
     const callIds = new Set(flywheelVerifiableToolsOf(material).keys())
-    const scored = await this.callValidated<FlywheelJudgedTurn>({
+    const scored = await callFlywheelJudgeValidated<FlywheelJudgedTurn>(this.calls, {
       system: flywheelTurnSystemPrompt(profileSection.text, directory.text),
       repairSystem: FLYWHEEL_JUDGE_TURN_REPAIR_SYSTEM,
       payload: { known_demands: directory.knownDemands, ...layout.payload },
@@ -217,7 +237,7 @@ export default class FlywheelJudgeService extends Service implements FlywheelJud
     })
     const cost = { modelCalls: 1, usedTokens: answer.usedTokens }
     if (answer.kind === 'failed') {
-      return { ok: false, failure: { code: answer.code, message: answer.message.slice(0, FAILURE_MESSAGE_MAX_CHARS), retryable: answer.retryable, ...cost, rawOutputs: [] } }
+      return { ok: false, failure: { code: answer.code, message: answer.message.slice(0, FLYWHEEL_JUDGE_FAILURE_MESSAGE_MAX_CHARS), retryable: answer.retryable, ...cost, rawOutputs: [] } }
     }
     if (answer.text.trim() === '') {
       return { ok: false, failure: { code: 'invalid_output', message: 'the model wrote an empty report', retryable: false, ...cost, rawOutputs: [answer.text] } }
@@ -249,7 +269,7 @@ export default class FlywheelJudgeService extends Service implements FlywheelJud
     if (detailRequests.length === 0) return { ...unverified, cuts: [], verification: 'verification_failed', verificationError: FLYWHEEL_JUDGE_NO_DETAIL_REQUEST }
     const verification = layOutFlywheelVerification(request.material, layout, { capabilities: judged.needsDetail, requests: detailRequests }, this.judgeConfig)
     const itemSeqs = new Set(verification.payload.items.map(item => item.seq))
-    const checked = await this.callValidated({
+    const checked = await callFlywheelJudgeValidated(this.calls, {
       system: FLYWHEEL_JUDGE_VERIFICATION_SYSTEM,
       repairSystem: FLYWHEEL_JUDGE_VERIFICATION_REPAIR_SYSTEM,
       payload: verification.payload,
@@ -271,45 +291,5 @@ export default class FlywheelJudgeService extends Service implements FlywheelJud
       ? judged.attributions
       : [...judged.attributions.filter(attribution => attribution.category !== 'insufficient_evidence'), { category: 'insufficient_evidence' as const, explanation: insufficientEvidence }]
     return { kind: 'done', capabilities, attributions, cuts: verification.cuts, verification: 'verified' }
-  }
-
-  /**
-   * Call the model, validate its output, and send a rejected output back for
-   * repair with the errors quoted, as many rounds as configured.
-   */
-  private async callValidated<Judged>(
-    call: FlywheelValidatedCall<Judged>,
-    model: FlywheelJudgeModel,
-    signal: AbortSignal,
-    cost: FlywheelJudgingCost,
-  ): Promise<{ ok: true; judged: Judged } | { ok: false; failure: FlywheelJudgeCallFailure }> {
-    let system = call.system
-    let prompt = JSON.stringify(call.payload)
-    for (let round = 0; ; round += 1) {
-      const answer = await callFlywheelJudgeModel(this.ctx.llm, {
-        model,
-        system,
-        prompt,
-        maxTokens: this.judgeConfig.maxOutputTokens,
-        temperature: this.judgeConfig.temperature,
-        ...this.judgeConfig.reasoningEffort === undefined ? {} : { reasoningEffort: this.judgeConfig.reasoningEffort },
-        timeoutMs: this.judgeConfig.callTimeoutMs,
-        signal,
-      })
-      cost.modelCalls += 1
-      cost.usedTokens += answer.usedTokens
-      if (answer.kind === 'failed') {
-        return { ok: false, failure: { code: answer.code, message: answer.message.slice(0, FAILURE_MESSAGE_MAX_CHARS), retryable: answer.retryable } }
-      }
-      cost.rawOutputs.push(answer.text)
-      const lastRound = round >= this.judgeConfig.repairRounds
-      const reading = call.read(answer.text, lastRound)
-      if (reading.ok) return reading
-      const errors = [...answer.cutOff ? [`the output stopped at the limit of ${this.judgeConfig.maxOutputTokens} output tokens`] : [], ...reading.errors]
-      if (lastRound) return { ok: false, failure: { code: 'invalid_output', message: errors.join('; ').slice(0, FAILURE_MESSAGE_MAX_CHARS), retryable: false } }
-      this.ctx.logger.warn(`lyteboat flywheel judge: the model's output failed validation (${errors.length} errors); asking for a repair`)
-      system = call.repairSystem
-      prompt = JSON.stringify({ invalid_output: answer.text, validation_errors: errors, ...call.repairNames })
-    }
   }
 }

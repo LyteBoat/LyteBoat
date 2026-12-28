@@ -6,15 +6,19 @@
 
 import { useCallback } from 'react'
 import { studioApi } from './studio-api-client.ts'
+import { studioFlywheelIssuesPath, studioFlywheelTurnsPath } from './studio-flywheel-workspace.ts'
+import { StudioInsightDetailLink } from './studio-insight-detail-link.tsx'
 import { StudioInsightFunnel } from './studio-insight-funnel.tsx'
 import { StudioInsightLoadError, StudioInsightSectionHead } from './studio-insight-primitives.tsx'
 import { useStudioInsightReading } from './studio-insight-reading.ts'
 import { StudioInsightTrendChart } from './studio-insight-trend-chart.tsx'
-import { studioInsightWatchRows } from './studio-insight-watch-rows.ts'
+import { studioInsightWatchRows, type StudioInsightWatchTarget } from './studio-insight-watch-rows.ts'
 import type { StudioInsightWorkspace } from './studio-insight-workspace.ts'
 
 function StudioInsightWatchTable({ workspace }: { workspace: StudioInsightWorkspace }) {
-  const rows = workspace.alignment === null ? [] : studioInsightWatchRows(workspace.alignment)
+  const { agentId, range } = workspace
+  const rows = workspace.alignment === null ? [] : studioInsightWatchRows(workspace.alignment, workspace.openIssues)
+  const hrefOf = (target: StudioInsightWatchTarget) => target.kind === 'issues' ? studioFlywheelIssuesPath(agentId, 'open', range) : studioFlywheelTurnsPath(agentId, range, target.filter)
   return (
     <section>
       <StudioInsightSectionHead count={rows.length > 0 ? rows.length : undefined} title="待关注" />
@@ -26,6 +30,7 @@ function StudioInsightWatchTable({ workspace }: { workspace: StudioInsightWorksp
               <th style={{ width: 72 }}>级别</th>
               <th>事项</th>
               <th className="num">数字</th>
+              <th aria-label="操作" style={{ width: 40 }} />
             </tr>
           </thead>
           <tbody>
@@ -34,6 +39,7 @@ function StudioInsightWatchTable({ workspace }: { workspace: StudioInsightWorksp
                 <td><span className={`badge ${row.tone} flywheel-badge-plain`}>{row.badge}</span></td>
                 <td>{row.subject}{row.detail !== undefined && <> · <span className="flywheel-mono flywheel-small">{row.detail}</span></>}</td>
                 <td className="num">{row.figure}</td>
+                <td className="act">{row.target !== undefined && <StudioInsightDetailLink to={hrefOf(row.target)} />}</td>
               </tr>
             ))}
           </tbody>
@@ -62,7 +68,7 @@ export function StudioInsightOverviewTab({ workspace }: { workspace: StudioInsig
   return (
     <>
       <section className="flywheel-section">
-        <StudioInsightFunnel alignment={workspace.alignment} />
+        <StudioInsightFunnel alignment={workspace.alignment} turnsHref={filter => studioFlywheelTurnsPath(workspace.agentId, workspace.range, filter)} />
       </section>
       <div className="flywheel-cols flywheel-cols-main">
         <StudioInsightWatchTable workspace={workspace} />

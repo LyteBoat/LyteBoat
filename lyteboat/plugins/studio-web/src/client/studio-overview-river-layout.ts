@@ -89,6 +89,10 @@ export interface StudioRiverScoreColumn {
   insight: StudioRiverSpan
   /** The good turns on their way into 业务洞察; null without one. */
   insightBand: StudioRiverScoreBand | null
+  /** The 飞轮 output box, level with the low turns. */
+  flywheel: StudioRiverSpan
+  /** The low turns on their way into 飞轮; null without one. */
+  flywheelBand: StudioRiverScoreBand | null
 }
 
 /** The whole river; `columns` holds each column's x. */
@@ -205,16 +209,25 @@ function scoreBandsOf(agents: readonly StudioPlacedAgent[], spans: Pick<StudioRi
 }
 
 /**
- * The output boxes beside the scores: 业务洞察 level with the good turns, the
- * evals two boxes further down. The place between them, level with the low
- * turns, stays free for the page those turns lead to.
+ * The output boxes beside the scores: 业务洞察 level with the good turns,
+ * 飞轮 level with the low ones, and the evals under it.
  */
-function scoredOutputs({ good, low }: Pick<StudioRiverScoreColumn, 'good' | 'low'>, bodyHeight: number): { insight: StudioRiverSpan; evals: StudioRiverSpan } {
+function scoredOutputs({ good, low }: Pick<StudioRiverScoreColumn, 'good' | 'low'>, bodyHeight: number): { insight: StudioRiverSpan; flywheel: StudioRiverSpan; evals: StudioRiverSpan } {
   const boxesTop = HEADER_HEIGHT + OUTPUT_BOXES_TOP
   const bottom = HEADER_HEIGHT + bodyHeight
   const secondY = Math.max(boxesTop + OUTPUT_HEIGHT + OUTPUT_CAPTION_GAP, Math.min(low.y - OUTPUT_LOW_LEAD, bottom - 2 * OUTPUT_HEIGHT - OUTPUT_LINK_GAP))
   const insightY = Math.min(Math.max(good.y + good.height / 2 - OUTPUT_HEIGHT / 2, boxesTop), secondY - OUTPUT_CAPTION_GAP - OUTPUT_HEIGHT)
-  return { insight: { y: insightY, height: OUTPUT_HEIGHT }, evals: { y: secondY + OUTPUT_HEIGHT + OUTPUT_LINK_GAP, height: OUTPUT_HEIGHT } }
+  return {
+    insight: { y: insightY, height: OUTPUT_HEIGHT },
+    flywheel: { y: secondY, height: OUTPUT_HEIGHT },
+    evals: { y: secondY + OUTPUT_HEIGHT + OUTPUT_LINK_GAP, height: OUTPUT_HEIGHT },
+  }
+}
+
+/** The turns of one score on their way into an output box, no higher than the box and centered on it. */
+function outputBand(key: string, tone: StudioRiverScoreTone, from: StudioRiverSpan & { x: number }, box: StudioRiverSpan, x: number): StudioRiverScoreBand {
+  const height = Math.min(from.height, box.height)
+  return { key, tone, from, to: { x, y: box.y + (box.height - height) / 2, height } }
 }
 
 /** Lay `model` out at `width`. */
@@ -234,8 +247,8 @@ export function studioRiverLayout(model: StudioRiverModel, width: number): Studi
   }
   const scoreX = Math.round(AGENT_X + (outputX - AGENT_X) * SCORE_COLUMN_SHARE)
   const spans = scoreSpans(model.scores, pxPerTurn, bodyHeight)
-  const { insight, evals } = scoredOutputs(spans, bodyHeight)
-  const insightHeight = Math.min(spans.good.height, insight.height)
+  const { insight, flywheel, evals } = scoredOutputs(spans, bodyHeight)
+  const leavesAt = scoreX + STUDIO_RIVER_SKILL_BAR
   return {
     ...shared,
     output: { ...evals, width: OUTPUT_WIDTH },
@@ -244,9 +257,9 @@ export function studioRiverLayout(model: StudioRiverModel, width: number): Studi
       ...spans,
       bands: scoreBandsOf(agents, spans, pxPerTurn, columns.skill + STUDIO_RIVER_SKILL_BAR, scoreX),
       insight,
-      insightBand: model.scores.goodCount > 0
-        ? { key: 'good', tone: 'flow', from: { x: scoreX + STUDIO_RIVER_SKILL_BAR, ...spans.good }, to: { x: outputX, y: insight.y + (insight.height - insightHeight) / 2, height: insightHeight } }
-        : null,
+      insightBand: model.scores.goodCount > 0 ? outputBand('good', 'flow', { x: leavesAt, ...spans.good }, insight, outputX) : null,
+      flywheel,
+      flywheelBand: model.scores.lowCount > 0 ? outputBand('low', 'low', { x: leavesAt, ...spans.low }, flywheel, outputX) : null,
     },
   }
 }

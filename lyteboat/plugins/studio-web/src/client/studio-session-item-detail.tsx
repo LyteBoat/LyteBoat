@@ -73,10 +73,11 @@ function studioSessionTraceFacts(traceId: string | undefined, template: string |
   }]
 }
 
-function StudioSessionUserDetail({ item, frame, score, traceTemplate }: {
+function StudioSessionUserDetail({ item, frame, score, review, traceTemplate }: {
   item: StudioSessionUserItem
   frame: StudioSessionDetailFrame
   score: StudioFlywheelTurnScore | undefined
+  review: ReactNode
   traceTemplate: string | undefined
 }) {
   const { agent, intake } = item.request ?? {}
@@ -105,6 +106,7 @@ function StudioSessionUserDetail({ item, frame, score, traceTemplate }: {
         </StudioSessionDetailBlock>
       )}
       {score !== undefined && <StudioFlywheelScoreLines score={score} />}
+      {review}
       {frame.raw}
     </StudioSessionDetailTable>
   )
@@ -244,13 +246,15 @@ function StudioSessionAuxDetail({ item, frame }: { item: StudioSessionAuxItem; f
  * The detail of an opened row; a marker has none.
  * @param index - the row's place in the timeline.
  * @param score - the automatic score the row carries, shown in full under the turn's question.
+ * @param review - the lines of the turn's deep review, under the score of the turn's question.
  * @param traceTemplate - the configured trace link, when there is one.
  * @param onOpenRecord - opens the row's stored record.
  */
-export function StudioSessionRowDetail({ row: { item, step }, index, score, traceTemplate, onOpenRecord }: {
+export function StudioSessionRowDetail({ row: { item, step }, index, score, review, traceTemplate, onOpenRecord }: {
   row: StudioSessionRow
   index: number
   score: StudioFlywheelTurnScore | undefined
+  review?: ReactNode
   traceTemplate: string | undefined
   onOpenRecord(): void
 }) {
@@ -260,7 +264,7 @@ export function StudioSessionRowDetail({ row: { item, step }, index, score, trac
     raw: <StudioSessionDetailLine label="原始记录"><StudioSessionDetailAction count="JSON" onClick={onOpenRecord}>打开</StudioSessionDetailAction></StudioSessionDetailLine>,
   }
   switch (item.kind) {
-    case 'user': return <StudioSessionUserDetail frame={frame} item={item} score={score} traceTemplate={traceTemplate} />
+    case 'user': return <StudioSessionUserDetail frame={frame} item={item} review={review} score={score} traceTemplate={traceTemplate} />
     case 'assistant': return <StudioSessionAssistantDetail frame={frame} item={item} />
     case 'tool': return <StudioSessionToolDetail frame={frame} item={item} step={step} />
     case 'skill': return <StudioSessionDetailTable facts={[...frame.lead, { label: '技能', value: item.skill, mono: true, title: item.skill }, frame.time]}>{frame.raw}</StudioSessionDetailTable>

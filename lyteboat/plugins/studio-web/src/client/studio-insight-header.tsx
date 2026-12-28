@@ -1,7 +1,9 @@
 /**
- * The 业务洞察 page's head, one row: the tabs on the left; on the right the
- * agent's scoring state, the days, and the refresh. The days and the refresh
- * show once the scoring state and the days are known.
+ * The head the 业务洞察 page and the 飞轮 page share, one row: the tabs on the
+ * left; on the right the agent's scoring state, the days, 「运行」, and the
+ * refresh. The days, 「运行」, and the refresh show once the scoring state and
+ * the days are known; a tab whose content does not follow the days shows no
+ * date control.
  * @module @lyteboat/studio-web/client/studio-insight-header
  */
 
@@ -14,7 +16,6 @@ import type { StudioDayRange } from './studio-days.ts'
 import { RefreshIcon } from './studio-icons.tsx'
 import { studioInsightMarkedDays } from './studio-insight-days.ts'
 import { studioInsightStatusBadge } from './studio-insight-status-badge.ts'
-import { STUDIO_INSIGHT_TABS, type StudioInsightTabId } from './studio-insight-workspace.ts'
 
 function StudioInsightStatusBadgeView({ status }: { status: StudioFlywheelStatus | null }) {
   const badge = studioInsightStatusBadge(status)
@@ -28,37 +29,48 @@ function StudioInsightStatusBadgeView({ status }: { status: StudioFlywheelStatus
 }
 
 /**
+ * @param title - the page's name, for screen readers only.
+ * @param tabs - the tabs the user sees; `count` is set after a tab's label, and an `undated` tab hides the date control while it is the active one.
  * @param range - the days the page shows; null until they are known.
  * @param today - the agent's today; null until it is known.
  * @param latestDay - the agent's latest day with a judged turn.
  * @param tabHref - where a tab's link goes.
+ * @param onOpenRun - opens the 运行 drawer.
  */
-export function StudioInsightHeader({ agentId, activeTab, status, range, today, latestDay, tabHref, onSelectRange, onRefresh }: {
+export function StudioInsightHeader<TabId extends string>({ title, agentId, tabs, activeTab, status, range, today, latestDay, tabHref, onSelectRange, onOpenRun, onRefresh }: {
+  title: string
   agentId: string
-  activeTab: StudioInsightTabId
+  tabs: readonly { id: TabId; label: string; count?: string; undated?: boolean }[]
+  activeTab: TabId
   status: StudioFlywheelStatus | null
   range: StudioDayRange | null
   today: string | null
   latestDay: string | null
-  tabHref(tab: StudioInsightTabId): string
+  tabHref(tab: TabId): string
   onSelectRange(range: StudioDayRange): void
+  onOpenRun(): void
   onRefresh(): void
 }) {
   const loadMarkedDays = useCallback(async (month: string) => studioInsightMarkedDays(await studioApi.flywheelCalendar(agentId, month)), [agentId])
+  const dated = tabs.find(tab => tab.id === activeTab)?.undated !== true
 
   return (
     <div className="flywheel-head">
-      <h1 className="sr-only">业务洞察</h1>
-      <nav aria-label="业务洞察分区" className="flywheel-tabs">
-        {STUDIO_INSIGHT_TABS.map(tab => (
-          <NavLink className={`flywheel-tab ${tab.id === activeTab ? 'active' : ''}`} key={tab.id} to={tabHref(tab.id)}>{tab.label}</NavLink>
+      <h1 className="sr-only">{title}</h1>
+      <nav aria-label={`${title}分区`} className="flywheel-tabs">
+        {tabs.map(tab => (
+          <NavLink className={`flywheel-tab ${tab.id === activeTab ? 'active' : ''}`} key={tab.id} to={tabHref(tab.id)}>
+            {tab.label}
+            {tab.count !== undefined && <span className="flywheel-count">{tab.count}</span>}
+          </NavLink>
         ))}
       </nav>
       <div className="flywheel-head-tools">
         <StudioInsightStatusBadgeView status={status} />
         {status !== null && range !== null && today !== null && (
           <>
-            <StudioDateRange latestDay={latestDay} loadMarkedDays={loadMarkedDays} onSelect={onSelectRange} range={range} today={today} />
+            {dated && <StudioDateRange latestDay={latestDay} loadMarkedDays={loadMarkedDays} onSelect={onSelectRange} range={range} today={today} />}
+            <button className="btn" onClick={onOpenRun} type="button">运行</button>
             <button aria-label="刷新" className="flywheel-icon-button" onClick={onRefresh} title="刷新" type="button"><RefreshIcon /></button>
           </>
         )}

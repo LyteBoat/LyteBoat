@@ -1,6 +1,6 @@
 /**
  * The Studio API with the flywheel's store beside it, as the flywheel specs
- * call it: the SQL datasource and the store's five services are mounted on
+ * call it: the SQL datasource and the store's eight services are mounted on
  * the Studio fixture's host over one database file, and seeded through those
  * services. Turn metrics are written as serve's recorder writes them.
  */
@@ -12,9 +12,12 @@ import type { FlywheelDailyReportReference, FlywheelEvaluationRecord, FlywheelJo
 import DatasourceSqlService from '@lyteboat/datasource-sql'
 import FlywheelStoreService, { type Config as FlywheelStoreConfig } from '@lyteboat/flywheel-store'
 import FlywheelStoreAgentsService from '@lyteboat/flywheel-store/agents'
+import FlywheelStoreCasesService from '@lyteboat/flywheel-store/cases'
 import FlywheelStoreInsightService from '@lyteboat/flywheel-store/insight'
+import FlywheelStoreIssuesService from '@lyteboat/flywheel-store/issues'
 import FlywheelStoreJobsService from '@lyteboat/flywheel-store/jobs'
 import FlywheelStoreReportsService from '@lyteboat/flywheel-store/reports'
+import FlywheelStoreReviewsService from '@lyteboat/flywheel-store/reviews'
 import type { StudioApiConfig } from '@lyteboat/studio-api'
 import { MockAdapter, createLyteboatUnitHost } from '@lyteboat/testkit'
 import { studioFixture, type StudioFixture } from './studio-fixture.ts'
@@ -54,7 +57,7 @@ interface StudioFlywheelFixture {
 }
 
 /**
- * Mount the datasource and the store's five services on a host.
+ * Mount the datasource and the store's eight services on a host.
  * @param ctx - the host.
  * @param file - the database file.
  * @param storeConfig - the store's settings.
@@ -66,6 +69,9 @@ async function mountStudioFlywheelStore(ctx: Context, file: string, storeConfig:
   await ctx.plugin(FlywheelStoreJobsService)
   await ctx.plugin(FlywheelStoreInsightService)
   await ctx.plugin(FlywheelStoreReportsService)
+  await ctx.plugin(FlywheelStoreReviewsService)
+  await ctx.plugin(FlywheelStoreIssuesService)
+  await ctx.plugin(FlywheelStoreCasesService)
 }
 
 /**
@@ -81,10 +87,10 @@ export async function scoringProcessHost(file: string): Promise<Context> {
 
 /**
  * Start the Studio API and mount the flywheel's store on its host.
- * @param options - `store`: the store's settings, a store that migrates when absent, none at all when false; `config`: the Studio API's.
+ * @param options - `store`: the store's settings, a store that migrates when absent, none at all when false; `config`: the Studio API's; `workspace`: add the `ledger` agent, which has skills and tools.
  */
-export async function studioFlywheelFixture(options: { store?: FlywheelStoreConfig | false; config?: StudioApiConfig } = {}): Promise<StudioFlywheelFixture> {
-  const studio = await studioFixture(options.config ?? {})
+export async function studioFlywheelFixture(options: { store?: FlywheelStoreConfig | false; config?: StudioApiConfig; workspace?: boolean } = {}): Promise<StudioFlywheelFixture> {
+  const studio = await studioFixture(options.config ?? {}, options.workspace === true ? { workspace: true } : {})
   mkdirSync(studio.metricsDir, { recursive: true })
   const file = join(studio.root, 'db', 'lyteboat.sqlite')
   if (options.store !== false) await mountStudioFlywheelStore(studio.ctx, file, options.store ?? { migrate: true })

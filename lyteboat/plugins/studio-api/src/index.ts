@@ -25,7 +25,10 @@
  * launcher did not start has none of. The flywheel's endpoints (`flywheel/*`)
  * exist while the flywheel's store services are mounted, and answer while
  * the store says its tables can be used; `config/flywheel` tells the pages
- * which it is.
+ * which it is. Through them an editor writes one more kind of file into an
+ * agent's directory: the eval case of an issue, under `evals/`, with the
+ * formats of `flywheelRedactions` taken out of its text. A deep review holds
+ * at most `flywheelReviewMaxTurns` turns.
  * @module @lyteboat/studio-api
  */
 
@@ -38,12 +41,16 @@ import type {} from '@lyteboat/agent-catalog'
 import type {} from '@lyteboat/agent-inspector'
 import type {} from '@lyteboat/chat-api'
 import type {} from '@lyteboat/contracts'
+import { FLYWHEEL_REVIEW_MAX_TURNS } from '@lyteboat/contracts/flywheel'
 import type {} from '@lyteboat/eval-runner/records'
 import type { FlywheelStore } from '@lyteboat/flywheel-store'
 import type {} from '@lyteboat/flywheel-store/agents'
+import type {} from '@lyteboat/flywheel-store/cases'
 import type {} from '@lyteboat/flywheel-store/insight'
+import type {} from '@lyteboat/flywheel-store/issues'
 import type {} from '@lyteboat/flywheel-store/jobs'
 import type {} from '@lyteboat/flywheel-store/reports'
+import type {} from '@lyteboat/flywheel-store/reviews'
 import type {} from '@lyteboat/ontology'
 import type {} from '@lyteboat/ontology-store/runs'
 import type {} from '@lyteboat/session-index'
@@ -59,12 +66,18 @@ import { studioDashboardRoutes } from './studio-dashboard-routes.ts'
 import { StudioEvalJobs } from './studio-eval-jobs.ts'
 import { studioEvalRoutes } from './studio-eval-routes.ts'
 import { studioFlywheelAgentRoutes } from './studio-flywheel-agent-routes.ts'
+import { studioFlywheelCaseRoutes } from './studio-flywheel-case-routes.ts'
 import { gatedStudioFlywheelRoutes, studioFlywheelGateRoutes } from './studio-flywheel-gate.ts'
 import { studioFlywheelInsightRoutes } from './studio-flywheel-insight-routes.ts'
+import { studioFlywheelIssueRoutes } from './studio-flywheel-issue-routes.ts'
+import { StudioFlywheelIssueWrites } from './studio-flywheel-issue-writes.ts'
 import { StudioFlywheelMergeCounts } from './studio-flywheel-merge-counts.ts'
+import { STUDIO_FLYWHEEL_DEFAULT_REDACTIONS, compileStudioFlywheelRedactions, studioFlywheelDefaultRedactionsLeftOut, type StudioFlywheelRedactionRule } from './studio-flywheel-redaction.ts'
 import { studioFlywheelReportRoutes } from './studio-flywheel-report-routes.ts'
+import { studioFlywheelReviewRoutes } from './studio-flywheel-review-routes.ts'
 import { studioFlywheelScoreRoutes } from './studio-flywheel-score-routes.ts'
 import type { StudioFlywheelServices } from './studio-flywheel-services.ts'
+import { studioFlywheelTurnRoutes } from './studio-flywheel-turn-routes.ts'
 import { studioOntologyRoutes, type StudioOntologyServices } from './studio-ontology-routes.ts'
 import { studioOverviewRoutes } from './studio-overview-routes.ts'
 import { studioSessionRoutes } from './studio-session-routes.ts'
@@ -92,16 +105,28 @@ export interface StudioApiConfig {
   maxBodyBytes?: number
   /** The launcher's bin an eval run starts (`node <bin> eval …`); without it the Studio cannot start one. */
   lyteboatBin?: string
-  /** A scoring process serves an agent while its last heartbeat is younger than this; default two minutes. Without one, regenerating a daily report is refused. */
+  /** A scoring process serves an agent while its last heartbeat is younger than this; default two minutes. Without one, regenerating a daily report, starting a deep review, and asking for an eval case draft are refused. */
   flywheelWorkerStaleMs?: number
+  /**
+   * The formats taken out of an eval case's text before it leaves the Studio,
+   * applied in order: each match of `pattern` (a regular expression) becomes
+   * `placeholder`. Default: an email address, an 18-character id number, a
+   * run of 12 or more digits, and an 11-digit mobile number. A deployment
+   * that sets it lists every format it wants, its own (a customer number,
+   * say) among them: the list replaces the defaults, and a default format it
+   * leaves out is reported at load.
+   */
+  flywheelRedactions?: StudioFlywheelRedactionRule[]
+  /** The most turns one deep review holds, from 1 to {@link FLYWHEEL_REVIEW_MAX_TURNS}, which is the default. */
+  flywheelReviewMaxTurns?: number
 }
 
-const STUDIO_API_CONFIG_KEYS = new Set(['dir', 'trustedHosts', 'agentRoots', 'lyteboatVersion', 'traceLinkTemplate', 'timeZone', 'maskedEnv', 'maxBodyBytes', 'lyteboatBin', 'flywheelWorkerStaleMs'])
+const STUDIO_API_CONFIG_KEYS = new Set(['dir', 'trustedHosts', 'agentRoots', 'lyteboatVersion', 'traceLinkTemplate', 'timeZone', 'maskedEnv', 'maxBodyBytes', 'lyteboatBin', 'flywheelWorkerStaleMs', 'flywheelRedactions', 'flywheelReviewMaxTurns'])
 
 const STUDIO_DEFAULT_FLYWHEEL_WORKER_STALE_MS = 120_000
 
 /** The flywheel's store services: the endpoints under `flywheel/` are mounted while all of them are. */
-const STUDIO_FLYWHEEL_STORE_SERVICES = ['flywheelStore', 'flywheelStoreAgents', 'flywheelStoreJobs', 'flywheelStoreInsight', 'flywheelStoreReports'] as const
+const STUDIO_FLYWHEEL_STORE_SERVICES = ['flywheelStore', 'flywheelStoreAgents', 'flywheelStoreJobs', 'flywheelStoreInsight', 'flywheelStoreReports', 'flywheelStoreReviews', 'flywheelStoreIssues', 'flywheelStoreCases'] as const
 
 const STUDIO_DEFAULT_TIME_ZONE = 'Asia/Shanghai'
 
@@ -126,13 +151,15 @@ export default class StudioApiRoutes {
     maxBodyBytes: z.natural().default(1024 * 1024),
     lyteboatBin: z.string(),
     flywheelWorkerStaleMs: z.natural().min(1).default(STUDIO_DEFAULT_FLYWHEEL_WORKER_STALE_MS),
+    flywheelRedactions: z.array(z.object({ name: z.string().required(), pattern: z.string().required(), placeholder: z.string().required() })).default([...STUDIO_FLYWHEEL_DEFAULT_REDACTIONS]),
+    flywheelReviewMaxTurns: z.natural().min(1).max(FLYWHEEL_REVIEW_MAX_TURNS).default(FLYWHEEL_REVIEW_MAX_TURNS),
   })
 
   /**
    * Register `/api/studio` on the web server.
    * @param ctx - plugin context carrying the web server, studioAuth, the agent catalog, inspector, and session index, the turn-metrics reader, the eval records, and the distro marker.
    * @param studioApiConfig - the validated config.
-   * @throws when a config key is unknown or the trace link template has no `{trace_id}`, or the time zone does not exist.
+   * @throws when a config key is unknown or the trace link template has no `{trace_id}`, the time zone does not exist, or a redaction's pattern does not compile or matches a placeholder.
    */
   constructor(ctx: Context, studioApiConfig: StudioApiConfig) {
     // schemastery passes unknown keys through; a misspelt one must not be ignored.
@@ -142,6 +169,10 @@ export default class StudioApiRoutes {
       throw new Error('studio-api: traceLinkTemplate must hold {trace_id}, where a session\'s trace id goes')
     }
     const calendar = new StudioCalendar(studioApiConfig.timeZone ?? STUDIO_DEFAULT_TIME_ZONE)
+    const redactionRules = studioApiConfig.flywheelRedactions ?? STUDIO_FLYWHEEL_DEFAULT_REDACTIONS
+    const redactions = compileStudioFlywheelRedactions(redactionRules)
+    const leftOut = studioFlywheelDefaultRedactionsLeftOut(redactionRules)
+    if (leftOut.length > 0) ctx.logger.warn(`lyteboat studio api: flywheelRedactions replaces the default formats and leaves out ${leftOut.join(', ')}, so an eval case's text keeps what ${leftOut.length === 1 ? 'that format' : 'those formats'} would take out; list ${leftOut.length === 1 ? 'it' : 'them'} to keep redacting`)
     const studioDir = studioApiConfig.dir ?? dshHomePath('studio')
     const audit = new StudioAudit(studioDir, message => ctx.logger.warn(message))
     const jobs = new StudioEvalJobs(studioDir, studioApiConfig.lyteboatBin === undefined ? undefined : {
@@ -188,12 +219,21 @@ export default class StudioApiRoutes {
         jobs: flywheelCtx.flywheelStoreJobs,
         insight: flywheelCtx.flywheelStoreInsight,
         reports: flywheelCtx.flywheelStoreReports,
+        reviews: flywheelCtx.flywheelStoreReviews,
+        issues: flywheelCtx.flywheelStoreIssues,
+        cases: flywheelCtx.flywheelStoreCases,
         catalog: ctx.agentCatalog,
+        inspector: ctx.agentInspector,
         metrics: ctx.turnMetricsReader,
+        sessions: ctx.sessionIndex,
+        records: ctx.evalRecords,
+        redactions,
         calendar,
         audit,
         merges: new StudioFlywheelMergeCounts(),
+        issueWrites: new StudioFlywheelIssueWrites(),
         workerStaleMs: studioApiConfig.flywheelWorkerStaleMs ?? STUDIO_DEFAULT_FLYWHEEL_WORKER_STALE_MS,
+        reviewMaxTurns: studioApiConfig.flywheelReviewMaxTurns ?? FLYWHEEL_REVIEW_MAX_TURNS,
         warn: message => ctx.logger.warn(message),
       }
       flywheelCtx.effect(() => {
@@ -203,6 +243,10 @@ export default class StudioApiRoutes {
           ...studioFlywheelInsightRoutes(services),
           ...studioFlywheelReportRoutes(services),
           ...studioFlywheelScoreRoutes(services),
+          ...studioFlywheelTurnRoutes(services),
+          ...studioFlywheelReviewRoutes(services),
+          ...studioFlywheelIssueRoutes(services),
+          ...studioFlywheelCaseRoutes(services),
         ]))
         return () => {
           flywheelStore = undefined

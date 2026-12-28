@@ -12,8 +12,12 @@ import type { FlywheelInsightTurn } from './insight-turn-rows.ts'
 
 type FlywheelFunnelStage = 'rejected' | 'run_error' | 'new_demand' | 'unmatched' | 'context_loss' | 'clarifying' | 'low_score' | 'delivered'
 
-/** The stage of a turn: the first that holds, in the order the funnel loses turns. */
-function flywheelFunnelStageOf(turn: FlywheelInsightTurn, capabilities: FlywheelInsightCapabilityIndex): FlywheelFunnelStage {
+/**
+ * @param turn - a judged turn.
+ * @param capabilities - the agent's capabilities.
+ * @returns the stage of the turn: the first that holds, in the order the funnel loses turns.
+ */
+export function flywheelFunnelStageOf(turn: FlywheelInsightTurn, capabilities: FlywheelInsightCapabilityIndex): FlywheelFunnelStage {
   if (turn.rejected) return 'rejected'
   if (turn.runError) return 'run_error'
   if (turn.newDemandCapabilityId !== undefined) return 'new_demand'

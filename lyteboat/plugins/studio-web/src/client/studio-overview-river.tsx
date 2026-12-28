@@ -2,14 +2,15 @@
  * The lower half of the overview: agents, their skills, and the evals that
  * come out of them, as bands whose height is the number of turns. With the
  * flywheel's scores the bands go on from the skills to how the turns scored,
- * and the good ones into 业务洞察.
+ * the good ones into 业务洞察 and the low ones into 飞轮, whose box is tied
+ * to the evals' by the issues that became eval cases.
  * @module @lyteboat/studio-web/client/studio-overview-river
  */
 
 import { Link } from 'react-router-dom'
 import { StudioFlowStreaks } from './studio-drawing-flow-streaks.tsx'
 import { studioDrawingCount, studioDrawingFitText, studioDrawingTextWidth } from './studio-drawing-text.ts'
-import type { StudioFlywheelInsightStop } from './studio-flywheel-score-overview.ts'
+import { studioFlywheelBacklogTone, type StudioFlywheelBacklog, type StudioFlywheelInsightStop, type StudioFlywheelIssuesStop } from './studio-flywheel-score-overview.ts'
 import { STUDIO_FLYWHEEL_LOW_TURN_BELOW } from './studio-flywheel-scoring.ts'
 import type { StudioLoad } from './studio-load-state.ts'
 import type { StudioOverviewEvals } from './studio-overview-evals-summary.ts'
@@ -41,6 +42,8 @@ const LOW_STREAK_SECONDS = 8
 const LOW_STREAK_PHASE = 0.3
 /** The streak into 业务洞察 runs near the band's upper edge, clear of the score's name. */
 const INSIGHT_STREAK = { share: 0.2, phase: 0.11 }
+/** The streak into 飞轮 runs along the middle of its band. */
+const FLYWHEEL_STREAK = { share: 0.5, phase: 0.43, seconds: 7 }
 const SCORE_LABEL_WIDTH = 100
 const COURSE_START_MIN = 0.2
 const COURSE_START_MAX = 0.8
@@ -135,7 +138,7 @@ function RiverScoreLabels({ column, scores }: { column: StudioRiverScoreColumn; 
       {scores.goodCount + scores.lowCount > 0 && (
         <>
           <RiverScoreLabel count={scores.goodCount} label={GOOD_LABEL} span={column.good} to={scores.goodTo} tone="flow" x={column.x} />
-          <RiverScoreLabel count={scores.lowCount} label={LOW_LABEL} span={column.low} to={null} tone="low" x={column.x} />
+          <RiverScoreLabel count={scores.lowCount} label={LOW_LABEL} span={column.low} to={scores.lowTo} tone="low" x={column.x} />
         </>
       )}
       <RiverScoreLabel count={scores.unscoredCount} label="没评分" span={column.unscored} to={null} tone="unscored" x={column.x} />
@@ -143,17 +146,19 @@ function RiverScoreLabels({ column, scores }: { column: StudioRiverScoreColumn; 
   )
 }
 
-function RiverOutputBox({ name, figure: { value, text, note, to }, x, width, span: { y, height } }: {
+/** @param warn - whether the box's outline says that work waits behind it. */
+function RiverOutputBox({ name, figure: { value, text, note, to }, x, width, span: { y, height }, warn = false }: {
   name: string
   figure: RiverOutputFigure
   x: number
   width: number
   span: { y: number; height: number }
+  warn?: boolean
 }) {
   const textX = x + 16
   return (
     <Link aria-label={`${name}：${value ?? ''} ${text}`} className="overview-link" to={to}>
-      <rect className="overview-output" height={height} rx="6" width={width} x={x} y={y} />
+      <rect className={warn ? 'overview-output overview-output-warn' : 'overview-output'} height={height} rx="6" width={width} x={x} y={y} />
       <text className="overview-name" x={textX} y={y + 24}>{name}</text>
       <text className="overview-chevron" textAnchor="end" x={x + width - 16} y={y + 24}>›</text>
       <text x={textX} y={y + 49}>
@@ -165,8 +170,22 @@ function RiverOutputBox({ name, figure: { value, text, note, to }, x, width, spa
   )
 }
 
-/** The few bands a streak runs along: each agent's busiest skill, a skill with a failing tool on its way to the low scores, and the good turns into 业务洞察. */
-function RiverStreaks({ layout, room }: { layout: StudioRiverLayout; room: number }) {
+/** The line from the 飞轮 box down to the evals', and beside it the issues that became eval cases; red while confirmed issues wait and none became one. */
+function RiverCaseLink({ toCases, x, from, to }: { toCases: StudioFlywheelBacklog; x: number; from: number; to: number }) {
+  const tone = studioFlywheelBacklogTone(toCases)
+  return (
+    <>
+      <path className={`overview-output-link overview-tone-${tone}`} d={`M${String(x + 30)} ${String(from)}V${String(to)}`} />
+      <text className={tone === 'stuck' ? 'overview-tool-errors overview-link-text' : 'overview-unit'} x={x + 44} y={(from + to) / 2 + 4}>{toCases.movedText}</text>
+    </>
+  )
+}
+
+/**
+ * The few bands a streak runs along: each agent's busiest skill, a skill with a failing tool on its way to the low scores, the good turns into 业务洞察, and the low ones into 飞轮.
+ * @param flywheelDrawn - whether the 飞轮 box, and so the band into it, is drawn.
+ */
+function RiverStreaks({ layout, room, flywheelDrawn }: { layout: StudioRiverLayout; room: number; flywheelDrawn: boolean }) {
   const busiest = layout.agents.flatMap((agent) => {
     const turnCount = Math.max(...agent.skills.map(skill => skill.row.turnCount))
     const key = turnCount > 0 ? agent.skills.find(skill => skill.row.turnCount === turnCount)?.key : undefined
@@ -177,6 +196,7 @@ function RiverStreaks({ layout, room }: { layout: StudioRiverLayout; room: numbe
     return band === undefined ? [] : [{ band, start: courseStartAfter(band, band.from.x + 16 + skillCaption(skill.row, room).width) }]
   })
   const insightBand = layout.scores?.insightBand ?? null
+  const flywheelBand = flywheelDrawn ? layout.scores?.flywheelBand ?? null : null
   return (
     <>
       {busiest.map((band, index) => (
@@ -208,6 +228,15 @@ function RiverStreaks({ layout, room }: { layout: StudioRiverLayout; room: numbe
           phase={INSIGHT_STREAK.phase}
         />
       )}
+      {flywheelBand !== null && (
+        <StudioFlowStreaks
+          className="overview-streak-calm overview-tone-low"
+          duration={FLYWHEEL_STREAK.seconds}
+          length={STREAK_LENGTH}
+          path={studioRiverBandCourse(flywheelBand, courseStartAfter(flywheelBand, flywheelBand.from.x + SCORE_LABEL_WIDTH), FLYWHEEL_STREAK.share)}
+          phase={FLYWHEEL_STREAK.phase}
+        />
+      )}
     </>
   )
 }
@@ -215,12 +244,16 @@ function RiverStreaks({ layout, room }: { layout: StudioRiverLayout; room: numbe
 /**
  * The drawing at `width`; `evals` has settled.
  * @param insight - what the 业务洞察 box says; null when `model` carries no scores.
+ * @param flywheel - what the 飞轮 box says; null when `model` carries no scores.
+ * @param backlogs - the issues waiting on the way into 飞轮 and into 评测.
  */
-export function StudioOverviewRiver({ width, model, evals, insight }: {
+export function StudioOverviewRiver({ width, model, evals, insight, flywheel, backlogs }: {
   width: number
   model: StudioRiverModel
   evals: StudioLoad<StudioOverviewEvals>
   insight: StudioFlywheelInsightStop | null
+  flywheel: StudioFlywheelIssuesStop | null
+  backlogs: readonly StudioFlywheelBacklog[]
 }) {
   const layout = studioRiverLayout(model, width)
   const { columns, height, scores: scoreColumn } = layout
@@ -233,6 +266,9 @@ export function StudioOverviewRiver({ width, model, evals, insight }: {
   ]
   const evalsFigure: RiverOutputFigure = evals.state === 'ready' ? evals.data.output : { value: null, text: LOAD_FAILED, note: null, to: '/evals' }
   const insightOutput = scoreColumn !== null && insight !== null ? { figure: insight.output, span: scoreColumn.insight } : null
+  const flywheelOutput = scoreColumn !== null && flywheel !== null ? { figure: flywheel.output, span: scoreColumn.flywheel, band: scoreColumn.flywheelBand } : null
+  const toCases = flywheelOutput === null ? undefined : backlogs.find(backlog => backlog.into === 'evals')
+  const improvementY = (flywheelOutput?.span ?? layout.output).y
 
   return (
     <div className="overview-layers" style={{ height }}>
@@ -242,9 +278,12 @@ export function StudioOverviewRiver({ width, model, evals, insight }: {
         {scoreColumn !== null && scoreColumn.insightBand !== null && insight !== null && (
           <path className="overview-band overview-band-out overview-band-flow" d={studioRiverBandPath(scoreColumn.insightBand)} />
         )}
+        {flywheelOutput !== null && flywheelOutput.band !== null && (
+          <path className="overview-band overview-band-out overview-band-low" d={studioRiverBandPath(flywheelOutput.band)} />
+        )}
       </svg>
       <svg aria-hidden="true" className="overview-drawing overview-drawing-moving" height={height} width={width}>
-        <RiverStreaks layout={layout} room={skillRoom} />
+        <RiverStreaks flywheelDrawn={flywheelOutput !== null} layout={layout} room={skillRoom} />
       </svg>
       <svg className="overview-drawing overview-drawing-labels" height={height} width={width}>
         {headings.map(([x, text]) => <text className="overview-caption" key={x} x={x} y="28">{text}</text>)}
@@ -255,9 +294,22 @@ export function StudioOverviewRiver({ width, model, evals, insight }: {
         ))}
         {scoreColumn !== null && model.scores !== null && <RiverScoreLabels column={scoreColumn} scores={model.scores} />}
         {insightOutput !== null && <text className="overview-caption" x={columns.output} y={insightOutput.span.y - 10}>业务价值</text>}
-        <text className="overview-caption" x={columns.output} y={layout.output.y - 10}>智能体优化</text>
+        <text className="overview-caption" x={columns.output} y={improvementY - 10}>智能体优化</text>
+        {flywheelOutput !== null && toCases?.movedText !== undefined && (
+          <RiverCaseLink from={flywheelOutput.span.y + flywheelOutput.span.height} to={layout.output.y} toCases={toCases} x={columns.output} />
+        )}
         {insightOutput !== null && (
           <RiverOutputBox figure={insightOutput.figure} name="业务洞察" span={insightOutput.span} width={layout.output.width} x={columns.output} />
+        )}
+        {flywheelOutput !== null && (
+          <RiverOutputBox
+            figure={flywheelOutput.figure}
+            name="飞轮"
+            span={flywheelOutput.span}
+            warn={backlogs.some(backlog => studioFlywheelBacklogTone(backlog) !== 'clear')}
+            width={layout.output.width}
+            x={columns.output}
+          />
         )}
         <RiverOutputBox figure={evalsFigure} name="评测" span={layout.output} width={layout.output.width} x={columns.output} />
       </svg>

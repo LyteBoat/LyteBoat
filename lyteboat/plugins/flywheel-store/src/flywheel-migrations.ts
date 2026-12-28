@@ -25,7 +25,10 @@ export const FLYWHEEL_TABLES_OWNER = 'flywheel'
 
 const longText = sql`longtext`
 const varchar = (length: number): `varchar(${number})` => `varchar(${length})`
-const { flywheel_agents: agents, flywheel_capabilities: capabilities, flywheel_turn_evaluations: evaluations, flywheel_turn_evidence: evidence, flywheel_jobs: jobs, flywheel_daily_reports: reports } = FLYWHEEL_COLUMN_LENGTHS
+const {
+  flywheel_agents: agents, flywheel_capabilities: capabilities, flywheel_turn_evaluations: evaluations, flywheel_turn_evidence: evidence,
+  flywheel_jobs: jobs, flywheel_daily_reports: reports, flywheel_reviews: reviews, flywheel_issues: issues,
+} = FLYWHEEL_COLUMN_LENGTHS
 
 /** The flywheel's migrations by name. */
 export const flywheelMigrations: DatasourceSqlMigrations = {
@@ -171,6 +174,70 @@ export const flywheelMigrations: DatasourceSqlMigrations = {
         .addColumn('created_at', 'bigint', column => column.notNull())
         .addColumn('generated_at', 'bigint')
         .addPrimaryKeyConstraint('flywheel_daily_reports_pk', ['agent_id', 'day', 'revision'])
+        .execute()
+    },
+  },
+  '0007': {
+    up: async (db: Kysely<unknown>) => {
+      await db.schema.createTable('flywheel_reviews').ifNotExists()
+        .addColumn('id', varchar(reviews.id), column => column.primaryKey())
+        .addColumn('agent_id', varchar(reviews.agent_id), column => column.notNull())
+        .addColumn('kind', varchar(reviews.kind), column => column.notNull())
+        .addColumn('name', varchar(reviews.name), column => column.notNull())
+        .addColumn('scope', longText, column => column.notNull())
+        .addColumn('status', varchar(reviews.status), column => column.notNull())
+        .addColumn('summary', longText)
+        .addColumn('created_by', varchar(reviews.created_by), column => column.notNull())
+        .addColumn('created_at', 'bigint', column => column.notNull())
+        .addColumn('updated_at', 'bigint', column => column.notNull())
+        .addColumn('ended_at', 'bigint')
+        .addUniqueConstraint('flywheel_reviews_agent', ['agent_id', 'created_at', 'id'])
+        .execute()
+    },
+  },
+  '0008': {
+    up: async (db: Kysely<unknown>) => {
+      await db.schema.createTable('flywheel_issues').ifNotExists()
+        .addColumn('id', varchar(issues.id), column => column.primaryKey())
+        .addColumn('review_id', varchar(issues.review_id), column => column.notNull())
+        .addColumn('agent_id', varchar(issues.agent_id), column => column.notNull())
+        .addColumn('session_id', varchar(issues.session_id), column => column.notNull())
+        .addColumn('turn', 'integer', column => column.notNull())
+        .addColumn('user_id', varchar(issues.user_id))
+        .addColumn('asked_at', 'bigint', column => column.notNull())
+        .addColumn('question_excerpt', longText)
+        .addColumn('skill', varchar(issues.skill))
+        .addColumn('judge_status', varchar(issues.judge_status), column => column.notNull())
+        .addColumn('judge_error_code', varchar(issues.judge_error_code))
+        .addColumn('judge_error', varchar(issues.judge_error))
+        .addColumn('verdict', varchar(issues.verdict))
+        .addColumn('score_task_resolution', 'integer')
+        .addColumn('score_groundedness', 'integer')
+        .addColumn('score_skill_match', 'integer')
+        .addColumn('score_skill_compliance', 'integer')
+        .addColumn('score', 'double precision')
+        .addColumn('judgment', longText)
+        .addColumn('next_turn_signal', varchar(issues.next_turn_signal))
+        .addColumn('failure_category', varchar(issues.failure_category))
+        .addColumn('category_override', varchar(issues.category_override))
+        .addColumn('confirm_state', varchar(issues.confirm_state), column => column.notNull())
+        .addColumn('confirmed_by', varchar(issues.confirmed_by))
+        .addColumn('root_cause', longText)
+        .addColumn('status', varchar(issues.status), column => column.notNull())
+        .addColumn('case_id', varchar(issues.case_id))
+        .addColumn('case_draft', longText)
+        .addColumn('fix_version', varchar(issues.fix_version))
+        .addColumn('model_calls', 'integer', column => column.notNull())
+        .addColumn('used_tokens', 'integer', column => column.notNull())
+        .addColumn('judged_at', 'bigint')
+        .addColumn('confirmed_at', 'bigint')
+        .addColumn('converted_at', 'bigint')
+        .addColumn('fixed_at', 'bigint')
+        .addColumn('verified_at', 'bigint')
+        .addColumn('updated_at', 'bigint', column => column.notNull())
+        .addUniqueConstraint('flywheel_issues_turn', ['review_id', 'session_id', 'turn'])
+        .addUniqueConstraint('flywheel_issues_session', ['agent_id', 'session_id', 'turn', 'id'])
+        .addUniqueConstraint('flywheel_issues_status', ['agent_id', 'status', 'asked_at', 'id'])
         .execute()
     },
   },
