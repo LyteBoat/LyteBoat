@@ -17,14 +17,14 @@ import { studioApi, studioErrorCode, studioErrorMessage } from './studio-api-cli
 import { useStudioReading } from './studio-call-state.ts'
 import { useStudioAlert } from './studio-confirm-dialog.tsx'
 import {
-  STUDIO_FLYWHEEL_NEXT_TURN_LABELS, isStudioFlywheelIssueActionAllowed, studioFlywheelCategoryLabel, studioFlywheelIssueStatusLabel, studioFlywheelIssueStep, studioFlywheelShortId,
+  STUDIO_FLYWHEEL_NEXT_TURN_LABELS, isStudioFlywheelIssueActionAllowed, studioFlywheelCategoryLabel, studioFlywheelIssueStatusLabel, studioFlywheelIssueStep,
 } from './studio-flywheel-labels.ts'
 import { STUDIO_FLYWHEEL_REVIEW_START_FAILED_TITLE, studioFlywheelReviewStartErrorText } from './studio-flywheel-review-start-copy.ts'
 import { studioFlywheelWriteErrorText } from './studio-flywheel-run-progress.ts'
 import { STUDIO_SCORING_MAX_SCORE, STUDIO_SCORING_VERDICT_LABELS, studioScoringTotalText } from './studio-flywheel-scoring.ts'
 import {
   isStudioFlywheelTurnAnIssue, studioFlywheelAutoScoreRows, studioFlywheelIssueCategory, studioFlywheelIssueDecisionText, studioFlywheelReviewRows, studioFlywheelTranscriptQuotes,
-  studioFlywheelTurnActions, type StudioFlywheelDimensionRow,
+  studioFlywheelTurnActions, studioFlywheelTurnSubtitle, type StudioFlywheelDimensionRow,
 } from './studio-flywheel-turn-detail.ts'
 import { isStudioFlywheelReviewAwaitingConfirm, studioFlywheelVerdictBadgeTone } from './studio-flywheel-turn-rows.ts'
 import type { StudioFlywheelDrawerContext, StudioFlywheelTurnTarget } from './studio-flywheel-workspace.ts'
@@ -268,12 +268,13 @@ export function StudioFlywheelTurnDrawer({ context, target, onBack, onClose }: {
   }
 
   const reviewed = issue !== null && (issue.verdict !== undefined || issue.judgeError !== undefined)
+  const subtitle = studioFlywheelTurnSubtitle(target, evaluation !== null, issue)
   const rootCauseUnsaved = issue !== null && issue.confirmState !== 'pending' && typedRootCause !== storedRootCause
   return (
     <StudioSideDrawer
       footer={detail === null ? undefined : footerOf(detail)}
       onClose={onClose}
-      subtitle={<span className="flywheel-meta">{studioFlywheelShortId(sessionId)} · 第 {turn} 轮</span>}
+      {...subtitle === null ? {} : { subtitle: <span className="flywheel-meta">{subtitle}</span> }}
       title="单轮详情"
       width={640}
       {...onBack === undefined ? {} : { onBack, backLabel: '返回' }}

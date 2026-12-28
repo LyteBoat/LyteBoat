@@ -217,10 +217,11 @@ describe('the river\'s rows with the flywheel\'s scores', () => {
       [`/agents/quiet/overview${DAYS}`, '/agents/quiet/skills?skill=chat'],
     ])
     expect(model.scores?.goodTo).toBe(`/business/guide/overview${DAYS}`)
+    expect(model.scores?.lowTo).toBe(`/rsi/order%20desk/turns${DAYS}&quality=low`)
   })
 
-  test('lead from the good turns to 业务洞察 itself when the flywheel knows no agent', () => {
-    expect(scoredModelOf([fleetAgent('desk', { refund: 5 })], summaryOf()).scores).toEqual({ goodCount: 0, lowCount: 0, unscoredCount: 5, goodTo: '/business' })
+  test('lead from the good turns to 业务洞察 itself and from the low ones to 飞轮 itself when the flywheel knows no agent', () => {
+    expect(scoredModelOf([fleetAgent('desk', { refund: 5 })], summaryOf()).scores).toEqual({ goodCount: 0, lowCount: 0, unscoredCount: 5, goodTo: '/business', lowTo: '/rsi' })
   })
 
   test('are today\'s rows without a summary: no scores, every turn not scored', () => {

@@ -3,7 +3,7 @@ import { FLYWHEEL_DIMENSIONS, FLYWHEEL_DIMENSION_FLOORS, type FlywheelTurnEvalua
 import type { StudioFlywheelIssue, StudioFlywheelTurnDetail } from '@lyteboat/contracts/studio-flywheel'
 import {
   STUDIO_FLYWHEEL_DIMENSIONS, isStudioFlywheelTurnAnIssue, studioFlywheelAutoScoreRows, studioFlywheelIssueCategory, studioFlywheelIssueDecisionText, studioFlywheelReviewRows,
-  studioFlywheelTranscriptQuotes, studioFlywheelTurnActions,
+  studioFlywheelTranscriptQuotes, studioFlywheelTurnActions, studioFlywheelTurnSubtitle,
 } from '../src/client/studio-flywheel-turn-detail.ts'
 
 type TurnEvaluation = NonNullable<StudioFlywheelTurnDetail['evaluation']>
@@ -115,6 +115,17 @@ test('an issue says who decided about it and when, and nothing while nobody has'
   expect(studioFlywheelIssueDecisionText(issue())).toBe('')
   expect(studioFlywheelIssueDecisionText(issue({ confirmState: 'confirmed', confirmedBy: 'ops', confirmedAt: at }))).toBe('已确认 · ops · 12-14 09:05')
   expect(studioFlywheelIssueDecisionText(issue({ confirmState: 'rejected' }))).toBe('已驳回')
+})
+
+test('the drawer names a turn by its session and number, and a review\'s turn by when it was asked and its skill', () => {
+  const at = new Date(2026, 11, 14, 9, 5).getTime()
+  const target = { sessionId: '7f3a91c2-5b0e-4d6a-9c1f-2e8d40b7a615', turn: 2 }
+
+  expect(studioFlywheelTurnSubtitle(target, true, null)).toBe('#7f3a91c2 · 第 2 轮')
+  expect(studioFlywheelTurnSubtitle({ ...target, issueId: 'i1' }, true, issue({ askedAt: at, skill: 'refund' }))).toBe('#7f3a91c2 · 第 2 轮')
+  expect(studioFlywheelTurnSubtitle({ ...target, issueId: 'i1', reviewTurn: true }, true, issue({ askedAt: at, skill: 'refund' }))).toBe('12-14 09:05 · refund')
+  expect(studioFlywheelTurnSubtitle({ ...target, issueId: 'i1' }, false, issue({ askedAt: at }))).toBe('12-14 09:05')
+  expect(studioFlywheelTurnSubtitle(target, false, null)).toBeNull()
 })
 
 test('the drawer offers an editor what the turn\'s review allows: a review, a decision, undoing it, an eval case', () => {

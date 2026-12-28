@@ -113,7 +113,7 @@ export function useStudioSessionReview(agentId: string, sessionId: string, turns
     toggleTurn: turn => setSelectedTurns(current => toggledStudioSet(current, turn)),
     selectTurns: picked => setSelectedTurns(new Set(picked)),
     startReview,
-    openReview: review => setDrawer({ kind: 'turn', target: { sessionId: review.sessionId, turn: review.turn, issueId: review.id } }),
+    openReview: review => setDrawer({ kind: 'turn', target: { sessionId: review.sessionId, turn: review.turn, issueId: review.id, reviewTurn: true } }),
     drawer,
     drawerContext,
     closeDrawer: () => setDrawer(null),

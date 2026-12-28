@@ -25,7 +25,7 @@ export function StudioFlywheelDrawerHost({ context, drawer, onClose }: { context
       const key = `${drawer.target.sessionId}:${String(drawer.target.turn)}:${drawer.target.issueId ?? ''}`
       return <StudioFlywheelTurnDrawer context={context} key={key} onClose={onClose} target={drawer.target} {...returnTo === undefined ? {} : { onBack: () => context.openDrawer(returnTo) }} />
     }
-    case 'run': return <StudioFlywheelRunDrawer context={context} day={drawer.day} onClose={onClose} />
+    case 'run': return <StudioFlywheelRunDrawer agentName={drawer.agentName} context={context} day={drawer.day} onClose={onClose} />
     case 'newReview': return <StudioFlywheelNewReviewDrawer context={context} day={drawer.day} onClose={onClose} />
     case 'review': return <StudioFlywheelReviewDrawer context={context} key={drawer.reviewId} onClose={onClose} reviewId={drawer.reviewId} />
     case 'case': return <StudioFlywheelCaseDrawer context={context} issueIds={drawer.issueIds} onClose={onClose} />

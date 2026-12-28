@@ -113,6 +113,8 @@ export type StudioFlywheelTurnTarget = {
   sessionId: string
   turn: number
   issueId?: string
+  /** Set when the turn is opened as a review's turn: the drawer then names it by when it was asked and its skill, not by its session. */
+  reviewTurn?: true
 }
 
 /**
@@ -123,7 +125,7 @@ export type StudioFlywheelTurnTarget = {
  */
 export type StudioFlywheelDrawer =
   | { kind: 'turn'; target: StudioFlywheelTurnTarget; returnTo?: StudioFlywheelDrawer }
-  | { kind: 'run'; day: string }
+  | { kind: 'run'; day: string; agentName: string }
   | { kind: 'newReview'; day: string }
   | { kind: 'review'; reviewId: string }
   | { kind: 'case'; issueIds: string[] }

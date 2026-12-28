@@ -123,7 +123,7 @@ function StudioFlywheelAgentPage({ agentId, tab, editable }: { agentId: string; 
         activeTab={tab}
         agentId={agentId}
         latestDay={availability.answer?.latestDay ?? null}
-        onOpenRun={() => { if (toDay !== null) setDrawer({ kind: 'run', day: toDay }) }}
+        onOpenRun={() => { if (toDay !== null) setDrawer({ kind: 'run', day: toDay, agentName }) }}
         onRefresh={reloadWorkspace}
         onSelectRange={selectRange}
         range={range}

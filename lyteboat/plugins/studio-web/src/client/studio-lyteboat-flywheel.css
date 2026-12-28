@@ -1,7 +1,10 @@
 /* The 飞轮 page's frame, 对话明细, the turn drawer and the run drawer: what only this Studio shows there. */
 
-/* A 「明细」 that is a link takes the box a button of the same class has, so rows keep their height. */
-.flywheel-detail-link { display: inline-flex; align-items: center; justify-content: center; }
+/* A 「明细」 that is a link takes the box and the digit forms a button of the same class has, so rows keep their height and figures their width. */
+.flywheel-detail-link { display: inline-flex; align-items: center; justify-content: center; font-feature-settings: normal; }
+
+/* A flow node that is a link keeps the drawing's ink: nothing in it is link-colored. */
+.flywheel-flow-link { color: inherit; }
 
 /* The root cause is several lines, so its row grows with the textarea and keeps air above and below it. */
 .flywheel-kv-cause { padding: 8px 0; }

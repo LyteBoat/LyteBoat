@@ -7,6 +7,7 @@
  */
 
 import { useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useSearchParams } from 'react-router-dom'
 import type { FlywheelIssueStatus } from '@lyteboat/contracts/flywheel'
 import type { StudioFlywheelIssue } from '@lyteboat/contracts/studio-flywheel'
@@ -123,7 +124,8 @@ function StudioFlywheelIssueGroupTable({ groups, onSelectGroup }: { groups: read
 function StudioFlywheelFixVersionDialog({ issueCount, onClose, onSubmit }: { issueCount: number; onClose(): void; onSubmit(fixVersion: string): void }) {
   const [typed, setTyped] = useState('')
   const fixVersion = typed.trim()
-  return (
+  // Under the page's root, where the confirm dialogs are, so nothing of the tab's layout reaches it.
+  return createPortal(
     <StudioModal
       footer={(
         <>
@@ -144,7 +146,8 @@ function StudioFlywheelFixVersionDialog({ issueCount, onClose, onSubmit }: { iss
         placeholder="如 v1.4.2"
         value={typed}
       />
-    </StudioModal>
+    </StudioModal>,
+    document.body,
   )
 }
 

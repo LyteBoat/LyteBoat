@@ -138,6 +138,15 @@ function flywheelFleetPath<Agent extends StudioFlywheelFleetScores>(agents: read
   return studioFlywheelPath(heaviest.agentId, tab, search)
 }
 
+/**
+ * @param agents - the agents the flywheel knows.
+ * @param daySearch - the query, `?` included, that keeps the overview's days.
+ * @returns 对话明细 of the agent with the most low turns, showing those turns; the page's root when the flywheel knows no agent.
+ */
+export function studioFlywheelLowTurnsPath(agents: readonly StudioFlywheelFleetScores[], daySearch: string): string {
+  return flywheelFleetPath(agents, 'turns', agent => agent.lowCount, daySearch, 'quality=low')
+}
+
 function openIssuesPath(agents: readonly StudioFlywheelFleetIssues[], daySearch: string): string {
   return flywheelFleetPath(agents, 'issues', agent => agent.issues.open, daySearch, 'status=open')
 }
@@ -157,7 +166,7 @@ export function studioFlywheelIssuesStop({ agents }: StudioFlywheelFleetSummary,
     const low = {
       value: studioDrawingCount(sumOf(agents, agent => agent.lowCount)),
       text: `轮低于 ${String(STUDIO_FLYWHEEL_LOW_TURN_BELOW)} 分`,
-      to: flywheelFleetPath(agents, 'turns', agent => agent.lowCount, daySearch, 'quality=low'),
+      to: studioFlywheelLowTurnsPath(agents, daySearch),
     }
     return { port: low, output: { ...low, note: null } }
   }

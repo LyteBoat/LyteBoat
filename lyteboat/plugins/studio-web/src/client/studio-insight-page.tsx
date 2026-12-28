@@ -119,7 +119,7 @@ function StudioInsightAgentPage({ agentId, tab }: { agentId: string; tab: Studio
         activeTab={tab}
         agentId={agentId}
         latestDay={availability.answer?.latestDay ?? null}
-        onOpenRun={() => { if (toDay !== null) setDrawer({ kind: 'run', day: toDay }) }}
+        onOpenRun={() => { if (toDay !== null) setDrawer({ kind: 'run', day: toDay, agentName }) }}
         onRefresh={reload}
         onSelectRange={selectRange}
         range={range}

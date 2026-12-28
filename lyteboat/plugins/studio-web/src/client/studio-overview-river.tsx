@@ -138,7 +138,7 @@ function RiverScoreLabels({ column, scores }: { column: StudioRiverScoreColumn; 
       {scores.goodCount + scores.lowCount > 0 && (
         <>
           <RiverScoreLabel count={scores.goodCount} label={GOOD_LABEL} span={column.good} to={scores.goodTo} tone="flow" x={column.x} />
-          <RiverScoreLabel count={scores.lowCount} label={LOW_LABEL} span={column.low} to={null} tone="low" x={column.x} />
+          <RiverScoreLabel count={scores.lowCount} label={LOW_LABEL} span={column.low} to={scores.lowTo} tone="low" x={column.x} />
         </>
       )}
       <RiverScoreLabel count={scores.unscoredCount} label="没评分" span={column.unscored} to={null} tone="unscored" x={column.x} />

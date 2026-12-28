@@ -8,7 +8,7 @@
 
 import type { StudioFleetAgentTurns, StudioFleetToolErrors } from '@lyteboat/contracts/studio'
 import type { StudioFlywheelFleetSummary } from '@lyteboat/contracts/studio-flywheel'
-import { studioFlywheelFleetPath, type StudioFlywheelFleetScores } from './studio-flywheel-score-overview.ts'
+import { studioFlywheelFleetPath, studioFlywheelLowTurnsPath, type StudioFlywheelFleetScores } from './studio-flywheel-score-overview.ts'
 import { studioInsightPath } from './studio-insight-workspace.ts'
 
 const MAX_AGENT_ROWS = 7
@@ -42,13 +42,15 @@ export interface StudioRiverAgentRow {
   skills: StudioRiverSkillRow[]
 }
 
-/** How every turn of the river scored, and where the good ones lead. */
+/** How every turn of the river scored, and where the good and the low ones lead. */
 export interface StudioRiverScores {
   goodCount: number
   lowCount: number
   unscoredCount: number
   /** The 总览 tab of the agent with the most good turns. */
   goodTo: string
+  /** 对话明细 of the agent with the most low turns, showing those turns. */
+  lowTo: string
 }
 
 /** The rows, the busiest agent first, and every turn they stand for. */
@@ -154,6 +156,7 @@ function riverScores(agents: readonly StudioRiverAgentRow[], { agents: judgedAge
     lowCount,
     unscoredCount,
     goodTo: studioFlywheelFleetPath(judgedAgents, 'overview', agent => agent.scoredCount - agent.lowCount, daySearch),
+    lowTo: studioFlywheelLowTurnsPath(judgedAgents, daySearch),
   }
 }
 

@@ -10,9 +10,10 @@
 
 import type { FlywheelDimension, FlywheelFailureCategory, FlywheelTurnItem, FlywheelTurnReview } from '@lyteboat/contracts/flywheel'
 import type { StudioFlywheelIssue, StudioFlywheelTurnDetail } from '@lyteboat/contracts/studio-flywheel'
-import { STUDIO_FLYWHEEL_CONFIRM_STATE_LABELS, isStudioFlywheelIssueActionAllowed, studioFlywheelTimeText } from './studio-flywheel-labels.ts'
+import { STUDIO_FLYWHEEL_CONFIRM_STATE_LABELS, isStudioFlywheelIssueActionAllowed, studioFlywheelShortId, studioFlywheelTimeText } from './studio-flywheel-labels.ts'
 import { STUDIO_SCORING_MAX_SCORE } from './studio-flywheel-scoring.ts'
 import { isStudioFlywheelReviewAwaitingConfirm } from './studio-flywheel-turn-rows.ts'
+import type { StudioFlywheelTurnTarget } from './studio-flywheel-workspace.ts'
 import { studioInsightScoreRatio } from './studio-insight-format.ts'
 
 /**
@@ -96,6 +97,18 @@ export function studioFlywheelTranscriptQuotes(detail: StudioFlywheelTurnDetail)
     ...detail.question === null ? [] : [{ key: 'question', who: TRANSCRIPT_ROLE_LABELS.user, text: detail.question }],
     ...detail.reply === null ? [] : [{ key: 'reply', who: TRANSCRIPT_ROLE_LABELS.assistant, text: detail.reply }],
   ]
+}
+
+/**
+ * @param target - the turn the drawer shows.
+ * @param evaluated - whether the automatic evaluation judged the turn.
+ * @param issue - the review turn shown with it; null when there is none or the reader may not see it.
+ * @returns the line under the drawer's title: the session and the turn's number for a turn the automatic evaluation judged, unless it was opened as a review's turn; then, and for a turn only a review judged, when it was asked and its skill; null while there is neither.
+ */
+export function studioFlywheelTurnSubtitle(target: StudioFlywheelTurnTarget, evaluated: boolean, issue: StudioFlywheelIssue | null): string | null {
+  if (evaluated && target.reviewTurn !== true) return `${studioFlywheelShortId(target.sessionId)} · 第 ${String(target.turn)} 轮`
+  if (issue === null) return null
+  return [studioFlywheelTimeText(issue.askedAt), issue.skill ?? ''].filter(part => part !== '').join(' · ')
 }
 
 /** The category a review turn stands under: a person's correction over the review's own. */

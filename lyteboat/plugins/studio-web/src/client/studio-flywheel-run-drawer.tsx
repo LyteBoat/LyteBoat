@@ -111,8 +111,11 @@ function StudioFlywheelRunSettings({ status, locked, onToggle, onPause, onRate }
   )
 }
 
-/** @param day - the day whose scoring the drawer shows, in the agent's time zone. */
-export function StudioFlywheelRunDrawer({ context, day, onClose }: { context: StudioFlywheelDrawerContext; day: string; onClose(): void }) {
+/**
+ * @param agentName - the agent's display name, for the question before scoring is switched off.
+ * @param day - the day whose scoring the drawer shows, in the agent's time zone.
+ */
+export function StudioFlywheelRunDrawer({ context, agentName, day, onClose }: { context: StudioFlywheelDrawerContext; agentName: string; day: string; onClose(): void }) {
   const { agentId, editable, reloadWorkspace } = context
   const alert = useStudioAlert()
   const confirm = useStudioConfirm()
@@ -147,7 +150,7 @@ export function StudioFlywheelRunDrawer({ context, day, onClose }: { context: St
 
   async function toggleScoring(enabled: boolean): Promise<void> {
     if (!enabled) {
-      const confirmed = await confirm({ title: '关闭飞轮', message: `${agentId} 的新对话不再分析和打分。已有的数据和问题还能看，随时可以再开。`, confirmLabel: '关闭飞轮' })
+      const confirmed = await confirm({ title: '关闭飞轮', message: `${agentName}的新对话不再分析和打分。已有的数据和问题还能看，随时可以再开。`, confirmLabel: '关闭飞轮' })
       if (!confirmed) return
     }
     await write(enabled ? '开启飞轮失败' : '关闭飞轮失败', () => studioApi.setFlywheelScoring({ agentId, enabled }))

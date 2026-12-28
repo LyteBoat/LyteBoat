@@ -47,7 +47,7 @@ function isStudioFlywheelTurnAnIssue({ verdict }: StudioFlywheelIssue): boolean 
 
 function StudioFlywheelReviewTurnState({ turn }: { turn: StudioFlywheelIssue }) {
   if (turn.confirmState !== 'pending') return <span className="flywheel-sub">{STUDIO_FLYWHEEL_CONFIRM_STATE_LABELS[turn.confirmState]}</span>
-  if (!isStudioFlywheelTurnAnIssue(turn)) return <span className="flywheel-sub">—</span>
+  if (!isStudioFlywheelTurnAnIssue(turn)) return <span className="flywheel-sub">{turn.verdict === 'good' ? '无需处理' : '—'}</span>
   return <span className="badge warn flywheel-badge-plain">{STUDIO_FLYWHEEL_CONFIRM_STATE_LABELS.pending}</span>
 }
 
@@ -107,7 +107,7 @@ function StudioFlywheelReviewTurnsTable({ turns, onOpen }: { turns: readonly Stu
     <table className="flywheel-table">
       <thead>
         <tr>
-          <th>提问</th>
+          <th style={{ width: 248 }}>提问</th>
           <th style={{ width: 48 }}>判定</th>
           <th className="num" style={{ width: 40 }}>总分</th>
           <th style={{ width: 120, paddingLeft: 12 }}>问题类型</th>
@@ -118,7 +118,7 @@ function StudioFlywheelReviewTurnsTable({ turns, onOpen }: { turns: readonly Stu
       <tbody>
         {turns.map(turn => (
           <tr className="clickable" key={turn.id} onClick={() => onOpen(turn)}>
-            <td className="flywheel-cell-clip" title={turn.questionExcerpt}>{turn.questionExcerpt ?? '—'}</td>
+            <td>{turn.questionExcerpt ?? '—'}</td>
             <td><StudioFlywheelVerdictBadge verdict={turn.verdict} /></td>
             <td className="num">{turn.score === undefined ? <span className="flywheel-sub">—</span> : studioScoringTotalText(turn.score)}</td>
             <td style={{ paddingLeft: 12, whiteSpace: 'nowrap' }}>{isStudioFlywheelTurnAnIssue(turn) ? studioFlywheelCategoryLabel(studioFlywheelIssueCategory(turn)) : '—'}</td>
@@ -173,7 +173,7 @@ export function StudioFlywheelReviewDrawer({ context, reviewId, onClose }: { con
       {turns.answer !== null && rows.length === 0 && <div className="flywheel-empty">{running ? '评审进行中' : '没有符合条件的轮次'}</div>}
       {rows.length > 0 && (
         <StudioFlywheelReviewTurnsTable
-          onOpen={turn => openDrawer({ kind: 'turn', target: { sessionId: turn.sessionId, turn: turn.turn, issueId: turn.id }, returnTo: { kind: 'review', reviewId } })}
+          onOpen={turn => openDrawer({ kind: 'turn', target: { sessionId: turn.sessionId, turn: turn.turn, issueId: turn.id, reviewTurn: true }, returnTo: { kind: 'review', reviewId } })}
           turns={rows}
         />
       )}
