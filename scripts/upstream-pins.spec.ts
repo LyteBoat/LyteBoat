@@ -48,3 +48,17 @@ test('every dsh peer of a lyteboat package is the dsh.upstream.json release, or 
     }
   }
 })
+
+// pnpm installs a package once per distinct set of resolved peers. A class imported from one
+// copy fails `instanceof` against another, and dsh's loader warns when two bundles resolve a
+// plugin name to two directories, so the root manifest provides the kernel peers a lyteboat
+// package does not declare itself.
+test('the lockfile installs one copy of every dsh and cordis package', () => {
+  const { snapshots } = parse(readFileSync(new URL('../pnpm-lock.yaml', import.meta.url), 'utf8')) as { snapshots: Record<string, unknown> }
+  const copies = new Map<string, number>()
+  for (const key of Object.keys(snapshots)) {
+    const name = key.slice(0, key.indexOf('@', 1))
+    if (name.startsWith('@deepseek-ai/')) copies.set(name, (copies.get(name) ?? 0) + 1)
+  }
+  expect([...copies].filter(([, count]) => count > 1)).toEqual([])
+})
