@@ -39,10 +39,13 @@ function judgeOf(nextMessage?: JudgeScriptEntry): JudgeScriptEntry {
 
 const judgeScript = (entry: JudgeScriptEntry = judgeOf()): JudgeScriptEntry[] => Array.from({ length: 20 }, () => entry)
 
+/** How long a wait for several jobs in a row may take; one job fits the default second, a run of them on a loaded machine does not. */
+const SEVERAL_JOBS_TIMEOUT_MS = 10_000
+
 /** Ask the questions as the turns of session `s-1`, and wait until each has its automatic evaluation. */
 async function askAndScore(fixture: WorkerFixture, questions: string[]): Promise<void> {
   for (const question of questions) await fixture.ask('s-1', question)
-  await vi.waitFor(async () => { expect((await fixture.jobs()).map(job => [job.target.kind, job.status])).toEqual(questions.map(() => ['evaluate', 'done'])) })
+  await vi.waitFor(async () => { expect((await fixture.jobs()).map(job => [job.target.kind, job.status])).toEqual(questions.map(() => ['evaluate', 'done'])) }, { timeout: SEVERAL_JOBS_TIMEOUT_MS })
 }
 
 /** Start a review of hand-picked turns of the desk agent. */
@@ -75,7 +78,7 @@ async function reviewJobs(fixture: WorkerFixture): Promise<FlywheelJob[]> {
 }
 
 async function whenCompleted(fixture: WorkerFixture, reviewId: string): Promise<FlywheelReview> {
-  await vi.waitFor(async () => { expect((await reviewOf(fixture, reviewId)).status).toBe('completed') })
+  await vi.waitFor(async () => { expect((await reviewOf(fixture, reviewId)).status).toBe('completed') }, { timeout: SEVERAL_JOBS_TIMEOUT_MS })
   return reviewOf(fixture, reviewId)
 }
 
